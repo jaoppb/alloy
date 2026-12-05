@@ -3,7 +3,7 @@
 - **Status**: Accepted
 - **Author**: Core Architecture Team
 - **Date**: 2026-08-22
-- **Target Release**: v0.1.0-alpha
+- **Target Release**: v1.0
 
 ---
 

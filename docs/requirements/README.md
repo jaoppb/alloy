@@ -12,9 +12,9 @@ port also has a **seam PRD** naming the variation model and threat model (ADR-00
 | [PRD-001](PRD-001-alloy-core-system.md)                         | Alloy Core System                          | Accepted | v0.1   |
 | [PRD-002](PRD-002-abstract-runtime-engine.md)                   | Abstract Runtime Engine Port               | Accepted | v0.1   |
 | [PRD-003](PRD-003-script-isolation-and-sandboxing.md)           | Script Isolation and Sandboxing            | Accepted | v0.2   |
-| [PRD-004](PRD-004-hot-reload-subsystem.md)                      | Hot-Reload Subsystem                       | Proposed | v0.9   |
+| [PRD-004](PRD-004-hot-reload-subsystem.md)                      | Hot-Reload Subsystem                       | Proposed | v1.0   |
 | [PRD-005](PRD-005-graphics-and-gpu-rendering.md)                | Graphics and GPU Rendering (RenderBackend) | Accepted | v0.3   |
-| [PRD-006](PRD-006-web-content-javascript-runtime-port.md)       | Web-Content JavaScript Runtime Port        | Proposed | v0.7   |
+| [PRD-006](PRD-006-web-content-javascript-runtime-port.md)       | Web-Content JavaScript Runtime Port        | Proposed | v1.0   |
 | [PRD-007](PRD-007-style-cascade-and-layout-engine-ports.md)     | Style Cascade and Layout Engine Ports      | Accepted | v0.5   |
 | [PRD-008](PRD-008-html-tokenizer-and-tree-sink-ports.md)        | HTML Tokenizer and Tree Sink Ports         | Accepted | v0.5   |
 | [PRD-009](PRD-009-network-transport-and-request-policy-port.md) | HTTP Transport and Request-Policy Port     | Accepted | v0.5   |
