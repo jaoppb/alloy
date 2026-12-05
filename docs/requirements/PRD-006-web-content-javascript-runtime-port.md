@@ -3,7 +3,7 @@
 - **Status**: Proposed
 - **Author**: Core Architecture Team
 - **Date**: 2026-08-28
-- **Target Release**: v0.7
+- **Target Release**: v1.0
 
 ---
 
