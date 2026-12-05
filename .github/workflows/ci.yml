@@ -60,16 +60,6 @@ jobs:
         with:
           shell: rust
           entry: toolchain
-      # Restores the Linux `test` entry and never saves; `paths` must match that saver's list exactly (#361).
-      - uses: ./.github/actions/cargo-cache
-        with:
-          name: test
-          save: 'false'
-          paths: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
       # The runner's host rustup also puts cargo-fmt/cargo-clippy on PATH, which hid a shell toolchain without
       # them (#364), so assert they come from the Nix store.
       - run: |
@@ -132,7 +122,6 @@ jobs:
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
-      # The one saver of the Linux `test` entry that quality, fault and geiger restore (#361, ADR-0029).
       - if: runner.os != 'Windows'
         uses: ./.github/actions/cargo-cache
         with:
@@ -246,16 +235,6 @@ jobs:
           shell: rust
           entry: toolchain
           save: 'false'
-      # Restores the Linux `test` entry and never saves; `paths` must match that saver's list exactly (#361).
-      - uses: ./.github/actions/cargo-cache
-        with:
-          name: test
-          save: 'false'
-          paths: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
       # A panic injected into a guarded binding must be trapped as ScriptPanic
       # with the process alive; run_dom_with_fallback must recover from every
       # error class. --test-threads=1 keeps the process-global panic hook
@@ -380,16 +359,6 @@ jobs:
           shell: unsafe-audit
           entry: toolchain
           save: 'false'
-      # Restores the Linux `test` entry and never saves; `paths` must match that saver's list exactly (#361).
-      - uses: ./.github/actions/cargo-cache
-        with:
-          name: test
-          save: 'false'
-          paths: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
       - run: ci/unsafe_audit.sh
       - run: ci/verify_mold.sh
 
