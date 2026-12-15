@@ -59,6 +59,11 @@ paths = ["core/runtime/rhai/**"]
 name = "runtime-rhai-bindings"
 paths = ["core/runtime/rhai-bindings/**"]
 
+# The bindings' production code only; `tests/` legitimately renders through `graphics`.
+[[scopes]]
+name = "runtime-rhai-bindings-src"
+paths = ["core/runtime/rhai-bindings/src/**"]
+
 # The event loop forwards window events and executes effects; which key is a shortcut and which
 # is typing is `core/ui`'s router and keymap (ADR-0027). Every production file under `event_loop/`
 # is in scope, so a new file cannot escape the rule; the `*tests.rs` fixtures
@@ -359,8 +364,9 @@ message = "winit/softbuffer must stay confined to infrastructure/{winit_system,s
 # rules above. Imports of `alloy` are denied by `alloy::**` in each fence below (`tests/` included, the scopes being
 # whole crates). Cargo's no-cycle rule only backs that up for normal and build dependencies: `alloy` depends on every
 # crate the fences cover, so none of them can list it there, but a cycle through `[dev-dependencies]` is accepted, so
-# a crate's tests could import `alloy` unseen without the fence (#380). The stub crates `js`, `devtools` and `extension`,
-# and `rhai-bindings`, have no crate fence. The engine's edges to `rhai_runtime` and `rhai_bindings` are the
+# a crate's tests could import `alloy` unseen without the fence (#380). The stub crates `js`, `devtools` and `extension`
+# have no crate fence yet: they are empty (no code, no dependencies), so a fence would check nothing; each gets one
+# when it gains code (#395), and `runtime-rhai-bindings-isolated` denies them meanwhile. The engine's edges to `rhai_runtime` and `rhai_bindings` are the
 # `engine-isolated` fence's.
 #
 # The project-wide rules `[[independent]]` (ALD010), `[[acyclic]]` (ALD009) and `[[allow-dep]]` (ALD011) read the same
@@ -591,6 +597,22 @@ name = "runtime-rhai-domain-free"
 scope = "runtime-rhai"
 deny = ["alloy::**", "dom::**", "css::**", "graphics::**", "network::**", "window::**", "rhai_bindings::**"]
 message = "core/runtime/rhai must name no domain crate — the bridges live in rhai-bindings (v0.5 report §2.12)."
+
+# core/runtime/rhai-bindings is the domain-coupled bridge crate (v0.5 report §2.12): one bridge per domain crate it
+# exposes (dom + html, css, network, window), on top of engine / rhai_runtime / rhai. It names no composition root,
+# no browser/ui layer, no leaf (`region`, `platform`) and no stub crate (#395, ADR-0002 / ADR-0010).
+[[restrict-use]]
+name = "runtime-rhai-bindings-isolated"
+scope = "runtime-rhai-bindings"
+deny = ["alloy::**", "browser::**", "ui::**", "region::**", "platform::**", "js::**", "devtools::**", "extension::**"]
+message = "rhai-bindings bridges the domain crates into Rhai; it must not import alloy, browser, ui, region, platform or a stub crate (ADR-0002 / ADR-0010)."
+
+# `graphics` is a dev-dependency of rhai-bindings (tests render with it); production code has no graphics bridge.
+[[restrict-use]]
+name = "runtime-rhai-bindings-graphics-free"
+scope = "runtime-rhai-bindings-src"
+deny = ["graphics::**"]
+message = "rhai-bindings' production code names no graphics item — `graphics` is a dev-dependency used by tests only (#395)."
 
 # Crate preference: prefer tracing over log
 [[require-use]]
