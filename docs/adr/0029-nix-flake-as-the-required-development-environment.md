@@ -109,8 +109,8 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
 - Budget: one generation of every entry sums to 9.08 GiB (Nix 3.26 GiB, cargo `target/` 5.82 GiB), measured with
   `gh cache list` on PR #360, against the 10 GiB limit (it was 11.3 GiB before this change). About 0.9 GiB of headroom
   remains, and PR-scoped entries count too, so check this figure before adding a cache. Warm Linux restores cost 3–16 s
-  more than with per-shell entries (extracting a 4.19 GB store instead of ~3.3 GB), while 11 jobs no longer save (9–24 s
-  each).
+  more than with per-shell entries (extracting a 4.1 GB store at PR #360 (4.19 GB at 00a754c, after #377) instead of
+  ~3.3 GB), while 11 jobs no longer save (9–24 s each).
 - Cargo cache cuts (#361): one generation of every entry on `main` is 9.18 GiB (9.858 GB,
   `gh cache list --ref refs/heads/main --json key,sizeInBytes` on 2026-12-05, plus the 0.241 GB `nix-Linux-markdown`
   entry that the listing had already lost), of which cargo is 6.25 GB (5.82 GiB). An earlier 10.02 GiB figure counted a
