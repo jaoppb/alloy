@@ -1,15 +1,17 @@
 name: Flake
 
-# Evaluates the flake for every declared system when flake.nix or flake.lock changes (issue #385).
+# Evaluates the flake for every declared system when flake.nix, flake.lock or rust-toolchain.toml changes (issue #385).
 # CI only enters the flake on x86_64-linux and aarch64-darwin, so a change that leaves another declared
 # system unable to evaluate (the x86_64-darwin throw at import, #367) would otherwise go unseen.
-# `--no-build` keeps it evaluation-only. The paths filter means the workflow does not run on other pull
+# `--no-build` keeps it evaluation-only; `--no-update-lock-file` makes a stale flake.lock fail instead of being
+# rewritten on the runner. The paths filter means the workflow does not run on other pull
 # requests, so it must NOT be a required status check: a required check that never runs stays pending.
 on:
   pull_request:
     paths: &declaration
       - flake.nix
       - flake.lock
+      - rust-toolchain.toml
       - .github/workflows/flake.yml
   push:
     branches: [main]
@@ -33,4 +35,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v32
-      - run: nix flake check --all-systems --no-build
+      - run: nix flake check --all-systems --no-build --no-update-lock-file
