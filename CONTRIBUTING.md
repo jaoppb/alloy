@@ -105,7 +105,7 @@ To add a label or milestone, edit `tools.toml`; `just repo-sync` applies it and 
 Issue state is also shown on the [Alloy GitHub Project](https://github.com/users/jaoppb/projects/8). Move your card to
 In progress when you start; the `[workflow]` rules in `tools.toml` derive the rest (Backlog, Ready, In review once a
 pull request links, Done) from labels, milestone, blocked-by links, parent and linked pull requests, and epic cards stay
-where they are. A maintainer runs `just project-check` (writes nothing) and `just project-sync` locally.
+where they are. A maintainer runs `just project-cards-check` (writes nothing) and `just project-cards-sync` locally.
 
 ## Code of Conduct
 
