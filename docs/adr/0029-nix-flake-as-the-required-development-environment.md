@@ -91,7 +91,8 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
   agents' builds, n=1 per configuration per sequence. "Warm" is the second worktree with a new target dir; hits are out
   of 188 cacheable compiles (191 executed; the other three are not cacheable). The no-sccache baseline is the second
   worktree built without sccache; sequence 3 ran it twice, before and after. Load is the 1-minute average at the start
-  and end of the run. arch-jhonny was not reachable over ssh, so everything ran on one local machine.
+  and end of the run. This first table is the **local box** (16 cores, shared with other agents, load 1–73), so its
+  wall-clock is noisy; a second table below re-runs the matrix on a quiet dedicated host.
 
   | Config (warm, second worktree)                        | Hits    | Seq 1 | Seq 2 | Seq 3 |
   | ----------------------------------------------------- | ------- | ----: | ----: | ----: |
@@ -114,6 +115,33 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
   in sequence 3 against 59–90 s). The baselines vary a lot between runs (59–172 s) because of other agents' load, so
   read the hit rates first and the times with that in mind; the 188 → 171 gap is the workspace crates, whose path
   differs per worktree.
+
+  Re-run on **arch-jhonny** (#365, quiet dedicated host: Intel Xeon E5-2680 v4 @ 2.40 GHz, 8 cores, 7 GB RAM, load about
+  0.2 before the first build; the loads below are the builds' own `rustc` jobs, nothing else ran). Same method and
+  commit (`d202785`), inside `nix develop` with sccache 0.21.0 and rustc 1.97.1, two sequences, baseline first, a fresh
+  `SCCACHE_DIR` and target directories per configuration (cold build in worktree A, warm build in worktree B, "warm"
+  being the figure compared), `cargo test --workspace --no-run`. The baseline is worktree B without sccache. In the
+  `--remap-path-prefix` rows the argument is `--remap-path-prefix=<worktree>=/w`, so it differs per worktree and is
+  hashed verbatim.
+
+  | Config (warm, second worktree)                 | Hits    | Seq 1 | Seq 2 |
+  | ---------------------------------------------- | ------- | ----: | ----: |
+  | baseline, no sccache                           | n/a     | 57.0 s (load 4.8–8.5) | 53.1 s (18.9–14.8) |
+  | plain sccache (new target dir)                 | 171/188 | 35.3 s (18.3–19.6) | 34.9 s (18.8–19.1) |
+  | `SCCACHE_BASEDIRS` (both worktrees)            | 188/188 | 55.8 s (24.9–30.4) | 31.7 s (19.4–19.7) |
+  | `--remap-path-prefix` in `target.*.rustflags`  | 30/188  | 80.5 s (27.6–29.2) | 56.5 s (17.7–17.9) |
+  | `SCCACHE_BASEDIRS` + remap                     | 30/188  | 75.7 s (34.5–29.3) | 59.4 s (19.3–22.8) |
+  | `SCCACHE_ALLOW_INCREMENTAL`                    | 171/188 | 39.5 s (21.3–21.2) | 41.2 s (19.7–24.0) |
+  | incremental + `SCCACHE_BASEDIRS` + remap       | 30/188  | 57.9 s (17.7–18.9) | 89.8 s (24.1–28.1) |
+
+  Plain sccache is 38% (sequence 1) and 34% (sequence 2) faster than the baseline with 91% hits, so it clears the bar of
+  ≥30% faster and ≥80% hits on the quieter host too, and default-on stays. The cold first build is 58.9–61.5 s against a
+  53.1–57.0 s baseline (about 7–8% slower, one cold build each), the price of filling the cache. The `SCCACHE_BASEDIRS`
+  row is 100% hits and 31.7 s in sequence 2 but 55.8 s in sequence 1, where the load started at 25 from the previous
+  build: one value is noise, so it is not a reason to set it by default. Every row with a remap argument is stuck at
+  30/188 because that argument embeds the worktree path (unlike the local run, whose remap rows reached 188/188 with the
+  path normalised); so remap, and anything combined with it, does not help here, and `SCCACHE_ALLOW_INCREMENTAL` again
+  equals plain sccache (171/188, no gain).
 
 - Follow-ups: mold (#153) and sccache (#151) add their packages to this flake; `arch-lint-cli` moves to 0.11 with #155.
 
