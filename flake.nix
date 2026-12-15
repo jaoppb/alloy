@@ -9,6 +9,10 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # Used ONLY for `pkgs.sccache` (issue #365): nixos-unstable still ships 0.19.0, and #365 needs >= 0.20
+    # (`SCCACHE_BASEDIRS` for Rust, no hashing of `CARGO_TARGET_DIR`). A master rev, not a branch, and no `follows`
+    # (that would give 0.19.0 again). Drop this input and go back to `pkgs.sccache` once nixos-unstable ships >= 0.20.
+    nixpkgs-sccache.url = "github:NixOS/nixpkgs/85c5b528588abae7d67f212e4282c935f909e0e3";
     rust-overlay = {
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -24,6 +28,7 @@
   outputs =
     {
       nixpkgs,
+      nixpkgs-sccache,
       rust-overlay,
       tools,
       ...
@@ -219,8 +224,8 @@
               pkgs.cargo-deny
               pkgs.cargo-llvm-cov
               pkgs.cargo-geiger
-              # Optional `rustc` wrapper (issue #151): opt in with `export RUSTC_WRAPPER=sccache`.
-              pkgs.sccache
+              # Optional `rustc` wrapper (issue #151): opt in with `export RUSTC_WRAPPER=sccache`. From the pinned master input (#365).
+              nixpkgs-sccache.legacyPackages.${system}.sccache
               arch-lint-cli
               rumdl
             ] ++ repoTools ++ scriptTools;

@@ -56,9 +56,26 @@
         "type": "github"
       }
     },
+    "nixpkgs-sccache": {
+      "locked": {
+        "lastModified": 1797337506,
+        "narHash": "sha256-y9FgLViCu2saba/pyAGaFNUl/zBYMAA+hVHr3kdlNyE=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "85c5b528588abae7d67f212e4282c935f909e0e3",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "85c5b528588abae7d67f212e4282c935f909e0e3",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "nixpkgs": "nixpkgs",
+        "nixpkgs-sccache": "nixpkgs-sccache",
         "rust-overlay": "rust-overlay",
         "tools": "tools"
       }
