@@ -19,9 +19,12 @@ html = { path = "../../html" }
 network = { path = "../../network" }
 window = { path = "../../window" }
 css = { path = "../../css" }
-graphics = { path = "../../graphics" }
 rhai = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+# Only `tests/scriptable_cascade.rs` renders; production code names no `graphics` item (#395).
+graphics = { path = "../../graphics" }
 
 [lints]
 workspace = true
