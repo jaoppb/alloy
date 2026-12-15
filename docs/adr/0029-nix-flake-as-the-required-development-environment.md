@@ -64,31 +64,58 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
   2026-11-22 with `gh cache list`, the cache was already at 11.3 GiB (limit 10 GiB) before the caps; #355 has the
   arithmetic and #357 tracks the total.
 
-- sccache stays optional (supersedes the epic's original "mandatory sccache" decision, #154): #151 shipped it as an
-  opt-in (`RUSTC_WRAPPER=sccache`, default shell only, no `build.rustc-wrapper`). The measurement below is bound to the
-  pinned sccache **0.19.0**; follow-up #365 will re-measure on sccache ≥ 0.20.0.
+- sccache is default-on in the default devShell, opt-out only (supersedes the epic's original "mandatory sccache"
+  decision, #154, and the "stays optional" outcome of #347): #151 shipped it as an opt-in, #347 measured sccache
+  **0.19.0** and nothing cleared the bar, and #365 re-measured on **0.21.0** where it does. The default shell's
+  `shellHook` runs `export RUSTC_WRAPPER="${RUSTC_WRAPPER-sccache}"`: `export RUSTC_WRAPPER=` (empty) opts out, any
+  other value is kept. The other shells (CI) are untouched and keep their per-job cargo caches (PR #342). There is no
+  `build.rustc-wrapper` in `.cargo/config.toml`.
 
-  Measured by #347 on a second worktree against the bar of ≥30% faster and ≥80% cache hits (two sequences, n=1 per
-  configuration per sequence, same commit, 16 cores, load average 10–77 in the first sequence and 40–56 in the second):
+- sccache comes from a second nixpkgs input (#365): nixos-unstable still ships 0.19.0, so `nixpkgs-sccache` is pinned to
+  a nixpkgs **master** rev (`85c5b52`, sccache 0.21.0) and used only for `pkgs.sccache`; it does not `follows` `nixpkgs`
+  (that would give 0.19.0 again). The build is in cache.nixos.org for `x86_64-linux`, `aarch64-linux` and
+  `aarch64-darwin`, so there is no source build. **Removal:** once nixos-unstable ships sccache ≥ 0.20, delete the
+  input, its `flake.lock` node and the `outputs` argument, and use `pkgs.sccache` again.
 
-  - **`SCCACHE_BASEDIRS` was not testable for Rust.** In 0.19.0 it applies to C/C++ only; Rust support arrived in
-    v0.20.0 (sccache#2918, sccache#3022), together with no longer hashing `CARGO_TARGET_DIR` (sccache#3050). So #347 is
-    no evidence that basedirs fails for Rust.
-  - **`--remap-path-prefix`** (confirmed on the `rustc` command line) did not help: the hit count stayed at 30/189
-    (15.9%) with remap alone, basedirs alone and both together (basedirs was a no-op for Rust in 0.19.0, so these are
-    effectively one configuration), and wall-clock was within noise of no sccache: warm runs 68.8–73.6 s against a
-    single 71.3 s baseline in the quieter sequence; the other was too load-noisy to read.
-  - **A shared `CARGO_TARGET_DIR`** makes a second worktree's no-op rebuild take 1.7–4.2 s, but its first build is
-    within noise of baseline, and it is disqualified (single measurements): concurrent builds block on cargo's
+  Measured by #347 on 0.19.0 against the bar of ≥30% faster and ≥80% cache hits on a second worktree (30/189, 15.9% hits
+  in every configuration; wall-clock within noise):
+
+  - **`--remap-path-prefix`** did not help, and `SCCACHE_BASEDIRS` was a no-op for Rust before v0.20.0 (sccache#2918,
+    sccache#3022).
+  - **A shared `CARGO_TARGET_DIR`** is disqualified (single measurements): concurrent builds block on cargo's
     build-directory lock (a second build waited ~53 s), a `cargo clean` in one worktree wipes the others' artifacts (a
     62 s rebuild), and switching between divergent commits rebuilds the workspace (27–45 s).
-  - Workspace crates built with incremental compilation are not cached by 0.19.0 (v0.20.0 adds
-    `SCCACHE_ALLOW_INCREMENTAL`, sccache#2810, sccache#3020), nor are `bin`, `proc-macro` and `dylib` crates.
 
-  Nothing made it default-on; CI keeps its per-job caches.
+  Measured by #365 on **0.21.0**, same method: two worktrees at the same commit (different paths), each with its own
+  `target/`, a dedicated `SCCACHE_DIR` per configuration, `cargo test --workspace --no-run`, 16 cores shared with other
+  agents' builds, n=1 per configuration per sequence. "Warm" is the second worktree with a new target dir; hits are out
+  of 188 cacheable compiles (191 executed; the other three are not cacheable). The no-sccache baseline is the second
+  worktree built without sccache; sequence 3 ran it twice, before and after. Load is the 1-minute average at the start
+  and end of the run. arch-jhonny was not reachable over ssh, so everything ran on one local machine.
 
-- Follow-ups: mold (#153) and sccache (#151, optional) add their packages to this flake; `arch-lint-cli` moves to 0.11
-  with #155.
+  | Config (warm, second worktree)                        | Hits    | Seq 1 | Seq 2 | Seq 3 |
+  | ----------------------------------------------------- | ------- | ----: | ----: | ----: |
+  | baseline, no sccache                                  | n/a     | 172.5 s (load 17–43) | 100.7 s (46–40) | 90.4 s (1–44), then 59.0 s (54–43) |
+  | plain sccache (new target dir)                        | 171/188 | 63.0 s (47–54) | 60.0 s (45–58) | 39.4 s (39–42) |
+  | `SCCACHE_BASEDIRS` (both worktrees)                   | 188/188 | 57.7 s (46–55) | 57.1 s (50–58) | 38.2 s (43–58) |
+  | `--remap-path-prefix` in `target.*.rustflags`         | 30/188  | 96.0 s (46–39) | 101.5 s (50–45) | not run |
+  | `SCCACHE_BASEDIRS` + remap                            | 188/188 | 54.5 s (44–61) | 57.6 s (56–73) | not run |
+  | `SCCACHE_ALLOW_INCREMENTAL`                           | 171/188 | 57.0 s (49–59) | 62.7 s (44–49) | not run |
+  | `SCCACHE_ALLOW_INCREMENTAL` + BASEDIRS + remap        | 188/188 | 55.8 s (38–50) | 57.5 s (46–53) | not run |
+
+  Reading it: with 0.21.0 plain sccache already clears the bar in every sequence (91% hits; 63–66% faster than the
+  baseline in sequence 1, 40% in sequence 2, 56% and 33% against the two sequence 3 baselines), because sccache no
+  longer hashes `CARGO_TARGET_DIR` (sccache#3050) and the dependencies' paths are the registry's, equal in every
+  worktree. `SCCACHE_BASEDIRS` raises hits to 100% and is a few seconds faster, but it is read by the sccache *server*
+  when it starts, so a long-lived server shared by several shells would keep the first shell's value; it is not set by
+  default. Remap alone changes nothing (the remap argument differs per worktree), and `SCCACHE_ALLOW_INCREMENTAL` makes
+  no measurable difference (171/188 either way), so neither is adopted. The cold first build in a worktree is not slower
+  than the baseline (the first worktree, cold cache, took 94–102 s in sequence 2 against a 100.7 s baseline, and 60–66 s
+  in sequence 3 against 59–90 s). The baselines vary a lot between runs (59–172 s) because of other agents' load, so
+  read the hit rates first and the times with that in mind; the 188 → 171 gap is the workspace crates, whose path
+  differs per worktree.
+
+- Follow-ups: mold (#153) and sccache (#151) add their packages to this flake; `arch-lint-cli` moves to 0.11 with #155.
 
 ## Cache sharing and purge (#357)
 

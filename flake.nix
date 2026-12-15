@@ -155,9 +155,10 @@
               name,
               packages,
               native ? false,
+              shellHook ? "",
             }:
             pkgs.mkShell {
-              inherit name;
+              inherit name shellHook;
               packages = packages ++ lib.optionals native ([ pkgs.pkg-config ] ++ nativeLibs ++ linuxLinker);
               ALLOY_DEV_SHELL = name;
               # Only shells that build or run the workspace pull the wayland/X11 closure.
@@ -224,12 +225,19 @@
               pkgs.cargo-deny
               pkgs.cargo-llvm-cov
               pkgs.cargo-geiger
-              # Optional `rustc` wrapper (issue #151): opt in with `export RUSTC_WRAPPER=sccache`. From the pinned master input (#365).
+              # `rustc` wrapper, on by default through the shellHook below (#365). From the pinned master input.
               nixpkgs-sccache.legacyPackages.${system}.sccache
               arch-lint-cli
               rumdl
             ] ++ repoTools ++ scriptTools;
             native = true;
+            # Default-on sccache (#365, ADR-0029): a second worktree reuses the first one's compiled dependencies
+            # (171/188 hits, and 188/188 with SCCACHE_BASEDIRS, all three sequences ≥30% faster than no sccache).
+            # `${VAR-default}` applies only when RUSTC_WRAPPER is unset, so `export RUSTC_WRAPPER=` (empty) opts out
+            # and any other value (a different wrapper) is kept. Only this shell: CI keeps its per-job caches.
+            shellHook = ''
+              export RUSTC_WRAPPER="''${RUSTC_WRAPPER-sccache}"
+            '';
           };
         }
       );
