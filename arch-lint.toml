@@ -59,10 +59,6 @@ paths = ["core/runtime/rhai/**"]
 name = "runtime-rhai-bindings"
 paths = ["core/runtime/rhai-bindings/**"]
 
-[[scopes]]
-name = "alloy-cli"
-paths = ["alloy/**"]
-
 # The event loop forwards window events and executes effects; which key is a shortcut and which
 # is typing is `core/ui`'s router and keymap (ADR-0027). Every production file under `event_loop/`
 # is in scope, so a new file cannot escape the rule; the `*tests.rs` fixtures
@@ -360,11 +356,12 @@ message = "winit/softbuffer must stay confined to infrastructure/{winit_system,s
 # `deny-scope-dep` resolves only `crate::` / `self::` / `super::` paths, against the package the file belongs to
 # (arch-lint 0.10+; before that, nothing in a member crate), so it cannot see `use engine::X` in another crate
 # (re-checked on 0.11, #139, #155, #362). The interpreter crates themselves are denied by the `*-interpreter-free`
-# rules above. One kind of edge no arch-lint rule sees is held by Cargo instead: imports of `alloy` (the `alloy-cli`
-# scope). `alloy` depends on every crate the fences below cover, so none of them can depend on it (Cargo forbids the
-# cycle); the stub crates `js`, `devtools` and `extension` are the exception, as `alloy` does not depend on them yet.
-# The engine's edge to `alloy` is covered the same way, and `core/engine/Cargo.toml` depends only on `bitflags`; its
-# edges to `rhai_runtime` and `rhai_bindings` are the `engine-isolated` fence's.
+# rules above. Imports of `alloy` are denied by `alloy::**` in each fence below (`tests/` included, the scopes being
+# whole crates). Cargo's no-cycle rule only backs that up for normal and build dependencies: `alloy` depends on every
+# crate the fences cover, so none of them can list it there, but a cycle through `[dev-dependencies]` is accepted, so
+# a crate's tests could import `alloy` unseen without the fence (#380). The stub crates `js`, `devtools` and `extension`,
+# and `rhai-bindings`, have no crate fence. The engine's edges to `rhai_runtime` and `rhai_bindings` are the
+# `engine-isolated` fence's.
 #
 # The project-wide rules `[[independent]]` (ALD010), `[[acyclic]]` (ALD009) and `[[allow-dep]]` (ALD011) read the same
 # scope graph as `deny-scope-dep`, so they are blind across crates too (#336, probed on 0.11.0):
@@ -378,17 +375,17 @@ message = "winit/softbuffer must stay confined to infrastructure/{winit_system,s
 #   `restrict-use` already forbid the edge that would close one, so it would enforce the same line twice.
 
 # Engine port abstraction: names no concrete script runtime or bindings crate (ADR-0002 / ADR-0011). The edge
-# to `alloy` is held by Cargo (see the note above).
+# to `alloy` is denied here too (see the note above).
 [[restrict-use]]
 name = "engine-isolated"
 scope = "engine"
-deny = ["rhai_runtime::**", "rhai_bindings::**"]
+deny = ["alloy::**", "rhai_runtime::**", "rhai_bindings::**"]
 message = "Engine abstraction crate must not import concrete script runtimes or the bindings crate (ADR-0002 / ADR-0011)."
 
 [[restrict-use]]
 name = "dom-isolated"
 scope = "dom"
-deny = ["engine::**", "rhai_runtime::**", "rhai_bindings::**"]
+deny = ["alloy::**", "engine::**", "rhai_runtime::**", "rhai_bindings::**"]
 message = "core/dom must not import the engine, a script runtime, or the bindings crate."
 
 # core/graphics is a pure rasterization domain: no DOM, no CSS, no engine, no runtime. Every script bridge lives in
@@ -397,7 +394,7 @@ message = "core/dom must not import the engine, a script runtime, or the binding
 [[restrict-use]]
 name = "graphics-isolated"
 scope = "graphics"
-deny = ["engine::**", "dom::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**"]
+deny = ["alloy::**", "engine::**", "dom::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**"]
 message = "core/graphics must not import the engine, DOM, or a script runtime (PRD-005:62-63)."
 
 # core/css realises the cascade/layout ports without naming the engine or a script runtime — the scriptable adapter
@@ -406,7 +403,7 @@ message = "core/graphics must not import the engine, DOM, or a script runtime (P
 [[restrict-use]]
 name = "css-isolated"
 scope = "css"
-deny = ["engine::**", "rhai_runtime::**", "rhai_bindings::**"]
+deny = ["alloy::**", "engine::**", "rhai_runtime::**", "rhai_bindings::**"]
 message = "core/css must not import the engine or a script runtime — the scriptable adapter lives in rhai-bindings (PRD-007). It may import dom, html and graphics."
 
 # core/html realises the TokenSink/TreeSink ports without naming the engine or a script runtime (PRD-008, B5). It is
@@ -414,7 +411,7 @@ message = "core/css must not import the engine or a script runtime — the scrip
 [[restrict-use]]
 name = "html-isolated"
 scope = "html"
-deny = ["engine::**", "dom::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**"]
+deny = ["alloy::**", "engine::**", "dom::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**"]
 message = "core/html must not import the engine, dom, or a script runtime (PRD-008, ADR-0024)."
 
 # core/network is a pure transport-and-policy domain: no engine, no runtime, no other subsystem. The scriptable
@@ -422,7 +419,7 @@ message = "core/html must not import the engine, dom, or a script runtime (PRD-0
 [[restrict-use]]
 name = "network-isolated"
 scope = "network"
-deny = ["engine::**", "dom::**", "css::**", "graphics::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**"]
+deny = ["alloy::**", "engine::**", "dom::**", "css::**", "graphics::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**"]
 message = "core/network must not import the engine, another subsystem, or a script runtime — the scriptable RequestPolicy lives in rhai-bindings (PRD-009, ADR-0019)."
 
 # core/window is a pure window-system-and-presenter domain: no engine, no runtime, no other subsystem, and —
@@ -431,7 +428,7 @@ message = "core/network must not import the engine, another subsystem, or a scri
 [[restrict-use]]
 name = "window-isolated"
 scope = "window"
-deny = ["engine::**", "dom::**", "css::**", "graphics::**", "network::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**"]
+deny = ["alloy::**", "engine::**", "dom::**", "css::**", "graphics::**", "network::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**"]
 message = "core/window must not import the engine, another subsystem, or a script runtime — FrameView keeps the graphics edge from existing (PRD-010, ADR-0019)."
 
 # #110 decision 4 / #111: the browsing context is pure. It never spawns a thread, never owns a
@@ -460,7 +457,7 @@ message = "core/browser is a pure state machine: no thread, no channel, no HttpT
 [[restrict-use]]
 name = "browser-isolated"
 scope = "browser"
-deny = ["engine::**", "ui::**", "window::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**"]
+deny = ["alloy::**", "engine::**", "ui::**", "window::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**"]
 message = "core/browser must not import the engine, a script runtime, core/ui, or the window system — alloy's executor mediates between the sibling effect enums (ADR-0026)."
 
 # #83 / ADR-0028: `browser` uses `css::{SnapshotId, DomSnapshot, MediaQuery}`, so it depends on `css`,
@@ -495,6 +492,7 @@ deny = [
     "rhai_runtime::**",
     "rhai_bindings::**",
     "std::thread::**",
+    "alloy::**",
 ]
 message = "core/ui must not import core/browser, the document crates, the engine, a script runtime, or std::thread — alloy's executor mediates between the sibling effect enums (ADR-0026)."
 
@@ -552,6 +550,7 @@ deny = [
     "rhai_runtime::**",
     "rhai_bindings::**",
     "std::thread::**",
+    "alloy::**",
 ]
 message = "core/region is the leaf ui and browser share; it imports graphics and nothing else (ADR-0026)."
 
@@ -582,7 +581,7 @@ message = "alloy's application layer names no std::thread, no PNG decoder, no Ht
 [[restrict-use]]
 name = "platform-isolated"
 scope = "platform"
-deny = ["engine::**", "dom::**", "css::**", "graphics::**", "html::**", "network::**", "window::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**"]
+deny = ["alloy::**", "engine::**", "dom::**", "css::**", "graphics::**", "html::**", "network::**", "window::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**"]
 message = "core/platform is a leaf every crate may depend on, so it imports none of them (ADR-0022)."
 
 # core/runtime/rhai is the pure engine-port backend after the R split: it names no domain crate and not the bindings
@@ -590,7 +589,7 @@ message = "core/platform is a leaf every crate may depend on, so it imports none
 [[restrict-use]]
 name = "runtime-rhai-domain-free"
 scope = "runtime-rhai"
-deny = ["dom::**", "css::**", "graphics::**", "network::**", "window::**", "rhai_bindings::**"]
+deny = ["alloy::**", "dom::**", "css::**", "graphics::**", "network::**", "window::**", "rhai_bindings::**"]
 message = "core/runtime/rhai must name no domain crate — the bridges live in rhai-bindings (v0.5 report §2.12)."
 
 # Crate preference: prefer tracing over log
