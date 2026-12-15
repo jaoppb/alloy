@@ -16,7 +16,7 @@
     # Declares and checks labels, milestones and repo settings (tools.toml, issue #334). The tag
     # is the only version written here; flake.lock pins the revision.
     tools = {
-      url = "github:jaoppb/tools/v0.3.1";
+      url = "github:jaoppb/tools/v0.5.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
