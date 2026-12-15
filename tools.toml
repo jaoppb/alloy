@@ -106,17 +106,9 @@ items = [
     { file = "feature_request.yml", label = "type:feat", title = "feat: " },
 ]
 
-[github.issues.rules]
-cycle = true
-labels = true
-membership = false
-milestone = true
-parent = true
-release = true
-
 # Issue #335. The Project is https://github.com/users/jaoppb/projects/8: public, linked to this repository. The
 # installed `tools` declares only the number and title here; the Status option names come from `builtin:cosmo` and
-# must exist as options on the Project's Status field. `tools project sync` moves cards, it never adds them: new
+# must exist as options on the Project's Status field. `tools project cards sync` moves cards, it never adds them: new
 # issues join through the Project's built-in "Auto-add to project" workflow, which only the UI can enable.
 [github.project]
 number = 8
@@ -130,3 +122,23 @@ extends = "builtin:cosmo"
 
 [workflow.facts]
 triaged = "has_type && has_area && issue.milestone != null"
+
+[[workflow.audit]]
+id = "not-in-project"
+when = "false"
+message = "disabled by tools config migrate: the old toggle membership was false"
+
+[[workflow.audit]]
+id = "no-priority"
+when = "false"
+message = "disabled by tools config migrate: the old toggle priority was false"
+
+[[workflow.audit]]
+id = "no-effort"
+when = "false"
+message = "disabled by tools config migrate: the old toggle effort was false"
+
+[[workflow.audit]]
+id = "effort-over-limit"
+when = "false"
+message = "disabled by tools config migrate: the old toggle effort was false"

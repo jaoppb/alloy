@@ -55,8 +55,8 @@ jobs:
           # GitHub hides the merge settings from a read-only token, so `tools` assumes its defaults,
           # which are the values tools.toml declares: that part passes without checking anything.
           # A bare `just repo-check` run locally by someone who may push audits the settings too.
-          - recipe: repo-check
-            args: --labels --milestones
+          - recipe: repo-labels-check
+          - recipe: repo-milestones-check
     defaults:
       run:
         shell: nix develop .#repo --command bash -eo pipefail {0}

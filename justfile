@@ -199,11 +199,23 @@ issues-check *args:
     @command -v tools >/dev/null || { echo "tools not found — run: nix develop"; exit 1; }
     tools issues check {{args}}
 
-# Check that GitHub labels, milestones and merge settings match tools.toml, or only the parts named, e.g. --labels (the settings need gh authentication with push access)
+# Check that GitHub labels, milestones, merge settings and rulesets match tools.toml (the settings need gh authentication with push access)
 [group('repo')]
 repo-check *args:
     @command -v tools >/dev/null || { echo "tools not found — run: nix develop"; exit 1; }
     tools repo check {{args}}
+
+# Check that the GitHub labels match tools.toml (read-only; the CI job uses it because a read-only token cannot read the merge settings)
+[group('repo')]
+repo-labels-check *args:
+    @command -v tools >/dev/null || { echo "tools not found — run: nix develop"; exit 1; }
+    tools repo labels check {{args}}
+
+# Check that the GitHub milestones match tools.toml (read-only)
+[group('repo')]
+repo-milestones-check *args:
+    @command -v tools >/dev/null || { echo "tools not found — run: nix develop"; exit 1; }
+    tools repo milestones check {{args}}
 
 # Apply tools.toml to GitHub. Manual only: it deletes deprecated labels even from issues that still carry them, so follow the migration order in issue #334
 [group('repo')]
@@ -213,15 +225,15 @@ repo-sync *args:
 
 # Print the Status moves the workflow plans for the GitHub Project and write nothing; exits 1 on planned moves or frozen cards (needs gh authentication with the `project` scope)
 [group('repo')]
-project-check *args:
+project-cards-check *args:
     @command -v tools >/dev/null || { echo "tools not found — run: nix develop"; exit 1; }
-    tools project check {{args}}
+    tools project cards check {{args}}
 
 # Move the Project cards to the Status the workflow derives. Manual only: it writes to the Project, so no CI job runs it (issue #335)
 [group('repo')]
-project-sync *args:
+project-cards-sync *args:
     @command -v tools >/dev/null || { echo "tools not found — run: nix develop"; exit 1; }
-    tools project sync {{args}}
+    tools project cards sync {{args}}
 
 # --- misc -------------------------------------------------------------
 
