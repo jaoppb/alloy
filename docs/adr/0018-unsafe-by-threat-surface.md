@@ -63,7 +63,7 @@ Chosen option: **Option 3.** `PRD-001:97` is **rewritten** in Phase P to the rul
 | Surface                                                             | Third-party `unsafe`   | Why                                                                                                                                                                                   |
 | ------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Attacker-controlled bytes — TLS, HTTP, HTML, CSS, PNG, font parsing | **Forbidden**          | The surface N-02 exists to protect; an overflow here is executed by any page.                                                                                                         |
-| Trusted muscle script (Rhai binding dispatch)                       | Permitted, **nominal** | `PRD-003:21-24` models the muscle script as buggy, not adversarial; the author is the user. Time-limited: in v0.7 `core/js` runs adversarial script and its engine falls under row 1. |
+| Trusted muscle script (Rhai binding dispatch)                       | Permitted, **nominal** | `PRD-003:21-24` models the muscle script as buggy, not adversarial; the author is the user. Time-limited: once `core/js` lands (v1.0) it runs adversarial script and its engine falls under row 1. |
 | Platform FFI with no alternative — window, surface, event loop      | Permitted, **nominal** | No hostile bytes; the boundary with the OS, which is already trusted.                                                                                                                 |
 | Convenience — SIMD, allocation, micro-optimisation                  | **Forbidden**          | The criterion v0.3 used to reject `simd-adler32`.                                                                                                                                     |
 
@@ -85,7 +85,7 @@ byte-decrypt surface, accepted knowingly and temporarily, revisited when a RustC
 ### Consequences
 
 - **Positive**: the `unsafe` posture is now written, enforced, and matches reality. New TLS / window dependencies show
-  up as an allowlist diff in review, not a surprise. The v0.7 content-JS engine choice (`ADR-0012`) is born knowing its
+  up as an allowlist diff in review, not a surprise. The content-JS engine choice (`ADR-0012`) is born knowing its
   `unsafe` criterion is the strict one (row 1).
 - **Negative**: an allowlist to maintain, and a `cargo-geiger` toolchain-compat risk (spiked in Phase 0). N-02 must be
   rewritten in the same delivery — a half-changed requirement is worse than either state.
