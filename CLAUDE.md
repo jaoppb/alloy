@@ -146,12 +146,12 @@ mold. `cargo-fuzz` sets its own, so the fuzz job and `just fuzz` repeat the mold
 job that compiles runs it.
 
 **Compiler cache (#151/#347/#365, default-on in the default shell):** the default flake shell exports
-`RUSTC_WRAPPER=sccache` (sccache 0.21.0 from the pinned `nixpkgs-sccache` input, since nixos-unstable ships 0.19.0; drop
-the input once the channel has ≥ 0.20). A second worktree with its own `target/` hit 171/188 compiles and built 33–66%
-faster than without it (#365). Opt out with `export RUSTC_WRAPPER=` (empty) before or after entering the shell; the
-other shells and CI are untouched (CI keeps its per-job cargo caches, PR #342), and there is no `build.rustc-wrapper` in
-`.cargo/config.toml`. Keep each worktree on its own `target/`: never share a `CARGO_TARGET_DIR` (concurrent builds block
-on cargo's lock and a `cargo clean` wipes the other trees). Numbers and reasons: ADR-0029.
+`RUSTC_WRAPPER=sccache` (sccache 0.21.0 from the main `nixpkgs` input; #365 needs ≥ 0.20). A second worktree with its
+own `target/` hit 171/188 compiles and built 33–66% faster than without it (#365). Opt out with `export RUSTC_WRAPPER=`
+(empty) before or after entering the shell; the other shells and CI are untouched (CI keeps its per-job cargo caches,
+PR #342), and there is no `build.rustc-wrapper` in `.cargo/config.toml`. Keep each worktree on its own `target/`: never
+share a `CARGO_TARGET_DIR` (concurrent builds block on cargo's lock and a `cargo clean` wipes the other trees). Numbers
+and reasons: ADR-0029.
 
 ```bash
 just gate                                    # full local gate (fmt-check + clippy + check + test + deny + coverage + arch + layering + css-conformance + unsafe-audit) — mirrors CI minus fuzz/hook-benchmark/fault-injection

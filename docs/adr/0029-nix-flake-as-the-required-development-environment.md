@@ -71,11 +71,8 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
   other value is kept. The other shells (CI) are untouched and keep their per-job cargo caches (PR #342). There is no
   `build.rustc-wrapper` in `.cargo/config.toml`.
 
-- sccache comes from a second nixpkgs input (#365): nixos-unstable still ships 0.19.0, so `nixpkgs-sccache` is pinned to
-  a nixpkgs **master** rev (`85c5b52`, sccache 0.21.0) and used only for `pkgs.sccache`; it does not `follows` `nixpkgs`
-  (that would give 0.19.0 again). The build is in cache.nixos.org for `x86_64-linux`, `aarch64-linux` and
-  `aarch64-darwin`, so there is no source build. **Removal:** once nixos-unstable ships sccache ≥ 0.20, delete the
-  input, its `flake.lock` node and the `outputs` argument, and use `pkgs.sccache` again.
+- sccache comes from the main `nixpkgs` input (#365), which provides 0.21.0 since #365 moved it to nixos-unstable
+  `0e38b80`; #365 needs ≥ 0.20, so a `nixpkgs` bump must not take it back below that.
 
   Measured by #347 on 0.19.0 against the bar of ≥30% faster and ≥80% cache hits on a second worktree (30/189, 15.9% hits
   in every configuration; wall-clock within noise):
