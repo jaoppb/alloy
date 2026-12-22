@@ -441,7 +441,7 @@ jobs:
   # The only job with `actions: write`, and it never starts on a pull request: permissions are per job,
   # not per event, so the `if` is what keeps that token away from PR runs. It runs last, after every
   # job saved its current entry, so a failed run never purges the entries the next run restores.
-  purge-nix-cache:
+  purge-stale-caches:
     name: Purge stale caches
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     # Must list every job of this workflow, so the purge never races a job still saving its entry.
@@ -462,7 +462,7 @@ jobs:
     timeout-minutes: 5
     # Its own group: main runs do not cancel each other, and two purges must not interleave.
     concurrency:
-      group: purge-nix-cache
+      group: purge-stale-caches
       cancel-in-progress: false
     permissions:
       actions: write

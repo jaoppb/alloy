@@ -196,9 +196,11 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
   Single runs on shared runners vary by tens of percent, so these are evidence, not proof.
 - Purge: `ci/purge_stale_caches.sh` (`purge_stale_nix_caches.sh` before #405) deletes, on `main`, every `nix-*` entry
   not ending in the current `flake.nix`/`flake.lock`/`rust-toolchain.toml` hash, and every Linux and macOS cargo entry
-  without it. It needs `actions: write`, which is granted per job, not per event, so it lives in the `purge-nix-cache`
-  job that runs only on a push to `main` and only after every other job succeeded and only while its commit is still the
-  head of `main`. Every job that a pull request can reach keeps `contents: read`.
+  without it. It needs `actions: write`, which is granted per job, not per event, so it lives in the
+  `purge-stale-caches` job that runs only on a push to `main` and only after every other job succeeded and only while
+  its commit is still the head of `main`. Every job that a pull request can reach keeps `contents: read`. A prefix that
+  has entries but none with the current hash fails the job and is left untouched, so hash inputs that drift apart cannot
+  silently empty the cache (#405).
 
 ## Cargo cache keyed on the toolchain (#405)
 
@@ -208,12 +210,26 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
   directory". `main` had an exact key hit, so it never saved a replacement. #403's own run passed: its pull request's
   Nix entry, seeded from that pull request's earlier one, still held the old store paths. sccache played no part, CI
   does not use it.
+
 - Decision: the key is `<os>-cargo-mold-<job>-<toolchain hash>-<Cargo.lock hash>` and `restore-keys` stops after the
   toolchain hash, for every `cargo-cache` user. The toolchain hash covers `flake.nix`, `flake.lock` and
   `rust-toolchain.toml`, as the Nix entries' does.
+
 - Trade-off: a change to any of the three files starts every cargo cache cold once, even if the toolchain did not move,
   and a pull request that changes them stays cold on every run, because only `main` saves. The previous generation would
   count against the 10 GiB budget, so the purge above removes it, after a `main` run in which every job passed.
+
+- Cost of a cold cache, cache restore + `cargo check` + `cargo test` in seconds, warm on `main` (run 49535520617, exact
+  hit) against cold on #407 (run 50969910401):
+
+  | `test` job | Warm                | Cold               |
+  | ---------- | ------------------- | ------------------ |
+  | Linux      | 76 + 16 + 42 = 134  | 0 + 29 + 65 = 94   |
+  | macOS      | 76 + 17 + 85 = 178  | 0 + 49 + 110 = 159 |
+
+  One run each on shared runners, so this is evidence, not proof. It suggests that a cold start is cheap for `test` and
+  that restoring its `target/` may cost more than it saves; #408 tracks the measurement.
+
 - Windows cargo entries are not purged: that checkout converts line endings, so `hashFiles` returns a different value
   there (the old `Cargo.lock` keys already showed it). They hold no `target/`, only the registry and git db, and age
   out.
