@@ -11,6 +11,10 @@ inputs:
 runs:
   using: composite
   steps:
+    # The key carries a toolchain hash and `restore-keys` stops right after it: build scripts in a restored
+    # `target/` are linked against the Nix glibc that built them, and Cargo keeps them across a `nixpkgs` bump
+    # with the same rustc, so they then fail with "No such file or directory" (#405, ADR-0029). The hash
+    # inputs match `FLAKE_HASH` in ci.yml's purge job.
     # Any ref but `main` (a pull request, a dispatch from a branch) restores `main`'s entry through
     # `restore-keys` and never saves: each would otherwise write its own full set whenever `main` has no
     # exact-key hit, which kept the repository over the 10 GiB Actions budget (#361).
@@ -18,13 +22,13 @@ runs:
       uses: actions/cache/restore@v6
       with:
         path: ${{ inputs.paths }}
-        key: ${{ runner.os }}-cargo-mold-${{ inputs.name }}-${{ hashFiles('**/Cargo.lock') }}
-        restore-keys: ${{ runner.os }}-cargo-mold-${{ inputs.name }}-
+        key: ${{ runner.os }}-cargo-mold-${{ inputs.name }}-${{ hashFiles('flake.nix', 'flake.lock', 'rust-toolchain.toml') }}-${{ hashFiles('**/Cargo.lock') }}
+        restore-keys: ${{ runner.os }}-cargo-mold-${{ inputs.name }}-${{ hashFiles('flake.nix', 'flake.lock', 'rust-toolchain.toml') }}-
     # Keyed on the ref, not the event, so a workflow_dispatch from a feature branch cannot save either. A run on
     # `main` restores and saves in the job's post step.
     - if: github.ref == 'refs/heads/main'
       uses: actions/cache@v6
       with:
         path: ${{ inputs.paths }}
-        key: ${{ runner.os }}-cargo-mold-${{ inputs.name }}-${{ hashFiles('**/Cargo.lock') }}
-        restore-keys: ${{ runner.os }}-cargo-mold-${{ inputs.name }}-
+        key: ${{ runner.os }}-cargo-mold-${{ inputs.name }}-${{ hashFiles('flake.nix', 'flake.lock', 'rust-toolchain.toml') }}-${{ hashFiles('**/Cargo.lock') }}
+        restore-keys: ${{ runner.os }}-cargo-mold-${{ inputs.name }}-${{ hashFiles('flake.nix', 'flake.lock', 'rust-toolchain.toml') }}-

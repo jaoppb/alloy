@@ -194,8 +194,26 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
   Windows `test` 145 s, `fault` 47 s) the Windows cut and the missing `fault` cache are slower, which is accepted for
   the 1.089 and 0.339 GB freed; the `quality` figure of that run (94 s) was a cache miss and is not a warm number.
   Single runs on shared runners vary by tens of percent, so these are evidence, not proof.
-- Purge: `ci/purge_stale_nix_caches.sh` deletes, on `main`, every `nix-*` entry not ending in the current
-  `flake.nix`/`flake.lock`/`rust-toolchain.toml` hash. It needs `actions: write`, which is granted per job, not per
-  event, so it lives in the `purge-nix-cache` job that runs only on a push to `main` and only after every other job
-  succeeded and only while its commit is still the head of `main`. Every job that a pull request can reach keeps
-  `contents: read`.
+- Purge: `ci/purge_stale_caches.sh` (`purge_stale_nix_caches.sh` before #405) deletes, on `main`, every `nix-*` entry
+  not ending in the current `flake.nix`/`flake.lock`/`rust-toolchain.toml` hash, and every Linux and macOS cargo entry
+  without it. It needs `actions: write`, which is granted per job, not per event, so it lives in the `purge-nix-cache`
+  job that runs only on a push to `main` and only after every other job succeeded and only while its commit is still the
+  head of `main`. Every job that a pull request can reach keeps `contents: read`.
+
+## Cargo cache keyed on the toolchain (#405)
+
+- Failure: the cargo key hashed only `Cargo.lock`. #403 bumped `nixpkgs` (glibc 2.44-57 to 2.44-79) with the same rustc,
+  so Cargo kept the build scripts in the restored `target/` as fresh, although their dynamic loader was the old glibc
+  store path. Where that path was absent, re-running one (`tiny-xlib`, `x11-dl`) failed with "No such file or
+  directory". `main` had an exact key hit, so it never saved a replacement. #403's own run passed: its pull request's
+  Nix entry, seeded from that pull request's earlier one, still held the old store paths. sccache played no part, CI
+  does not use it.
+- Decision: the key is `<os>-cargo-mold-<job>-<toolchain hash>-<Cargo.lock hash>` and `restore-keys` stops after the
+  toolchain hash, for every `cargo-cache` user. The toolchain hash covers `flake.nix`, `flake.lock` and
+  `rust-toolchain.toml`, as the Nix entries' does.
+- Trade-off: a change to any of the three files starts every cargo cache cold once, even if the toolchain did not move,
+  and a pull request that changes them stays cold on every run, because only `main` saves. The previous generation would
+  count against the 10 GiB budget, so the purge above removes it, after a `main` run in which every job passed.
+- Windows cargo entries are not purged: that checkout converts line endings, so `hashFiles` returns a different value
+  there (the old `Cargo.lock` keys already showed it). They hold no `target/`, only the registry and git db, and age
+  out.

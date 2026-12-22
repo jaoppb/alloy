@@ -18,6 +18,7 @@ concurrency:
 # var: that would override `target.*.rustflags` and silently drop the mold linker (#153).
 # The `-cargo-mold-` cache-key prefix keeps pre-mold (GNU ld) `target/` caches from being restored:
 # `ci/verify_mold.sh` scans the whole deps dir and would fail on their leftover artifacts.
+# The toolchain hash that follows it in the key keeps a `target/` built by another toolchain out (#405).
 # `ci/verify_mold.sh` runs in every Linux job that compiles; markdown, arch-lint and cargo-deny
 # compile nothing, so they have no artifact to check.
 env:
@@ -436,12 +437,12 @@ jobs:
           path: lcov-v0-5.info
       - run: ci/verify_mold.sh target/llvm-cov-target/debug/deps
 
-  # ---- cache hygiene (#357): drop Nix store generations nothing restores any more ----------------
+  # ---- cache hygiene (#357, #405): drop toolchain generations nothing restores any more --------
   # The only job with `actions: write`, and it never starts on a pull request: permissions are per job,
   # not per event, so the `if` is what keeps that token away from PR runs. It runs last, after every
   # job saved its current entry, so a failed run never purges the entries the next run restores.
   purge-nix-cache:
-    name: Purge stale Nix caches
+    name: Purge stale caches
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     # Must list every job of this workflow, so the purge never races a job still saving its entry.
     needs:
@@ -478,7 +479,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - if: steps.head.outputs.current == github.sha
-        run: ci/purge_stale_nix_caches.sh "$FLAKE_HASH"
+        run: ci/purge_stale_caches.sh "$FLAKE_HASH"
         env:
           GH_TOKEN: ${{ github.token }}
           FLAKE_HASH: ${{ hashFiles('flake.nix', 'flake.lock', 'rust-toolchain.toml') }}
