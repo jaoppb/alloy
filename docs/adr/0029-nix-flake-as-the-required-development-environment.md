@@ -228,8 +228,50 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
   | macOS      | 76 + 17 + 85 = 178  | 0 + 49 + 110 = 159 |
 
   One run each on shared runners, so this is evidence, not proof. It suggests that a cold start is cheap for `test` and
-  that restoring its `target/` may cost more than it saves; #408 tracks the measurement.
+  that restoring its `target/` may cost more than it saves; #408 measured it (next section).
 
 - Windows cargo entries are not purged: that checkout converts line endings, so `hashFiles` returns a different value
   there (the old `Cargo.lock` keys already showed it). They hold no `target/`, only the registry and git db, and age
   out.
+
+## Restoring `target/` (#408)
+
+- Method: one run (51124819699), 5 warm and 5 cold jobs per cargo-cached job on the same commit. Warm restored `main`'s
+  own entry (exact hit); cold restored nothing and timed `cargo fetch` separately. Nothing was saved. Raw timings, sizes
+  and the workflow are in [the spike report](../reports/SPIKE-408-CARGO-CACHE.md).
+
+- Rule: a job keeps `target/` only if the median warm total (restore + fetch + cargo steps) beats the median cold total
+  by at least 15 s **and** at least 10%. Otherwise it drops `target/` and caches only `~/.cargo` (registry and git db).
+
+- Results, median seconds, with the entry's size on `main`:
+
+  | Job                | Warm (restore) | Cold | Saved     | Entry    | Decision       |
+  | ------------------ | -------------: | ---: | --------: | -------: | -------------- |
+  | `test`, Linux      |        99 (53) |  119 |  20 (17%) | 1.76 GiB | keep `target/` |
+  | `test`, macOS      |       108 (24) |  156 |  48 (31%) | 0.73 GiB | keep `target/` |
+  | `hook-benchmark`   |         20 (1) |   55 |  35 (64%) | 0.11 GiB | keep `target/` |
+  | `coverage`         |        52 (18) |   51 | -1 (none) | 0.78 GiB | only `~/.cargo` |
+  | `layering`         |         23 (8) |   34 |  11 (32%) | 0.44 GiB | only `~/.cargo` |
+  | `css-conformance`  |          9 (2) |   15 |   6 (40%) | 0.10 GiB | only `~/.cargo` |
+  | `fuzz` (build)     |         25 (1) |   38 |  13 (34%) | 0.04 GiB | only `~/.cargo` |
+  | `test`, Windows    |    not measured |  167 |   see below | no `target/` | stays only `~/.cargo` |
+
+- Linux `test` is the closest call. Its restore took 44–65 s, and the other steps were 39 s warm against 114 s cold
+  (medians). A larger entry erases the gain: at the 76 s restore recorded under #405, warm would be about 122 s against
+  119 s cold. Re-check it if that entry grows well past 1.76 GiB.
+
+- Windows: `target/` stays dropped, as #361 decided. It has no `target/` entry to restore, and seeding one could have
+  evicted `main`'s entries. The nearest warm figure is `main` run 46149620103 before #361 (restore 36 + check 16 + test
+  70 = 122 s, no fetch step, one run, another commit), about 45 s faster than today's cold median. So the reason to keep
+  it dropped is the budget, not speed.
+
+- `quality`, `fault` and `geiger` keep no cargo cache (#361); they were not re-measured.
+
+- Budget: `main` holds 7,821,841,653 B (7.28 GiB). Replacing the four dropped entries (1.46 GB) with registry-only ones,
+  taken as 17 MB each like today's Windows entry, frees about 1.39 GB and leaves about 6.0 GiB. That would leave room to
+  revisit the Windows cut (1.19 GB when it had `target/`).
+
+- Limits: warm is the best case for `target/` (same `Cargo.lock`, fresh entry), so partial hits can only weaken it. The
+  registry-only restore itself was not measured; it replaces a 4–6 s `cargo fetch` on Linux.
+
+- This records the decision only. The `ci.yml` change lands in its own pull request.
