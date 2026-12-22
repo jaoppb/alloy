@@ -65,7 +65,7 @@ jobs:
       - uses: ./.github/actions/nix-shell
         with:
           shell: repo
-      - name: Run just ${{ matrix.recipe }} ${{ matrix.args }}
-        run: just ${{ matrix.recipe }} ${{ matrix.args }}
+      - name: Run just ${{ matrix.recipe }}
+        run: just ${{ matrix.recipe }}
         env:
           GH_TOKEN: ${{ github.token }}

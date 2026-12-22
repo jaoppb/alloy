@@ -195,8 +195,8 @@ requests. **In progress is set by hand** when work starts (no rule moves Ready â
 progress or In review, sync keeps it in one of the two (In review while a pull request is linked) until the issue
 closes. Epic cards are never moved by sync. Run `just project-cards-check`, then `just project-cards-sync` to apply.
 Sync moves cards and never adds them: new issues join through the Project's "Auto-add to project" workflow, enabled in
-the UI. CI runs neither recipe: the default `GITHUB_TOKEN` is not expected to read a user-owned Projects v2 board
-(unverified, #335), and no Project-write token is added.
+the UI. CI runs neither recipe: `project-cards-check` exits 1 on planned moves, and no Project-write token is added
+(`issues-check` already reads the public Project with `GITHUB_TOKEN`).
 
 Markdown formatting is enforced by **rumdl** (`.rumdl.toml`: print width 120, reflow). Run `rumdl fmt` after editing any
 `.md` file or the commit hook will rewrite it.

@@ -217,7 +217,7 @@ repo-milestones-check *args:
     @command -v tools >/dev/null || { echo "tools not found — run: nix develop"; exit 1; }
     tools repo milestones check {{args}}
 
-# Apply tools.toml to GitHub. Manual only: it deletes deprecated labels even from issues that still carry them, so follow the migration order in issue #334
+# Apply tools.toml to GitHub. Manual only: it refuses to delete a label issues or PRs still carry (exit 1); see the migration order in tools.toml
 [group('repo')]
 repo-sync *args:
     @command -v tools >/dev/null || { echo "tools not found — run: nix develop"; exit 1; }
