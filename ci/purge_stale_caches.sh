@@ -15,11 +15,20 @@ set -euo pipefail
 
 current_hash="${1:?usage: purge_stale_caches.sh <current-flake-hash>}"
 
-# Deletes every `main` entry whose key starts with $1 and does not match the regex $2.
+# Deletes every `main` entry whose key starts with $1 and does not match the regex $2. Fails, deleting
+# nothing under $1, if there are entries and none matches: every saver ran before this job, so the likelier
+# cause is that the hash passed in no longer matches the one in the keys.
 purge() {
 	local prefix="$1" current="$2" cached_keys stale_keys key
 	# Captured first so a failing `gh` call (missing permission, API error) fails the job under `set -e`.
-	cached_keys="$(gh cache list --ref refs/heads/main --key "$prefix" --limit 100 --json key --jq '.[].key')"
+	# `sort -u`: a key held by several cache versions is listed once per entry, but one delete removes them
+	# all, so a second delete of it would get a 404.
+	cached_keys="$(gh cache list --ref refs/heads/main --key "$prefix" --limit 100 --json key --jq '.[].key' | sort -u)"
+	[ -n "$cached_keys" ] || return 0
+	if ! grep -qE -- "$current" <<<"$cached_keys"; then
+		echo "error: no '$prefix' entry matches '$current'; refusing to purge them all" >&2
+		return 1
+	fi
 	stale_keys="$(printf '%s\n' "$cached_keys" | grep -vE -- "$current" || true)"
 
 	printf '%s\n' "$stale_keys" | while read -r key; do
