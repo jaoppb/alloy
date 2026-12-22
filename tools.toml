@@ -18,8 +18,9 @@ merge_commit_message = "PR_BODY"
 [github.labels]
 # A label on GitHub that is not declared here fails `tools repo check`; it is never deleted automatically.
 unmanaged = "error"
-# GitHub's defaults and the audit-era taxonomy. `tools repo sync` deletes them even from issues that still
-# carry them, so `tools issues migrate` runs first (see the migration order in issue #334).
+# GitHub's defaults and the audit-era taxonomy. `tools repo sync` refuses to delete one that issues or pull
+# requests still carry: it applies everything else and exits 1. To migrate: `tools repo sync --no-delete`,
+# then `tools issues migrate`, then `tools repo sync`.
 deprecated = [
     "bug", "documentation", "duplicate", "enhancement", "good first issue", "help wanted", "invalid",
     "question", "wontfix", "technical debt",
@@ -106,10 +107,10 @@ items = [
     { file = "feature_request.yml", label = "type:feat", title = "feat: " },
 ]
 
-# Issue #335. The Project is https://github.com/users/jaoppb/projects/8: public, linked to this repository. The
-# installed `tools` declares only the number and title here; the Status option names come from `builtin:cosmo` and
-# must exist as options on the Project's Status field. `tools project cards sync` moves cards, it never adds them: new
-# issues join through the Project's built-in "Auto-add to project" workflow, which only the UI can enable.
+# Issue #335. The Project is https://github.com/users/jaoppb/projects/8: public, linked to this repository. This
+# file declares only `number` and `title`; the Status option names come from `builtin:cosmo` and must exist as
+# options on the Project's Status field. `tools project cards sync` moves cards, it never adds them: new issues join
+# through the Project's built-in "Auto-add to project" workflow, which only the UI can enable.
 [github.project]
 number = 8
 title = "Alloy"

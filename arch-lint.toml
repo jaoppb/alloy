@@ -596,7 +596,7 @@ message = "core/platform is a leaf every crate may depend on, so it imports none
 name = "runtime-rhai-domain-free"
 scope = "runtime-rhai"
 deny = ["alloy::**", "dom::**", "css::**", "graphics::**", "network::**", "window::**", "rhai_bindings::**"]
-message = "core/runtime/rhai must name no domain crate and not alloy — the bridges live in rhai-bindings (v0.5 report §2.12)."
+message = "core/runtime/rhai must not import a domain crate, the bindings crate or alloy — the bridges live in rhai-bindings (v0.5 report §2.12)."
 
 # core/runtime/rhai-bindings is the domain-coupled bridge crate (v0.5 report §2.12): one bridge per domain crate it
 # exposes (dom + html, css, network, window), on top of engine / rhai_runtime / rhai. It names no composition root,
