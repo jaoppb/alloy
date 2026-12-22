@@ -425,7 +425,7 @@ message = "core/html must not import the engine, dom, alloy or a script runtime 
 [[restrict-use]]
 name = "network-isolated"
 scope = "network"
-deny = ["alloy::**", "engine::**", "dom::**", "css::**", "graphics::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**"]
+deny = ["alloy::**", "engine::**", "dom::**", "css::**", "graphics::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**", "html::**", "window::**", "browser::**", "ui::**", "region::**", "js::**", "devtools::**", "extension::**"]
 message = "core/network must not import the engine, another subsystem, alloy or a script runtime — the scriptable RequestPolicy lives in rhai-bindings (PRD-009, ADR-0019)."
 
 # core/window is a pure window-system-and-presenter domain: no engine, no runtime, no other subsystem, and —
@@ -434,7 +434,7 @@ message = "core/network must not import the engine, another subsystem, alloy or 
 [[restrict-use]]
 name = "window-isolated"
 scope = "window"
-deny = ["alloy::**", "engine::**", "dom::**", "css::**", "graphics::**", "network::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**"]
+deny = ["alloy::**", "engine::**", "dom::**", "css::**", "graphics::**", "network::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**", "html::**", "browser::**", "ui::**", "region::**", "js::**", "devtools::**", "extension::**"]
 message = "core/window must not import the engine, another subsystem, alloy or a script runtime — FrameView keeps the graphics edge from existing (PRD-010, ADR-0019)."
 
 # #110 decision 4 / #111: the browsing context is pure. It never spawns a thread, never owns a
@@ -557,6 +557,10 @@ deny = [
     "rhai_bindings::**",
     "std::thread::**",
     "alloy::**",
+    "platform::**",
+    "js::**",
+    "devtools::**",
+    "extension::**",
 ]
 message = "core/region is the leaf ui and browser share; it imports graphics and nothing else (ADR-0026)."
 
@@ -587,7 +591,7 @@ message = "alloy's application layer names no std::thread, no PNG decoder, no Ht
 [[restrict-use]]
 name = "platform-isolated"
 scope = "platform"
-deny = ["alloy::**", "engine::**", "dom::**", "css::**", "graphics::**", "html::**", "network::**", "window::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**"]
+deny = ["alloy::**", "engine::**", "dom::**", "css::**", "graphics::**", "html::**", "network::**", "window::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**", "browser::**", "ui::**", "region::**", "js::**", "devtools::**", "extension::**"]
 message = "core/platform is a leaf every crate may depend on, so it imports none of them (ADR-0022)."
 
 # core/runtime/rhai is the pure engine-port backend after the R split: it names no domain crate and not the bindings
@@ -595,7 +599,7 @@ message = "core/platform is a leaf every crate may depend on, so it imports none
 [[restrict-use]]
 name = "runtime-rhai-domain-free"
 scope = "runtime-rhai"
-deny = ["alloy::**", "dom::**", "css::**", "graphics::**", "network::**", "window::**", "rhai_bindings::**"]
+deny = ["alloy::**", "dom::**", "css::**", "graphics::**", "network::**", "window::**", "rhai_bindings::**", "html::**", "browser::**", "ui::**", "region::**", "js::**", "devtools::**", "extension::**"]
 message = "core/runtime/rhai must not import a domain crate, the bindings crate or alloy — the bridges live in rhai-bindings (v0.5 report §2.12)."
 
 # core/runtime/rhai-bindings is the domain-coupled bridge crate (v0.5 report §2.12): one bridge per domain crate it
