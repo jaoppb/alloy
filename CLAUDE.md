@@ -191,12 +191,14 @@ and a milestone, and an open non-`epic` issue needs an open parent.
 The [Alloy GitHub Project](https://github.com/users/jaoppb/projects/8) (public, number and title in `[github.project]`)
 shows issue state. `[workflow]` in `tools.toml` (`extends = "builtin:cosmo"` plus a `triaged` fact of type, area and
 milestone) derives Backlog, Ready, In review and Done from labels, milestone, blocked-by links, parent and linked pull
-requests. **In progress is set by hand** when work starts (no rule moves Ready → In progress); once a card is In
-progress or In review, sync keeps it in one of the two (In review while a pull request is linked) until the issue
-closes. Epic cards are never moved by sync. Run `just project-cards-check`, then `just project-cards-sync` to apply.
-Sync moves cards and never adds them: new issues join through the Project's "Auto-add to project" workflow, enabled in
-the UI. CI runs neither recipe: `project-cards-check` exits 1 on planned moves, and no Project-write token is added
-(`issues-check` already reads the public Project with `GITHUB_TOKEN`).
+requests. **In progress** follows the `started` rule of jaoppb/tools v0.7.0 (default `start_signals`): a card that
+passes the Ready gate moves there once its issue has an assignee, a linked branch or a branch named `<type>/<issue>`
+(`chore/406`); nothing moves it back. Once a card is In progress or In review, sync keeps it in one of the two (In
+review while a pull request is linked) until the issue closes. Epic cards are never moved by sync. Because the rule
+reads the repository's branches, the token behind a manual sync needs contents read. Run `just project-cards-check`,
+then `just project-cards-sync` to apply. Sync moves cards and never adds them: new issues join through the Project's
+"Auto-add to project" workflow, enabled in the UI. CI runs neither recipe: `project-cards-check` exits 1 on planned
+moves, and no Project-write token is added (`issues-check` already reads the public Project with `GITHUB_TOKEN`).
 
 Markdown formatting is enforced by **rumdl** (`.rumdl.toml`: print width 120, reflow). Run `rumdl fmt` after editing any
 `.md` file or the commit hook will rewrite it.
