@@ -108,7 +108,7 @@ items = [
 ]
 
 # Issue #335. The Project is https://github.com/users/jaoppb/projects/8: public, linked to this repository. This
-# file declares only `number` and `title` here; the Status option names come from `builtin:cosmo` and must exist as
+# file declares only `number` and `title`; the Status option names come from `builtin:cosmo` and must exist as
 # options on the Project's Status field. `tools project cards sync` moves cards, it never adds them: new issues join
 # through the Project's built-in "Auto-add to project" workflow, which only the UI can enable.
 [github.project]

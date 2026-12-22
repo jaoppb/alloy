@@ -160,7 +160,7 @@ just test engine "-- name"                   # scoped test run
 just run --script scripts/hello.rhai         # run the alloy binary
 just deny | just coverage | just layering    # individual CI gates (`no-engine` still works as an alias for `layering`)
 just hook-benchmark | just fuzz [target]     # not in `just gate` (slow/hardware-noisy); `fuzz` needs the `nix develop .#fuzz` shell
-just config-check | just issues-check | just repo-check   # `tools.toml` vs GitHub (`repo-labels-check`/`repo-milestones-check` are its read-only parts, which is what CI runs) (needs `gh` auth + network; not in `just gate`, CI: `.github/workflows/tools.yml`, which also runs when `justfile` changes); `just repo-sync` applies it, manually, after the issue #334 migration order
+just config-check | just issues-check | just repo-check   # `tools.toml` vs GitHub (`repo-labels-check`/`repo-milestones-check` are its read-only parts, which is what CI runs) (needs `gh` auth + network; not in `just gate`, CI: `.github/workflows/tools.yml`, which also runs when `justfile` changes); `just repo-sync` applies it, manually; it refuses to delete a label still carried, see the migration order in `tools.toml`
 just project-cards-check | just project-cards-sync      # the GitHub Project's Status (#335); `project-cards-check` writes nothing and exits 1 on planned moves or frozen cards; `project-cards-sync` writes, manually, never in CI
 
 # equivalent raw commands:
