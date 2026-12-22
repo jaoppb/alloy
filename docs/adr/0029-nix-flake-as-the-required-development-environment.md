@@ -184,16 +184,17 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
 - Cargo cut timings (#361): seconds from `gh run view --json jobs`, comparing the issue's baseline run 45062077815 (the
   Nix restore moves between 29 and 52 s from run to run, so the step that matters is shown beside the job total).
   Rejected designs, from PR #387 runs with an exact cache hit on the entry they restored: dropping `target/` from
-  `fault`, `benchmark` and `cssconf` made them 13–37% slower than baseline, and a registry-only `noengine` 33%;
-  restoring one shared 1.89 GB Linux `test` entry in `quality`, `fault` and `geiger` took 26–53 s per job to save less
-  than that in build time: `fault` 54–66 s of restore plus test against 45 s with no cache hit on `main` (job totals 88,
-  95, 100 and 110 s, up to +24% on the 89 s baseline), `quality` 44–62 s against 33–34 s, and `geiger` 164–218 s against
-  138 s. Shipped design (run 47530453605, no cargo cache in those three jobs): `quality` 95 s (clippy step 49 s;
-  baseline 115), `fault` 91 s (test step 54 s; baseline 89, +2%), `geiger` 188 s (`unsafe_audit.sh` 139 s; baseline
-  246), Windows `test` 222 s (baseline 242; `cargo test` 143 s). Against a warm exact hit on `main` (run 46149620103:
-  Windows `test` 145 s, `fault` 47 s) the Windows cut and the missing `fault` cache are slower, which is accepted for
-  the 1.089 and 0.339 GB freed; the `quality` figure of that run (94 s) was a cache miss and is not a warm number.
-  Single runs on shared runners vary by tens of percent, so these are evidence, not proof.
+  `fault`, `benchmark` and `cssconf` made them 13–37% slower than baseline, and a registry-only `noengine` 33%
+  (superseded by #408, below, for `cssconf` and `noengine`, the `css-conformance` and `layering` entries); restoring one
+  shared 1.89 GB Linux `test` entry in `quality`, `fault` and `geiger` took 26–53 s per job to save less than that in
+  build time: `fault` 54–66 s of restore plus test against 45 s with no cache hit on `main` (job totals 88, 95, 100 and
+  110 s, up to +24% on the 89 s baseline), `quality` 44–62 s against 33–34 s, and `geiger` 164–218 s against 138 s.
+  Shipped design (run 47530453605, no cargo cache in those three jobs): `quality` 95 s (clippy step 49 s; baseline 115),
+  `fault` 91 s (test step 54 s; baseline 89, +2%), `geiger` 188 s (`unsafe_audit.sh` 139 s; baseline 246), Windows
+  `test` 222 s (baseline 242; `cargo test` 143 s). Against a warm exact hit on `main` (run 46149620103: Windows `test`
+  145 s, `fault` 47 s) the Windows cut and the missing `fault` cache are slower, which is accepted for the 1.089 and
+  0.339 GB freed; the `quality` figure of that run (94 s) was a cache miss and is not a warm number. Single runs on
+  shared runners vary by tens of percent, so these are evidence, not proof.
 - Purge: `ci/purge_stale_caches.sh` (`purge_stale_nix_caches.sh` before #405) deletes, on `main`, every `nix-*` entry
   not ending in the current `flake.nix`/`flake.lock`/`rust-toolchain.toml` hash, and every Linux and macOS cargo entry
   without it. It needs `actions: write`, which is granted per job, not per event, so it lives in the
@@ -241,7 +242,9 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
   and the workflow are in [the spike report](../reports/SPIKE-408-CARGO-CACHE.md).
 
 - Rule: a job keeps `target/` only if the median warm total (restore + fetch + cargo steps) beats the median cold total
-  by at least 15 s **and** at least 10%. Otherwise it drops `target/` and caches only `~/.cargo` (registry and git db).
+  by at least 15 s **and** at least 10%. Otherwise it has no cargo cache at all, neither `target/` nor `~/.cargo`.
+  Exception for tiny entries: an entry of at most 50 MB (0.5% of the budget) keeps `target/` whenever its median warm
+  total is faster at all, because dropping it frees too little to matter.
 
 - Results, median seconds, with the entry's size on `main`:
 
@@ -250,28 +253,44 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
   | `test`, Linux      |        99 (53) |  119 |  20 (17%) | 1.76 GiB | keep `target/` |
   | `test`, macOS      |       108 (24) |  156 |  48 (31%) | 0.73 GiB | keep `target/` |
   | `hook-benchmark`   |         20 (1) |   55 |  35 (64%) | 0.11 GiB | keep `target/` |
-  | `coverage`         |        52 (18) |   51 | -1 (none) | 0.78 GiB | only `~/.cargo` |
-  | `layering`         |         23 (8) |   34 |  11 (32%) | 0.44 GiB | only `~/.cargo` |
-  | `css-conformance`  |          9 (2) |   15 |   6 (40%) | 0.10 GiB | only `~/.cargo` |
-  | `fuzz` (build)     |         25 (1) |   38 |  13 (34%) | 0.04 GiB | only `~/.cargo` |
+  | `coverage`         |        52 (18) |   51 | -1 (none) | 0.78 GiB | no cargo cache |
+  | `layering`         |         23 (8) |   34 |  11 (32%) | 0.44 GiB | no cargo cache |
+  | `css-conformance`  |          9 (2) |   15 |   6 (40%) | 0.10 GiB | no cargo cache |
+  | `fuzz` (build)     |         25 (1) |   38 |  13 (34%) | 0.04 GiB | keep `target/` (tiny) |
   | `test`, Windows    |    not measured |  167 |   see below | no `target/` | stays only `~/.cargo` |
 
-- Linux `test` is the closest call. Its restore took 44–65 s, and the other steps were 39 s warm against 114 s cold
+- Linux `test` is the closest call. Its restore took 44–65 s, and `check` + `test` were 39 s warm against 114 s cold
   (medians). A larger entry erases the gain: at the 76 s restore recorded under #405, warm would be about 122 s against
   119 s cold. Re-check it if that entry grows well past 1.76 GiB.
 
-- Windows: `target/` stays dropped, as #361 decided. It has no `target/` entry to restore, and seeding one could have
-  evicted `main`'s entries. The nearest warm figure is `main` run 46149620103 before #361 (restore 36 + check 16 + test
-  70 = 122 s, no fetch step, one run, another commit), about 45 s faster than today's cold median. So the reason to keep
-  it dropped is the budget, not speed.
+- `fuzz` is the tiny-entry exception: its 42 MB entry (0.4% of the budget, about 25 MB more than a registry-only one)
+  saves 13 s in each of the four matrix jobs (measured on `html_parse`).
+
+- No registry-only cache for `coverage`, `layering` and `css-conformance`: the cold arm restored nothing, so "no cache"
+  is what was measured. The `cargo fetch` step there is mostly `nix develop` starting, which every job pays: in the run
+  log Cargo's first output comes 2.6–4.5 s into the cold Linux steps, and the index and download work then takes 0.8–1.9
+  s (0.2–0.3 s for `fuzz-build`).
+
+- This reverses part of #361's rejected designs: it rejected dropping `target/` from `cssconf` and a registry-only
+  `noengine` (`layering`'s entry). The new numbers point the same way (both jobs are faster with `target/`, by 6 s and
+  11 s); what changed is the rule, which weighs the saving against the entry's share of the budget and finds those
+  savings too small. `coverage` saves nothing with its entry.
+
+- Windows: `target/` stays dropped, as #361 decided, and `~/.cargo` stays cached, because its downloads took 8–12 s in
+  the cold runs. It has no `target/` entry to restore, and seeding one could have evicted `main`'s entries. The nearest
+  warm figure is `main` run 46149620103 before #361 (restore 36 + check 16 + test 70 = 122 s, one run, another commit).
+  Against today's cold `check` + `test` median of 151 s plus a restore of about 3 s for the registry entry, `target/`
+  was about 32 s faster. So the reason to keep it dropped is the budget, not speed.
 
 - `quality`, `fault` and `geiger` keep no cargo cache (#361); they were not re-measured.
 
-- Budget: `main` holds 7,821,841,653 B (7.28 GiB). Replacing the four dropped entries (1.46 GB) with registry-only ones,
-  taken as 17 MB each like today's Windows entry, frees about 1.39 GB and leaves about 6.0 GiB. That would leave room to
-  revisit the Windows cut (1.19 GB when it had `target/`).
+- Budget: `main` holds 7,821,841,653 B (7.28 GiB), and the repository held 10.59 GiB at that moment, because pull
+  request entries count too (`refs/pull/410/merge`, 3.31 GiB). Dropping the `cov`, `noengine` and `cssconf` entries
+  (1.42 GB) leaves about 6.0 GiB on `main`, and about 9.3 GiB with the same pull request open. Restoring the Windows
+  `target/` (1.19 GB when it had one) would fit `main` alone, but with that pull request open it would put the
+  repository at about 10.4 GiB, over the limit.
 
-- Limits: warm is the best case for `target/` (same `Cargo.lock`, fresh entry), so partial hits can only weaken it. The
-  registry-only restore itself was not measured; it replaces a 4–6 s `cargo fetch` on Linux.
+- Limits: warm is the best case for `target/` (same `Cargo.lock`, fresh entry), so partial hits can only weaken it. A
+  registry-only cache was not measured in this run; #361 measured it for `noengine` (33% slower than its baseline).
 
 - This records the decision only. The `ci.yml` change lands in its own pull request.

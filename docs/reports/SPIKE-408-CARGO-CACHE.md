@@ -20,8 +20,10 @@ Raw data behind the decision in [ADR-0029](../adr/0029-nix-flake-as-the-required
 - Warm is the best case for `target/`: same toolchain hash and `Cargo.lock`, and an entry saved about half an hour
   earlier from a cold build. Partial hits after a `Cargo.lock` change, and entries that grew through `restore-keys`,
   were not measured.
-- Cold includes `cargo fetch` of every dependency of the host target. A registry-only cache ("only `~/.cargo`") would
-  replace that step with a restore; it was not measured on its own.
+- Cold is no cache at all, and includes `cargo fetch` of every dependency of the host target. That step is mostly
+  `nix develop` starting: in the cold Linux jobs Cargo's first output comes 2.6–4.5 s into it, and the index and
+  download work then takes 0.8–1.9 s (0.2–0.3 s for `fuzz-build`); on Windows it takes 8–12 s. A registry-only cache
+  ("only `~/.cargo`") was not measured in this run.
 - `fuzz-build` times `cargo fuzz build html_parse` only, not the 10-minute fuzzing.
 
 ## Crates compiled per job
