@@ -237,14 +237,16 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
 
 ## Restoring `target/` (#408)
 
-- Method: one run (51124819699), 5 warm and 5 cold jobs per cargo-cached job on the same commit. Warm restored `main`'s
-  own entry (exact hit); cold restored nothing and timed `cargo fetch` separately. Nothing was saved. Raw timings, sizes
-  and the workflow are in [the spike report](../reports/SPIKE-408-CARGO-CACHE.md).
+- Method: one run (51124819699), 5 warm and 5 cold jobs per cargo-cached job (Windows: cold only) on the same commit.
+  Warm restored `main`'s own entry (exact hit); cold restored nothing and timed `cargo fetch` separately. Nothing was
+  saved. Raw timings, sizes and the workflow are in [the spike report](../reports/SPIKE-408-CARGO-CACHE.md).
 
 - Rule: a job keeps `target/` only if the median warm total (restore + fetch + cargo steps) beats the median cold total
-  by at least 15 s **and** at least 10%. Otherwise it has no cargo cache at all, neither `target/` nor `~/.cargo`.
-  Exception for tiny entries: an entry of at most 50 MB (0.5% of the budget) keeps `target/` whenever its median warm
-  total is faster at all, because dropping it frees too little to matter.
+  by at least 15 s **and** at least 10%. Otherwise it has no cargo cache at all, neither `target/` nor `~/.cargo`. One
+  exception is Windows, which keeps a registry-only `~/.cargo` because its downloads take 8–12 s. The other, added after
+  measuring (#408 fixed the 15 s and 10% rule beforehand), is for tiny entries: an entry of at most 50 MB (0.5% of the
+  budget) keeps `target/` whenever its median warm total is faster at all, because dropping it frees too little to
+  matter.
 
 - Results, median seconds, with the entry's size on `main`:
 
@@ -261,7 +263,8 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
 
 - Linux `test` is the closest call. Its restore took 44–65 s, and `check` + `test` were 39 s warm against 114 s cold
   (medians). A larger entry erases the gain: at the 76 s restore recorded under #405, warm would be about 122 s against
-  119 s cold. Re-check it if that entry grows well past 1.76 GiB.
+  119 s cold. Re-check when the entry passes 2 GiB or its median restore passes 58 s (58 s is 119 − 15 − 46 s of warm
+  fetch and cargo steps; the matching size, about 1.9–2.1 GiB, is an estimate from two sizes).
 
 - `fuzz` is the tiny-entry exception: its 42 MB entry (0.4% of the budget, about 25 MB more than a registry-only one)
   saves 13 s in each of the four matrix jobs (measured on `html_parse`).
@@ -273,8 +276,8 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
 
 - This reverses part of #361's rejected designs: it rejected dropping `target/` from `cssconf` and a registry-only
   `noengine` (`layering`'s entry). The new numbers point the same way (both jobs are faster with `target/`, by 6 s and
-  11 s); what changed is the rule, which weighs the saving against the entry's share of the budget and finds those
-  savings too small. `coverage` saves nothing with its entry.
+  11 s); what changed is the rule: a saving under 15 s is not worth a cache entry over 50 MB, whatever its size.
+  `coverage` saves nothing with its entry.
 
 - Windows: `target/` stays dropped, as #361 decided, and `~/.cargo` stays cached, because its downloads took 8–12 s in
   the cold runs. It has no `target/` entry to restore, and seeding one could have evicted `main`'s entries. The nearest
@@ -286,11 +289,14 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
 
 - Budget: `main` holds 7,821,841,653 B (7.28 GiB), and the repository held 10.59 GiB at that moment, because pull
   request entries count too (`refs/pull/410/merge`, 3.31 GiB). Dropping the `cov`, `noengine` and `cssconf` entries
-  (1.42 GB) leaves about 6.0 GiB on `main`, and about 9.3 GiB with the same pull request open. Restoring the Windows
+  (1.42 GB) leaves about 6.0 GiB on `main`, and about 9.3 GiB with the same pull request open.
+  `ci/purge_stale_caches.sh` will not free these three entries, which still carry the current toolchain hash: they age
+  out after 7 days without a read, or get deleted by id (the command is in the #361 bullet above). Restoring the Windows
   `target/` (1.19 GB when it had one) would fit `main` alone, but with that pull request open it would put the
   repository at about 10.4 GiB, over the limit.
 
 - Limits: warm is the best case for `target/` (same `Cargo.lock`, fresh entry), so partial hits can only weaken it. A
   registry-only cache was not measured in this run; #361 measured it for `noengine` (33% slower than its baseline).
 
-- This records the decision only. The `ci.yml` change lands in its own pull request.
+- This records the decision only. [#413](https://github.com/jaoppb/alloy/issues/413) applies the `ci.yml` change, in its
+  own pull request.

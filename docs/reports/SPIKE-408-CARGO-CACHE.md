@@ -13,7 +13,7 @@ Raw data behind the decision in [ADR-0029](../adr/0029-nix-flake-as-the-required
   `gh cache list --ref refs/heads/measure/408` was empty.
 - Total = restore + fetch + the job's cargo steps, in whole seconds from `gh run view --json jobs`. Nix setup and
   checkout are the same in both arms and are left out.
-- 5 runs per arm, `max-parallel: 2` per job, on shared GitHub runners.
+- 5 runs per arm (Windows: cold only), `max-parallel: 2` per job, on shared GitHub runners.
 
 ## Limits
 
