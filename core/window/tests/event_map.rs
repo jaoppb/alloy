@@ -20,8 +20,8 @@
 use window::infrastructure::event_map::{map_cursor_icon, map_key_input, map_window_event};
 use window::infrastructure::keyboard::{KeyInput, KeyboardState, Repetition, map_key_state};
 use window::{
-    CursorIcon, FunctionKey, InputText, KeyCode, KeyState, LogicalKey, PointerButton, SurfaceSize,
-    WindowEvent,
+    CursorIcon, FunctionKey, InputText, KeyCode, KeyState, LogicalKey, PointerButton, ScrollDelta,
+    ScrollOffset, SurfaceSize, WindowEvent,
 };
 use winit::event::ElementState;
 use winit::keyboard::{Key, ModifiersState, NamedKey, PhysicalKey};
@@ -105,42 +105,58 @@ fn mouse_input_maps_button_and_pressed_state() {
     );
 }
 
-#[test]
-fn mouse_wheel_line_delta_maps_to_scroll() {
+fn map_wheel(delta: winit::event::MouseScrollDelta) -> Option<WindowEvent> {
     let event = winit::event::WindowEvent::MouseWheel {
         device_id: winit::event::DeviceId::dummy(),
-        delta: winit::event::MouseScrollDelta::LineDelta(1.0, -2.0),
+        delta,
         phase: winit::event::TouchPhase::Moved,
     };
+    map_window_event(event, &mut KeyboardState::default())
+}
 
-    let mapped = map_window_event(event, &mut KeyboardState::default())
-        .expect("MouseWheel must map to Some");
+fn offset(x: f64, y: f64) -> ScrollOffset {
+    ScrollOffset::new(x, y).unwrap()
+}
 
-    let WindowEvent::Scroll { delta_x, delta_y } = mapped else {
-        panic!("expected Scroll, got {mapped:?}");
-    };
-    assert_eq!(delta_x, 1.0);
-    assert_eq!(delta_y, -2.0);
+fn lines(x: f32, y: f32) -> winit::event::MouseScrollDelta {
+    winit::event::MouseScrollDelta::LineDelta(x, y)
+}
+
+fn pixels(x: f64, y: f64) -> winit::event::MouseScrollDelta {
+    winit::event::MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(x, y))
+}
+
+// `winit` reports positive as the content moving right/down; the port reports
+// positive as further right/down the page, so each axis comes out negated.
+
+#[test]
+fn a_line_delta_keeps_its_unit_and_is_positive_further_down_and_right() {
+    assert_eq!(
+        map_wheel(lines(1.0, -2.0)),
+        Some(WindowEvent::Scroll(ScrollDelta::Lines(offset(-1.0, 2.0))))
+    );
 }
 
 #[test]
-fn mouse_wheel_pixel_delta_maps_to_scroll() {
-    let event = winit::event::WindowEvent::MouseWheel {
-        device_id: winit::event::DeviceId::dummy(),
-        delta: winit::event::MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(
-            3.0, 4.0,
-        )),
-        phase: winit::event::TouchPhase::Moved,
-    };
+fn a_pixel_delta_keeps_its_unit_and_is_positive_further_down_and_right() {
+    assert_eq!(
+        map_wheel(pixels(3.0, -4.0)),
+        Some(WindowEvent::Scroll(ScrollDelta::Pixels(offset(-3.0, 4.0))))
+    );
+}
 
-    let mapped = map_window_event(event, &mut KeyboardState::default())
-        .expect("MouseWheel must map to Some");
+#[test]
+fn a_non_finite_wheel_delta_is_dropped() {
+    let hostile = [
+        lines(f32::NAN, 0.0),
+        lines(0.0, f32::INFINITY),
+        pixels(f64::NEG_INFINITY, 0.0),
+        pixels(0.0, f64::NAN),
+    ];
 
-    let WindowEvent::Scroll { delta_x, delta_y } = mapped else {
-        panic!("expected Scroll, got {mapped:?}");
-    };
-    assert_eq!(delta_x, 3.0);
-    assert_eq!(delta_y, 4.0);
+    for delta in hostile {
+        assert_eq!(map_wheel(delta), None, "{delta:?} has no correct reading");
+    }
 }
 
 /// Every variant this port has decided **not** to represent yet must still be

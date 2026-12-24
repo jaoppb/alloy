@@ -14,5 +14,6 @@ pub mod key;
 pub mod key_event;
 pub mod logical_key;
 pub mod modifiers;
+pub mod scroll;
 pub mod surface;
 pub mod text;

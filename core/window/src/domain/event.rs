@@ -10,6 +10,7 @@
 //! (`ADR-0011` item 3).
 
 use crate::domain::key_event::KeyEvent;
+use crate::domain::scroll::ScrollDelta;
 use crate::domain::surface::{PhysicalPosition, SurfaceSize};
 use crate::domain::text::InputText;
 
@@ -38,10 +39,10 @@ pub enum WindowEvent {
     /// (composition, emoji pickers, dictation). Text a key press produces
     /// travels in [`KeyEvent::text`] instead.
     TextCommitted(InputText),
-    /// A scroll wheel or touchpad-pan gesture. No invariant to protect (any
-    /// finite delta is a legal reading), so `delta_x`/`delta_y` stay bare
-    /// `f64` rather than a dedicated newtype.
-    Scroll { delta_x: f64, delta_y: f64 },
+    /// A scroll wheel or touchpad-pan gesture, in lines or physical pixels.
+    /// Positive `y` is further down the page and positive `x` further right
+    /// (the DOM wheel convention); see [`ScrollDelta`].
+    Scroll(ScrollDelta),
     /// The surface should be repainted and presented.
     RedrawRequested,
 }

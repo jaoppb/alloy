@@ -18,7 +18,7 @@
 //!   [`SurfaceSize`] / [`ScaleFactor`] / [`PhysicalPosition`], [`FrameView`],
 //!   [`WindowAttributes`] / [`WindowTitle`] / [`WindowId`], the keyboard
 //!   vocabulary ([`KeyEvent`], [`LogicalKey`], [`KeyCode`], [`Modifiers`],
-//!   [`InputText`]), [`CursorIcon`], and the typed [`WindowError`] /
+//!   [`InputText`]), [`CursorIcon`], [`ScrollDelta`] / [`ScrollOffset`], and the typed [`WindowError`] /
 //!   [`WindowOperation`].
 //! - [`application`] — the two ports ([`WindowSystem`], [`Presenter`],
 //!   [`PumpStatus`]) and the [`conformance`] suite.
@@ -88,7 +88,11 @@ pub mod infrastructure;
 /// `WindowEvent::TextCommitted` carries IME commits only. Added `Modifiers`
 /// (with `alt_graph`), `InputText`, `CursorIcon`, `LogicalKey::Character` and
 /// more named keys, plus the `WindowSystem::set_title` / `set_cursor` commands.
-pub const PORT_SCHEMA_VERSION: u32 = 4;
+///
+/// `4 -> 5`: `WindowEvent::Scroll` is now `Scroll(ScrollDelta)`, which keeps
+/// lines apart from physical pixels and holds only finite values (issue #183).
+/// The sign flipped too: positive is now further down and further right.
+pub const PORT_SCHEMA_VERSION: u32 = 5;
 
 pub use application::conformance;
 pub use application::{Presenter, PumpStatus, WindowSystem};
@@ -102,6 +106,7 @@ pub use domain::key::KeyCode;
 pub use domain::key_event::{KeyEvent, KeyState};
 pub use domain::logical_key::LogicalKey;
 pub use domain::modifiers::Modifiers;
+pub use domain::scroll::{ScrollDelta, ScrollOffset};
 pub use domain::surface::{PhysicalPosition, ScaleFactor, SurfaceSize};
 pub use domain::text::InputText;
 pub use infrastructure::{HeadlessWindowSystem, RecordingPresenter};

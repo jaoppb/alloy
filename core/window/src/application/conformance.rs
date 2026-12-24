@@ -45,6 +45,7 @@ use crate::domain::frame::FrameView;
 use crate::domain::key::KeyCode;
 use crate::domain::key_event::{KeyEvent, KeyState};
 use crate::domain::logical_key::LogicalKey;
+use crate::domain::scroll::{ScrollDelta, ScrollOffset};
 use crate::domain::surface::SurfaceSize;
 use crate::domain::text::InputText;
 
@@ -76,7 +77,7 @@ pub const fn describes_window_event(event: &WindowEvent) -> &'static str {
         WindowEvent::PointerButton { .. } => "pointer_button",
         WindowEvent::Key(_) => "key",
         WindowEvent::TextCommitted(_) => "text_committed",
-        WindowEvent::Scroll { .. } => "scroll",
+        WindowEvent::Scroll(_) => "scroll",
         WindowEvent::RedrawRequested => "redraw_requested",
     }
 }
@@ -99,10 +100,9 @@ fn check_event_vocabulary_coverage() {
             KeyState::Pressed,
         )),
         WindowEvent::TextCommitted(InputText::new("a").expect("a letter is valid input text")),
-        WindowEvent::Scroll {
-            delta_x: 0.0,
-            delta_y: 0.0,
-        },
+        WindowEvent::Scroll(ScrollDelta::Lines(
+            ScrollOffset::new(0.0, 0.0).expect("zero is a finite offset"),
+        )),
         WindowEvent::RedrawRequested,
     ];
     for event in &events {

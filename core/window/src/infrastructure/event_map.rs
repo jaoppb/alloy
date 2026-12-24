@@ -21,6 +21,7 @@
 use crate::domain::cursor::CursorIcon;
 use crate::domain::event::{PointerButton, WindowEvent};
 use crate::domain::key_event::KeyEvent;
+use crate::domain::scroll::{ScrollDelta, ScrollOffset};
 use crate::domain::surface::{PhysicalPosition, SurfaceSize};
 use crate::domain::text::InputText;
 use crate::infrastructure::keyboard::{KeyInput, KeyboardState, Origin};
@@ -64,7 +65,9 @@ pub fn map_window_event(
         winit::event::WindowEvent::Ime(winit::event::Ime::Commit(text)) => {
             InputText::new(text).map(WindowEvent::TextCommitted)
         }
-        winit::event::WindowEvent::MouseWheel { delta, .. } => Some(map_scroll_delta(delta)),
+        winit::event::WindowEvent::MouseWheel { delta, .. } => {
+            map_scroll_delta(delta).map(WindowEvent::Scroll)
+        }
         winit::event::WindowEvent::RedrawRequested => Some(WindowEvent::RedrawRequested),
 
         // Not represented in this port's vocabulary yet (PRD-010): observed,
@@ -127,16 +130,17 @@ pub const fn map_cursor_icon(icon: CursorIcon) -> winit::window::CursorIcon {
     }
 }
 
-fn map_scroll_delta(delta: winit::event::MouseScrollDelta) -> WindowEvent {
+/// `winit` counts positive as the content moving right and down (the view
+/// going back toward the start); this port counts the view moving right and
+/// down, so both axes are negated. `None` for a non-finite reading.
+fn map_scroll_delta(delta: winit::event::MouseScrollDelta) -> Option<ScrollDelta> {
     match delta {
-        winit::event::MouseScrollDelta::LineDelta(x, y) => WindowEvent::Scroll {
-            delta_x: f64::from(x),
-            delta_y: f64::from(y),
-        },
-        winit::event::MouseScrollDelta::PixelDelta(position) => WindowEvent::Scroll {
-            delta_x: position.x,
-            delta_y: position.y,
-        },
+        winit::event::MouseScrollDelta::LineDelta(x, y) => {
+            ScrollOffset::new(-f64::from(x), -f64::from(y)).map(ScrollDelta::Lines)
+        }
+        winit::event::MouseScrollDelta::PixelDelta(position) => {
+            ScrollOffset::new(-position.x, -position.y).map(ScrollDelta::Pixels)
+        }
     }
 }
 
