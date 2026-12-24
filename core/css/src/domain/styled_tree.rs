@@ -166,7 +166,7 @@ impl StyledTree {
                 continue;
             };
             let computed = compute(node_ref, parent_style_of(&nodes, node_ref));
-            let role = NodeRole::for_tag(node_ref.tag());
+            let role = NodeRole::for_node(node_ref.kind(), node_ref.tag());
             let is_foreign_descendant = inside_foreign_content(snapshot, &nodes, node_ref);
             let style = blockified_at_root(inline_when_line_break(computed, role), node_ref);
             nodes.push(StyledNode {

@@ -15,6 +15,7 @@ mod box_model;
 mod context;
 mod driver;
 mod flex;
+mod flex_children;
 mod fragment;
 mod inline;
 mod margin_collapse;

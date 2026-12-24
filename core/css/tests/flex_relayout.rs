@@ -256,3 +256,22 @@ fn a_column_item_at_the_line_height_still_shrinks_against_it() {
     assert_eq!(laid.height("column"), au(80));
     assert_eq!(laid.height("first"), au(30));
 }
+
+#[test]
+fn text_beside_every_nested_row_is_measured_once_per_level() {
+    let mut tree = dom::DomTree::new();
+    let mut parent = tree.document();
+    for level in 0..LEVELS {
+        parent = element(&mut tree, parent, "div", &format!("row{level}"));
+        class(&mut tree, parent, "row");
+        text(&mut tree, parent, "x");
+    }
+
+    let laid = Laid::of(&tree, ".row { display: flex; flex-grow: 1; }");
+
+    assert!(
+        laid.measures <= LEVELS * LEVELS,
+        "{} measurements for {LEVELS} levels",
+        laid.measures
+    );
+}

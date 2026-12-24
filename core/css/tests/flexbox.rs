@@ -2,7 +2,8 @@
 //! property named in the phase's `Definition of Done`. Every fixture uses
 //! `div` elements (the UA sheet makes them `display: block` with zero margin)
 //! sized with plain pixel lengths, so the expected positions below are exact
-//! integer arithmetic, never text measurement.
+//! integer arithmetic, never text measurement — the last section aside, which
+//! lays out parsed, indented markup with the text in it (issue #234).
 
 #![allow(
     clippy::unwrap_used,
@@ -13,7 +14,7 @@
 
 use css::{
     BlockLayout, CascadeResolver, DomSnapshot, LayoutBox, LayoutEngine, Origin, SnapshotId,
-    UaCascade, ViewportConstraints, parse_stylesheet, snapshot,
+    UaCascade, ViewportConstraints, collect_style_sheets, parse_stylesheet, snapshot,
 };
 use graphics::Au;
 
@@ -387,4 +388,188 @@ fn flex_shrink_takes_more_from_a_higher_factor() {
 
     assert_eq!(a_width, au(65), "shrinks by 15px");
     assert_eq!(b_width, au(35), "shrinks by 45px — three times as much");
+}
+
+// ---- text and white space between items (CSS Flexbox L1 §4, #234) -------------
+
+/// `1.2 * 16px` — one line of monospace text, in `Au` raw units.
+const LINE_HEIGHT: i32 = 1228;
+
+struct Parsed {
+    dom: DomSnapshot,
+    boxes: css::LayoutBoxTree,
+}
+
+impl Parsed {
+    /// `body` parsed as the whole page body, styled by `style`.
+    fn new(style: &str, body: &str) -> Self {
+        let markup = format!(
+            "<!doctype html>\n<html>\n<head>\n<style>body {{ margin: 0 }} {style}</style>\n\
+             </head>\n<body>\n{body}\n</body>\n</html>\n"
+        );
+        let tree = dom::parse(&markup).expect("the fixture parses").into_tree();
+        let dom = snapshot(&tree, tree.document());
+        let sheets = collect_style_sheets(&dom).expect("the fixture's CSS is readable");
+        let styled = UaCascade::new()
+            .resolve(&dom, &sheets)
+            .expect("cascade resolves");
+        let boxes = BlockLayout::monospace()
+            .layout(&styled, &ViewportConstraints::new(au(800), au(600)))
+            .expect("layout succeeds");
+        Self { dom, boxes }
+    }
+
+    fn element(&self, id: &str) -> &LayoutBox {
+        box_of(&self.boxes, &self.dom, id)
+    }
+
+    /// The text nodes whose text trimmed of ASCII white space is `text`.
+    fn text_nodes(&self, text: &str) -> Vec<SnapshotId> {
+        self.dom
+            .nodes_in_document_order()
+            .filter(|&node| {
+                self.dom
+                    .node(node)
+                    .and_then(css::NodeRef::text)
+                    .is_some_and(|data| data.trim_ascii() == text)
+            })
+            .collect()
+    }
+
+    /// The only fragment of the only text node reading `text`.
+    fn text(&self, text: &str) -> &LayoutBox {
+        let nodes = self.text_nodes(text);
+        assert_eq!(nodes.len(), 1, "one text node reads {text:?}");
+        let fragments: Vec<_> = self.boxes.fragments_of(nodes[0]).collect();
+        assert_eq!(fragments.len(), 1, "{text:?} sits on one line");
+        fragments[0]
+    }
+}
+
+const BETWEEN: &str = "#row { display: flex; justify-content: space-between; width: 300px; }
+    a { width: 50px; height: 20px; }";
+
+#[test]
+fn space_between_puts_indented_items_at_both_ends() {
+    let page = Parsed::new(
+        BETWEEN,
+        "<div id=row>\n  <a id=first></a>\n  <a id=middle></a>\n  <a id=last></a>\n</div>",
+    );
+
+    assert_eq!(page.element("first").content().min_x(), au(0));
+    assert_eq!(page.element("middle").content().min_x(), au(125));
+    assert_eq!(page.element("last").content().max_x(), au(300));
+}
+
+#[test]
+fn white_space_between_items_has_no_box_whatever_white_space_says() {
+    for white_space in ["normal", "pre", "nowrap"] {
+        let style = format!("{BETWEEN} #row {{ white-space: {white_space}; }}");
+        let page = Parsed::new(
+            &style,
+            "<div id=row>\n  <a id=first></a>\n  <a id=last></a>\n</div>",
+        );
+
+        assert_eq!(page.element("first").content().min_x(), au(0));
+        assert_eq!(page.element("last").content().max_x(), au(300));
+        let row = find(&page.dom, "row");
+        let children: Vec<_> = page.dom.node(row).expect("the row").children().collect();
+        let boxed = children
+            .iter()
+            .filter(|&&child| page.boxes.box_of(child).is_some())
+            .count();
+        assert_eq!(boxed, 2, "only the two items have a box ({white_space})");
+    }
+}
+
+#[test]
+fn a_non_breaking_space_is_content_and_takes_a_slot() {
+    let style = "#row { display: flex; justify-content: space-evenly; width: 300px; }
+        a { width: 10px; height: 20px; }";
+
+    let page = Parsed::new(style, "<div id=row><a id=first></a>&nbsp;<a></a></div>");
+
+    assert_eq!(page.element("first").content().min_x(), au(70));
+}
+
+#[test]
+fn comments_and_hidden_elements_do_not_split_a_text_run() {
+    let page = Parsed::new(
+        BETWEEN,
+        "<div id=row>\n  one<!-- note --> <span style=display:none>no</span>two\n  \
+         <a id=end></a>\n</div>",
+    );
+
+    let one = page.text("one").content();
+    let two = page.text("two").content();
+    assert_eq!(one.min_x(), au(0));
+    assert_eq!(two.min_y(), one.min_y(), "both words share the item's line");
+    assert!(
+        two.min_x() > one.max_x(),
+        "a collapsed space separates them"
+    );
+    assert_eq!(page.element("end").content().max_x(), au(300));
+}
+
+#[test]
+fn a_text_item_is_as_wide_as_its_text() {
+    let page = Parsed::new(
+        "#row { display: flex; width: 300px; } a { width: 50px; height: 20px; }",
+        "<div id=row>\n  Hello world\n  <a id=after></a>\n</div>",
+    );
+
+    let text = page.text("Hello world").content();
+    assert_eq!(text.size().height().raw(), LINE_HEIGHT);
+    assert_eq!(page.element("after").content().min_x(), text.max_x());
+}
+
+#[test]
+fn a_shrinking_text_item_stops_at_its_longest_word() {
+    let page = Parsed::new(
+        "#row { display: flex; width: 200px; } a { width: 200px; height: 20px; }",
+        "<div id=row>\n  hi extraordinary\n  <a id=after></a>\n</div>",
+    );
+
+    let fragments: Vec<_> = page
+        .boxes
+        .fragments_of(page.text_nodes("hi extraordinary")[0])
+        .collect();
+    assert_eq!(fragments.len(), 2, "the text wraps between its words");
+    let longest = fragments[1].content();
+    let after = page.element("after").content();
+    assert_eq!(after.min_x(), longest.max_x());
+    assert_eq!(after.max_x(), au(200));
+}
+
+#[test]
+fn a_column_text_item_is_as_tall_as_its_wrapped_text() {
+    let page = Parsed::new(
+        "#column { display: flex; flex-direction: column; width: 60px; } a { height: 20px; }",
+        "<div id=column>\n  Hello world\n  <a id=after></a>\n</div>",
+    );
+
+    let after = page.element("after").content();
+    assert_eq!(after.min_y().raw(), 2 * LINE_HEIGHT);
+}
+
+#[test]
+fn a_column_text_item_never_shrinks_below_its_content() {
+    let page = Parsed::new(
+        "#column { display: flex; flex-direction: column; height: 10px; }
+         a { height: 20px; }",
+        "<div id=column>\n  Hello\n  <a id=after></a>\n</div>",
+    );
+
+    assert_eq!(page.element("after").content().min_y().raw(), LINE_HEIGHT);
+}
+
+#[test]
+fn a_text_item_is_aligned_on_the_cross_axis_like_any_item() {
+    let style = "#row { display: flex; align-items: flex-end; width: 300px; }
+        a { width: 10px; height: 50px; }";
+
+    let page = Parsed::new(style, "<div id=row>\n  Hello\n  <a></a>\n</div>");
+
+    let text = page.text("Hello").content();
+    assert_eq!(text.max_y(), au(50));
 }

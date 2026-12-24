@@ -875,7 +875,9 @@ fn widened_width(piece: &Piece, extra: Extra, index: usize) -> Au {
 
 mod emit;
 mod split;
+mod text_item;
 
 use emit::Emitter;
 pub use split::{InlineItem, block_descendants};
 use split::{Walk, push_reversed};
+pub use text_item::TextSequence;

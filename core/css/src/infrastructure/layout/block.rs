@@ -687,8 +687,8 @@ fn keep_if_boxed(kept: &mut Vec<SnapshotId>, styled: &StyledNode, child: Snapsho
 
 /// One stretch of a block container's children: a run of inline-level boxes
 /// forming an anonymous block, one block-level box, or — for a childless node
-/// carrying text of its own (a text node blockified by a flex container, an
-/// `<input>` label) — that text as the container's only line content.
+/// carrying text of its own (an `<input>` label) — that text as the container's
+/// only line content.
 enum Segment {
     Inline(Vec<InlineItem>),
     Block(SnapshotId),
@@ -696,9 +696,8 @@ enum Segment {
 }
 
 /// Splits the in-flow children into runs of inline-level boxes and single
-/// block-level boxes, in document order. A node that is itself a text node
-/// contributes itself — that is how a text node blockified by a flex container
-/// still gets a line box.
+/// block-level boxes, in document order. A node carrying text of its own
+/// contributes itself, so it still gets a line box.
 fn segments_of<M: TextMeasurer>(
     context: &LayoutContext<'_, M>,
     node: &StyledNode,
