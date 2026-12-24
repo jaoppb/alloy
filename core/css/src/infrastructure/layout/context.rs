@@ -31,13 +31,50 @@ pub const MAX_LAYOUT_DEPTH: usize = 256;
 
 /// Everything a formatting context may read: the tree it is laying out, the
 /// text measurer and the replaced elements' resources behind their ports — plus
-/// the one memo layout keeps, the shrink-to-fit widths already measured (see
-/// `block::layout_inline_block`).
+/// the two memos layout keeps: the shrink-to-fit widths already measured (see
+/// `block::layout_inline_block`) and the flex items already laid out (see
+/// `flex`, issue #165).
 pub struct LayoutContext<'tree, M> {
     styled: &'tree StyledTree,
     measurer: &'tree M,
     natural_sizes: &'tree dyn NaturalSizes,
     fits: RefCell<BTreeMap<SnapshotId, FittedWidth>>,
+    items: RefCell<BTreeMap<ItemKey, BlockResult>>,
+}
+
+/// Everything a flex item's layout depends on. The recursion depth is left out:
+/// a node sits at the same depth every time it is laid out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ItemKey {
+    node: SnapshotId,
+    containing_width: Au,
+    containing_height: Option<Au>,
+    parent_font_size: Au,
+    forced_content_width: Option<Au>,
+    forced_content_height: Option<Au>,
+}
+
+/// Whether a box's own result depends on its containing block's height — only a
+/// percentage `top` / `bottom` offset does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContainingHeight {
+    Read,
+    Ignored,
+}
+
+impl ItemKey {
+    pub fn new(node: SnapshotId, input: BlockInput, height: ContainingHeight) -> Self {
+        Self {
+            node,
+            containing_width: input.containing_width(),
+            containing_height: input
+                .containing_height()
+                .filter(|_| height == ContainingHeight::Read),
+            parent_font_size: input.parent_font_size(),
+            forced_content_width: input.forced_content_width(),
+            forced_content_height: input.forced_content_height(),
+        }
+    }
 }
 
 /// A shrink-to-fit measurement: the content width a box was offered and the
@@ -73,6 +110,7 @@ impl<'tree, M: TextMeasurer> LayoutContext<'tree, M> {
             measurer,
             natural_sizes,
             fits: RefCell::new(BTreeMap::new()),
+            items: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -92,6 +130,21 @@ impl<'tree, M: TextMeasurer> LayoutContext<'tree, M> {
             return;
         };
         fits.insert(node, fit);
+    }
+
+    /// The result remembered for a flex item laid out under `key`.
+    pub fn remembered_item(&self, key: ItemKey) -> Option<BlockResult> {
+        let items = self.items.try_borrow().ok()?;
+        items.get(&key).cloned()
+    }
+
+    /// Remembers what a flex item laid out to under `key`; like the fit memo,
+    /// never a source of truth.
+    pub fn remember_item(&self, key: ItemKey, result: &BlockResult) {
+        let Ok(mut items) = self.items.try_borrow_mut() else {
+            return;
+        };
+        items.insert(key, result.clone());
     }
 
     /// The styled node behind `id`, or the typed error for a dangling id.
@@ -242,6 +295,7 @@ impl BlockInput {
 
 /// One laid-out block-level box: how tall it is, what margins escape it, and
 /// its fragments **relative to its own border-box origin**.
+#[derive(Clone)]
 pub struct BlockResult {
     size: BorderBoxSize,
     edges: BoxEdges,
