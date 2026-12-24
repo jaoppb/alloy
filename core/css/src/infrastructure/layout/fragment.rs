@@ -157,7 +157,7 @@ impl Fragments {
     }
 
     /// Every fragment moved by `(horizontal, vertical)`.
-    pub fn translated(mut self, horizontal: Au, vertical: Au) -> Self {
+    pub const fn translated(mut self, horizontal: Au, vertical: Au) -> Self {
         self.offset = self.offset.plus(Offset {
             horizontal,
             vertical,

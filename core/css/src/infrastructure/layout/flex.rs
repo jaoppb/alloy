@@ -63,7 +63,7 @@ use items::{ItemContent, ItemSizing, ResolvedItem, column_input};
 pub enum FlexFrame<'tree, M> {
     Empty,
     Sizing(Sizing<'tree, M>),
-    Measuring(Measuring<'tree, M>),
+    Measuring(Box<Measuring<'tree, M>>),
     Placing(Placing<'tree, M>),
 }
 
@@ -114,7 +114,7 @@ impl<'tree, M: TextMeasurer> FlexFrame<'tree, M> {
                 Self::Sizing(sizing) => {
                     match sizing.items.resume(sizing.flex_ctx, answer.take())? {
                         Step::Need(request) => return Ok(Step::Need(request)),
-                        Step::Done(items) => Self::Measuring(sizing.measuring(&items)),
+                        Step::Done(items) => Self::Measuring(Box::new(sizing.measuring(&items))),
                     }
                 }
                 Self::Measuring(measuring) => match measuring.resume(answer.take())? {

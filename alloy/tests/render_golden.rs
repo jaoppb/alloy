@@ -739,7 +739,7 @@ fn alt_text_line_fragments_do_not_double_paint_background_or_outline() {
 /// (issue #441).
 #[test]
 fn a_flex_menu_of_plain_links_matches_golden_reference() {
-    let html = "<!doctype html><style>nav{display:flex}</style>\
+    let html = "<!doctype html><style>nav { display: flex }</style>\
                 <nav><a style=background:#f99>Home page</a><a style=background:#9f9>About us</a>\
                 <a style=background:#99f>Contact</a></nav>";
     let options = RenderOptions::new(320, 48);

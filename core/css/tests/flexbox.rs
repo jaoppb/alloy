@@ -592,7 +592,7 @@ fn a_text_item_is_aligned_on_the_cross_axis_like_any_item() {
 const CHAR_ADVANCE: i32 = 614;
 
 const fn glyphs(count: i32) -> Au {
-    Au::from_raw(CHAR_ADVANCE * count)
+    Au::from_raw(CHAR_ADVANCE.saturating_mul(count))
 }
 
 fn width_of(page: &Parsed, id: &str) -> Au {

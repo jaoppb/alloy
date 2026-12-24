@@ -53,7 +53,7 @@ impl Span {
         }
     }
 
-    fn larger(self, other: Self) -> Self {
+    const fn larger(self, other: Self) -> Self {
         Self {
             min: self.min.larger(other.min),
             max: self.max.larger(other.max),
@@ -82,7 +82,7 @@ impl Widths {
     }
 
     /// The shrink-to-fit content width in `available` (CSS 2.1 §10.3.5).
-    pub fn fit(self, available: Au) -> Au {
+    pub const fn fit(self, available: Au) -> Au {
         available.larger(self.content.min).smaller(self.content.max)
     }
 }
@@ -235,7 +235,7 @@ impl WidthsFrame {
 fn measure_block<M: TextMeasurer>(
     context: &LayoutContext<'_, M>,
     font_size: Au,
-    content: &mut Span,
+    widest: &mut Span,
     segments: &mut std::vec::IntoIter<Segment>,
     asked: &mut Option<SnapshotId>,
     run: &mut Option<InlineFlow>,
@@ -244,7 +244,7 @@ fn measure_block<M: TextMeasurer>(
         if let Some(flow) = run.as_mut() {
             match flow.measure(context)? {
                 Step::Need(request) => return Ok(Some(request)),
-                Step::Done(lines) => *content = content.larger(lines),
+                Step::Done(lines) => *widest = widest.larger(lines),
             }
             *run = None;
         }
@@ -252,7 +252,7 @@ fn measure_block<M: TextMeasurer>(
             let Some(widths) = context.widths(child) else {
                 return Ok(Some(Request::Widths(child, font_size)));
             };
-            *content = content.larger(widths.outer());
+            *widest = widest.larger(widths.outer());
             *asked = None;
         }
         match segments.next() {
@@ -264,7 +264,7 @@ fn measure_block<M: TextMeasurer>(
                 *run = Some(InlineFlow::new(items, input, TextAlign::Left));
             }
             Some(Segment::OwnText(node)) => {
-                *content = content.larger(inline::own_text_widths(context, node, font_size)?);
+                *widest = widest.larger(inline::own_text_widths(context, node, font_size)?);
             }
         }
     }
@@ -275,7 +275,7 @@ impl FlexWork {
         &mut self,
         context: &LayoutContext<'_, M>,
         font_size: Au,
-        content: &mut Span,
+        widest: &mut Span,
     ) -> Result<Option<Request>, CssError> {
         loop {
             if let Some(child) = self.asked {
@@ -284,7 +284,7 @@ impl FlexWork {
                 };
                 let style = context.node(child)?.style();
                 self.add(
-                    content,
+                    widest,
                     contribution(self.combine, style, font_size, widths)?,
                 );
                 self.asked = None;
@@ -294,24 +294,24 @@ impl FlexWork {
                 Some(FlexChild::Box(child)) => self.asked = Some(child),
                 Some(FlexChild::Text(nodes)) => {
                     let text = TextSequence::collect(context, nodes, font_size)?;
-                    self.add(content, text.widths());
+                    self.add(widest, text.widths());
                 }
             }
         }
     }
 
-    fn add(&self, content: &mut Span, item: Span) {
+    fn add(&self, widest: &mut Span, item: Span) {
         let side_by_side = |total: Au, width: Au| total.saturating_add(width);
         match self.combine {
             Combine::Row => {
-                content.min = side_by_side(content.min, item.min);
-                content.max = side_by_side(content.max, item.max);
+                widest.min = side_by_side(widest.min, item.min);
+                widest.max = side_by_side(widest.max, item.max);
             }
             Combine::WrappingRow => {
-                content.min = content.min.larger(item.min);
-                content.max = side_by_side(content.max, item.max);
+                widest.min = widest.min.larger(item.min);
+                widest.max = side_by_side(widest.max, item.max);
             }
-            Combine::Column => *content = content.larger(item),
+            Combine::Column => *widest = widest.larger(item),
         }
     }
 }

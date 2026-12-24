@@ -281,9 +281,9 @@ fn text_beside_every_nested_row_is_measured_once_per_level() {
 fn assert_linear(source: &str, levels: &[&str]) {
     let mut tree = dom::DomTree::new();
     let mut parent = tree.document();
-    for level in 0..LEVELS {
+    for (level, kind) in levels.iter().cycle().take(LEVELS).enumerate() {
         parent = element(&mut tree, parent, "div", &format!("level{level}"));
-        class(&mut tree, parent, levels[level % levels.len()]);
+        class(&mut tree, parent, kind);
         text(&mut tree, parent, "x");
     }
 

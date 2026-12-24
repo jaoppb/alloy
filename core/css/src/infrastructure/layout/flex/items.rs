@@ -52,7 +52,7 @@ pub(super) struct ResolvedItem {
 
 impl ResolvedItem {
     /// The hypothetical main size of the margin box.
-    pub fn outer_hypothetical(&self) -> Au {
+    pub const fn outer_hypothetical(&self) -> Au {
         self.basis.larger(self.floor).saturating_add(self.around)
     }
 }
@@ -106,7 +106,7 @@ struct Element<'tree> {
 }
 
 impl<'tree> Element<'tree> {
-    fn style(self) -> &'tree ComputedStyle {
+    const fn style(self) -> &'tree ComputedStyle {
         self.node.style()
     }
 }
@@ -206,7 +206,7 @@ pub(super) fn column_input<M>(flex_ctx: FlexContext<'_, M>, width: Option<Au>) -
 }
 
 /// The content width the container leaves an item with these edges.
-fn available_width<M>(flex_ctx: FlexContext<'_, M>, metrics: BoxMetrics) -> Au {
+const fn available_width<M>(flex_ctx: FlexContext<'_, M>, metrics: BoxMetrics) -> Au {
     let margin = metrics.edges().margin();
     flex_ctx
         .inner
@@ -216,7 +216,7 @@ fn available_width<M>(flex_ctx: FlexContext<'_, M>, metrics: BoxMetrics) -> Au {
         .larger(Au::ZERO)
 }
 
-fn resolved(axis: Axis, element: Element<'_>, basis: Au, floor: Au) -> ResolvedItem {
+const fn resolved(axis: Axis, element: Element<'_>, basis: Au, floor: Au) -> ResolvedItem {
     let metrics = element.metrics;
     ResolvedItem {
         content: ItemContent::Box(element.id),
