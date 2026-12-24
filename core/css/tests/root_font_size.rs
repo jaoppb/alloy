@@ -39,7 +39,7 @@ fn element(tree: &mut dom::DomTree, parent: dom::NodeId, tag: &str, id: &str) ->
     node
 }
 
-fn viewport() -> ViewportConstraints {
+const fn viewport() -> ViewportConstraints {
     ViewportConstraints::new(au(800), au(600))
 }
 
