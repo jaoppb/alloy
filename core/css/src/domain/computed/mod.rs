@@ -8,6 +8,7 @@ pub mod font;
 pub mod grid;
 pub mod inline_style;
 pub mod intrinsic;
+pub(crate) mod line_width;
 pub mod logical;
 pub mod outline;
 pub mod overflow;

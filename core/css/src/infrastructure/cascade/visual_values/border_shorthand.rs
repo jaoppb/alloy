@@ -1,11 +1,12 @@
 //! Border shorthand parsers.
 
+use crate::domain::computed::line_width::LineWidth;
 use crate::domain::computed::visual::{
     BorderColor, BorderColorEdges, BorderRadius, BorderStyle, BorderStyleEdges,
 };
 use crate::domain::length::Length;
 use crate::infrastructure::parser::token::Token;
-use crate::infrastructure::parser::values::{component_values, parse_length};
+use crate::infrastructure::parser::values::{component_values, parse_line_width};
 
 use super::border::{parse_border_color, parse_border_radius_corner, parse_border_style};
 
@@ -34,7 +35,7 @@ impl BorderShorthandAccumulator {
             self.style = Some(style);
             return Some(self);
         }
-        if let Some(width) = parse_border_width_component(component) {
+        if let Some(width) = parse_line_width(component) {
             if self.width.is_some() {
                 return None;
             }
@@ -57,27 +58,12 @@ impl BorderShorthandAccumulator {
         }
         let style = self.style.unwrap_or(BorderStyle::None);
         let color = self.color.unwrap_or(BorderColor::CurrentColor);
-        let width = self.width.unwrap_or_else(|| {
-            if style.is_none_or_hidden() {
-                Length::ZERO
-            } else {
-                Length::Pixels(3.0)
-            }
-        });
+        let width = self.width.unwrap_or_else(|| LineWidth::Medium.length());
         Some(ParsedBorderShorthand {
             width,
             style,
             color,
         })
-    }
-}
-
-fn parse_border_width_component(tokens: &[Token]) -> Option<Length> {
-    match tokens {
-        [Token::Ident(name)] if name.eq_ignore_ascii_case("thin") => Some(Length::Pixels(1.0)),
-        [Token::Ident(name)] if name.eq_ignore_ascii_case("medium") => Some(Length::Pixels(3.0)),
-        [Token::Ident(name)] if name.eq_ignore_ascii_case("thick") => Some(Length::Pixels(5.0)),
-        _ => parse_length(tokens),
     }
 }
 

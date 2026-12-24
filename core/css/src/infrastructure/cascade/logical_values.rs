@@ -22,7 +22,8 @@ use crate::domain::computed::style::ComputedStyle;
 use crate::domain::length::Length;
 use crate::infrastructure::parser::token::Token;
 use crate::infrastructure::parser::values::{
-    length_from_token, parse_border_shorthand, parse_length, parse_sizing,
+    length_from_token, line_width_from_token, parse_border_shorthand, parse_length,
+    parse_line_width, parse_sizing,
 };
 
 /// The two properties that make up an element's [`WritingContext`].
@@ -171,7 +172,7 @@ fn apply_border_width_shorthand(
     property: &str,
     tokens: &[Token],
 ) -> Option<LengthEdges> {
-    let (start, end) = parse_one_or_two_lengths(tokens)?;
+    let (start, end) = parse_one_or_two(tokens, line_width_from_token)?;
     match property {
         "border-block-width" => Some(apply_pair(
             border,
@@ -199,7 +200,7 @@ fn apply_border_longhand(
     property: &str,
     tokens: &[Token],
 ) -> Option<LengthEdges> {
-    let length = parse_length(tokens)?;
+    let length = parse_line_width(tokens)?;
     let side = match property {
         "border-block-start-width" => LogicalSide::BlockStart,
         "border-block-end-width" => LogicalSide::BlockEnd,
@@ -319,15 +320,23 @@ fn apply_inset_longhand(
     )
 }
 
+/// How one component of an edge value reads: a plain length for margins and
+/// paddings, a `<line-width>` for borders.
+type ComponentReader = fn(&Token) -> Option<Length>;
+
 fn parse_one_or_two_lengths(tokens: &[Token]) -> Option<(Length, Length)> {
+    parse_one_or_two(tokens, length_from_token)
+}
+
+fn parse_one_or_two(tokens: &[Token], read: ComponentReader) -> Option<(Length, Length)> {
     match tokens {
         [single] => {
-            let length = length_from_token(single)?;
+            let length = read(single)?;
             Some((length, length))
         }
         [first, second] => {
-            let start = length_from_token(first)?;
-            let end = length_from_token(second)?;
+            let start = read(first)?;
+            let end = read(second)?;
             Some((start, end))
         }
         _ => None,
@@ -436,7 +445,8 @@ fn apply_margin_to_logical(logical: &mut LogicalStyle, property: &str, tokens: &
     let Some(suffix) = property.strip_prefix("margin-") else {
         return false;
     };
-    let Some(margin) = logical_edges_with(logical.margin(), suffix, tokens) else {
+    let Some(margin) = logical_edges_with(logical.margin(), suffix, tokens, length_from_token)
+    else {
         return false;
     };
     *logical = logical.with_margin(margin);
@@ -447,7 +457,8 @@ fn apply_padding_to_logical(logical: &mut LogicalStyle, property: &str, tokens: 
     let Some(suffix) = property.strip_prefix("padding-") else {
         return false;
     };
-    let Some(padding) = logical_edges_with(logical.padding(), suffix, tokens) else {
+    let Some(padding) = logical_edges_with(logical.padding(), suffix, tokens, length_from_token)
+    else {
         return false;
     };
     *logical = logical.with_padding(padding);
@@ -457,15 +468,23 @@ fn apply_padding_to_logical(logical: &mut LogicalStyle, property: &str, tokens: 
 /// `edges` with the `-block` / `-inline` shorthand or the `-<side>` longhand
 /// named by `suffix` applied, or `None` when `suffix` names neither or the
 /// value does not parse.
-fn logical_edges_with(edges: LogicalEdges, suffix: &str, tokens: &[Token]) -> Option<LogicalEdges> {
+fn logical_edges_with(
+    edges: LogicalEdges,
+    suffix: &str,
+    tokens: &[Token],
+    read: ComponentReader,
+) -> Option<LogicalEdges> {
     match suffix {
-        "block" => parse_one_or_two_lengths(tokens)
+        "block" => parse_one_or_two(tokens, read)
             .map(|(start, end)| edges.with_block_start(start).with_block_end(end)),
-        "inline" => parse_one_or_two_lengths(tokens)
+        "inline" => parse_one_or_two(tokens, read)
             .map(|(start, end)| edges.with_inline_start(start).with_inline_end(end)),
         _ => {
             let side = logical_side_named(suffix)?;
-            parse_length(tokens).map(|length| edges.with_side(side, length))
+            let [only] = tokens else {
+                return None;
+            };
+            read(only).map(|length| edges.with_side(side, length))
         }
     }
 }
@@ -478,7 +497,7 @@ fn apply_border_to_logical(logical: &mut LogicalStyle, property: &str, tokens: &
         "border-inline" => parse_border_shorthand(tokens)
             .map(|width| border.with_inline_start(width).with_inline_end(width)),
         _ => border_width_suffix(property)
-            .and_then(|suffix| logical_edges_with(border, suffix, tokens)),
+            .and_then(|suffix| logical_edges_with(border, suffix, tokens, line_width_from_token)),
     };
     let Some(border) = updated else {
         return false;

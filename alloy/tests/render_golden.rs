@@ -170,6 +170,24 @@ fn border_width_with_no_border_style_renders_same_as_no_border() {
 }
 
 #[test]
+fn a_border_bottom_shorthand_draws_a_rule_along_the_bottom_edge_only() {
+    let html = "<!doctype html><html><head><style>body{margin:0;background:#fff} #a{width:100px;height:20px;border-bottom:2px solid red}</style></head>\
+                <body><div id=\"a\"></div></body></html>";
+    let options = RenderOptions::new(120, 40);
+    let bytes = render_html_to_png(html, &options).expect("render succeeds");
+    let frame = decode_png(&bytes).expect("valid PNG");
+
+    let red: Vec<(u32, u32)> = (0..40)
+        .flat_map(|y| (0..120).map(move |x| (x, y)))
+        .filter(|&(x, y)| frame.pixel(x, y) == Some(RED))
+        .collect();
+    let expected: Vec<(u32, u32)> = (20..22)
+        .flat_map(|y| (0..100).map(move |x| (x, y)))
+        .collect();
+    assert_eq!(red, expected);
+}
+
+#[test]
 fn a_hidden_attribute_renders_byte_identical_to_an_empty_body() {
     let page = |body: &str| {
         format!(

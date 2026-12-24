@@ -22,6 +22,7 @@ use css::domain::computed::text_advance::FontWeight;
 use css::domain::computed::variables::{
     CustomPropertiesMap, VariableError, VariableName, VariableValue,
 };
+use css::domain::computed::visual::{BorderColor, BorderStyle};
 use css::infrastructure::cascade::variable_values::{
     MAX_SUBSTITUTED_BYTES, parse_custom_properties_block, resolve_variable, substitute_variables,
 };
@@ -721,4 +722,120 @@ fn var_inside_a_string_is_not_a_var_call() {
     assert!(!VariableValue::new("'VAR(--w)'").contains_var());
     assert!(VariableValue::new(r#""it's" VAR(--w)"#).contains_var());
     assert!(VariableValue::new("calc(VAR(--w))").contains_var());
+}
+
+// ---- per-side border shorthands and line widths (#65) ----------------------
+
+/// Top, right, bottom, left computed border widths in px.
+fn border_widths(declarations: &str) -> [Length; 4] {
+    let widths = paragraph_style(declarations).border();
+    [widths.top(), widths.right(), widths.bottom(), widths.left()]
+}
+
+const fn px(pixels: f32) -> Length {
+    Length::Pixels(pixels)
+}
+
+#[test]
+fn a_side_shorthand_sets_its_own_side_only() {
+    let style = paragraph_style("border-bottom: 2px solid red");
+    let visual = style.visual();
+    let styles = visual.border_styles();
+
+    assert_eq!(
+        border_widths("border-bottom: 2px solid red"),
+        [px(3.0), px(3.0), px(2.0), px(3.0)]
+    );
+    assert_eq!(styles.bottom(), BorderStyle::Solid);
+    assert_eq!(
+        [styles.top(), styles.right(), styles.left()],
+        [BorderStyle::None; 3]
+    );
+    assert_eq!(visual.border_colors().top(), BorderColor::CurrentColor);
+    assert_ne!(visual.border_colors().bottom(), BorderColor::CurrentColor);
+}
+
+#[test]
+fn a_side_shorthand_resets_the_components_it_omits() {
+    let style = paragraph_style("border: 9px dotted red; border-left: solid");
+
+    assert_eq!(
+        border_widths("border: 9px dotted red; border-left: solid"),
+        [px(9.0), px(9.0), px(9.0), px(3.0)]
+    );
+    assert_eq!(
+        style.visual().border_colors().left(),
+        BorderColor::CurrentColor
+    );
+    assert_eq!(style.visual().border_styles().left(), BorderStyle::Solid);
+}
+
+#[test]
+fn a_side_shorthand_takes_css_wide_keywords() {
+    assert_eq!(
+        border_widths("border: 9px solid; border-top: initial"),
+        [px(3.0), px(9.0), px(9.0), px(9.0)]
+    );
+    let inherited = style_of("div { border: 7px solid } p { border-right: inherit }", "p");
+    assert_eq!(inherited.border().right(), px(7.0));
+    assert_eq!(
+        inherited.visual().border_styles().right(),
+        BorderStyle::Solid
+    );
+    assert_eq!(inherited.visual().border_styles().left(), BorderStyle::None);
+}
+
+#[test]
+fn a_side_shorthand_with_an_unknown_component_is_dropped() {
+    assert_eq!(
+        paragraph_style("border-top: 2px wavy red"),
+        paragraph_style("")
+    );
+}
+
+#[test]
+fn every_border_width_property_reads_the_line_width_keywords() {
+    assert_eq!(
+        border_widths("border-width: thin MEDIUM Thick 2px"),
+        [px(1.0), px(3.0), px(5.0), px(2.0)]
+    );
+    assert_eq!(
+        border_widths(
+            "border-top-width: thick; border-right-width: thin; \
+             border-bottom-width: thick; border-left-width: thin"
+        ),
+        [px(5.0), px(1.0), px(5.0), px(1.0)]
+    );
+    assert_eq!(
+        border_widths("border-block-width: thin thick; border-inline-width: thick"),
+        [px(1.0), px(5.0), px(5.0), px(5.0)]
+    );
+    assert_eq!(
+        border_widths(
+            "border-block-start-width: thick; border-block-end-width: thin; \
+             border-inline-start-width: thin; border-inline-end-width: thick"
+        ),
+        [px(5.0), px(5.0), px(1.0), px(1.0)]
+    );
+}
+
+#[test]
+fn margins_and_paddings_do_not_read_line_width_keywords() {
+    assert_eq!(
+        paragraph_style("margin-top: thick; padding: thin; margin-inline: medium"),
+        paragraph_style("")
+    );
+}
+
+#[test]
+fn the_initial_border_width_is_medium_even_without_a_style() {
+    let medium = [px(3.0); 4];
+    assert_eq!(border_widths(""), medium);
+    assert_eq!(border_widths("border: red"), medium);
+    assert_eq!(border_widths("border: none"), medium);
+    assert_eq!(
+        border_widths("border-width: 9px; border-width: initial"),
+        medium
+    );
+    assert_eq!(border_widths("border-left-width: initial"), medium);
 }

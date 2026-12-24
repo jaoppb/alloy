@@ -73,12 +73,16 @@ const SELECTOR_PROBES: [(&str, SelectorProbe); 19] = [
 /// One probe per `css::SUPPORTED_PROPERTIES` entry: a value inside the cut that
 /// is **different** from the value the UA sheet gives the fixture paragraph, so
 /// "the cascade honoured it" is observable rather than assumed.
-const PROPERTY_PROBES: [(&str, &str); 143] = [
+const PROPERTY_PROBES: [(&str, &str); 147] = [
     ("display", "inline"),
     ("color", "#ff0000"),
     ("background-color", "silver"),
     ("background", "#123456 url(bg.png) no-repeat"),
     ("border", "3px solid #abcdef"),
+    ("border-top", "1px solid red"),
+    ("border-right", "2px dashed green"),
+    ("border-bottom", "thick solid blue"),
+    ("border-left", "thin dotted"),
     ("margin", "1px 2px 3px 4px"),
     ("margin-top", "5px"),
     ("margin-right", "6px"),
@@ -93,7 +97,7 @@ const PROPERTY_PROBES: [(&str, &str); 143] = [
     ("font-family", "monospace"),
     ("border-width", "1px 2px 3px 4px"),
     ("border-top-width", "2px"),
-    ("border-right-width", "3px"),
+    ("border-right-width", "6px"),
     ("border-bottom-width", "4px"),
     ("border-left-width", "5px"),
     ("width", "100px"),
@@ -198,7 +202,7 @@ const PROPERTY_PROBES: [(&str, &str); 143] = [
     ("padding-block-start", "22px"),
     ("padding-block-end", "24px"),
     ("border-inline", "2px"),
-    ("border-inline-width", "3px"),
+    ("border-inline-width", "7px"),
     ("border-inline-start-width", "4px"),
     ("border-inline-end-width", "5px"),
     ("border-block", "6px"),

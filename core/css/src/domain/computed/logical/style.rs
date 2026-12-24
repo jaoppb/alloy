@@ -6,6 +6,7 @@ use super::insets::LogicalInsets;
 use super::mapping::WritingContext;
 use super::sizing::LogicalSizing;
 use super::writing_mode::WritingMode;
+use crate::domain::computed::line_width::LineWidth;
 
 /// The complete set of flow-relative computed properties for an element.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -28,7 +29,7 @@ impl LogicalStyle {
             sizing: LogicalSizing::initial(),
             margin: LogicalEdges::ZERO,
             padding: LogicalEdges::ZERO,
-            border: LogicalEdges::ZERO,
+            border: LogicalEdges::uniform(LineWidth::Medium.length()),
             insets: LogicalInsets::AUTO,
         }
     }

@@ -280,10 +280,10 @@ fn source_span_and_stage_print_readably() {
 #[test]
 fn the_port_schema_version_and_support_registries_are_pinned() {
     assert_eq!(
-        PORT_SCHEMA_VERSION, 15,
-        "version 15 adds the `NaturalSizes` port and sizes replaced boxes (issue #83, ADR-0028, ADR-0011 item 3)"
+        PORT_SCHEMA_VERSION, 19,
+        "version 19 makes the initial border width `medium` and adds the per-side border shorthands (issue #65, ADR-0011 item 3)"
     );
-    assert_eq!(SUPPORTED_PROPERTIES.len(), 143);
+    assert_eq!(SUPPORTED_PROPERTIES.len(), 147);
     assert!(SUPPORTED_PROPERTIES.contains(&"outline"));
     assert!(SUPPORTED_PROPERTIES.contains(&"outline-offset"));
     assert!(SUPPORTED_PROPERTIES.contains(&"outline-color"));
