@@ -23,7 +23,7 @@ use crate::domain::response::HttpResponse;
 use crate::domain::url::Url;
 use crate::infrastructure::deadline::{Deadline, PhaseTimeouts};
 use crate::infrastructure::dns;
-use crate::infrastructure::http1::exchange::{ConnectionPersistence, read_exchange};
+use crate::infrastructure::http1::exchange::{ConnectionPersistence, asks_to_close, read_exchange};
 use crate::infrastructure::http1::message::serialize_request;
 use crate::infrastructure::http1::pool::{ConnectionPool, PoolKey};
 use crate::infrastructure::limits::WireLimits;
@@ -147,7 +147,9 @@ impl RealHttpTransport {
     ) -> Result<HttpResponse, NetworkError> {
         let (response, persistence) =
             read_exchange(&mut reader, request.method(), self.limits, deadline)?;
-        self.return_to_pool(reader, persistence, key);
+        if !asks_to_close(request.headers()) {
+            self.return_to_pool(reader, persistence, key);
+        }
         Ok(response)
     }
 

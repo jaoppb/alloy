@@ -431,6 +431,18 @@ fn an_ambiguously_framed_response_is_answered_but_not_pooled() {
     }
 }
 
+#[test]
+fn a_request_that_said_close_does_not_pool_its_connection() {
+    let server = LoopbackServer::start(|_| Reply::send(ok("done")));
+    let transport = transport();
+    let request =
+        HttpRequest::get(server.url("/")).with_header(HeaderName::connection(), field("close"));
+
+    transport.execute(&request).unwrap();
+
+    assert_eq!(transport.idle_connections(), 0);
+}
+
 // ---- content coding ---------------------------------------------------------
 
 fn fetch_coded(headers: &[(&str, &str)], body: &[u8]) -> Result<HttpResponse, NetworkError> {
