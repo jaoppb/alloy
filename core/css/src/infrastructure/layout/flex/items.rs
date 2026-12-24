@@ -16,6 +16,7 @@ use crate::domain::computed::style::ComputedStyle;
 use crate::domain::dom_snapshot::SnapshotId;
 use crate::domain::error::{CssError, CssStage};
 use crate::domain::replaced::DeclaredSize;
+use crate::domain::font_context::FontContext;
 use crate::domain::styled_tree::StyledNode;
 use crate::infrastructure::layout::block::is_scroll_container;
 use crate::infrastructure::layout::box_model::{self, BoxMetrics};
@@ -104,7 +105,7 @@ struct Element<'tree> {
     id: SnapshotId,
     node: &'tree StyledNode,
     metrics: BoxMetrics,
-    font_size: Au,
+    fonts: FontContext,
 }
 
 impl<'tree> Element<'tree> {
@@ -120,13 +121,15 @@ fn box_item<M: TextMeasurer>(
 ) -> Result<Step<ResolvedItem>, CssError> {
     let node = flex_ctx.context.node(id)?;
     let style = node.style();
-    let font_size = box_model::font_size_of(style, flex_ctx.font_size);
-    let metrics = box_model::resolve(style, font_size, flex_ctx.inner.width())?;
+    let context = flex_ctx.context;
+    let font_size = box_model::font_size_of(style, context.fonts(flex_ctx.font_size));
+    let fonts = context.fonts(font_size);
+    let metrics = box_model::resolve(style, fonts, flex_ctx.inner.width())?;
     let element = Element {
         id,
         node,
         metrics,
-        font_size,
+        fonts,
     };
     if flex_ctx.axis.is_row() {
         return row_item(flex_ctx, element);
@@ -300,7 +303,7 @@ fn main_length<M>(
     } else {
         Au::ZERO
     };
-    let declared = length.resolve_to_au(element.font_size, reference)?;
+    let declared = length.resolve_to_au(element.fonts, reference)?;
     if element.style().box_sizing() == BoxSizing::ContentBox {
         return Some(declared);
     }
@@ -325,7 +328,8 @@ fn text_item<M: TextMeasurer>(
         ));
     };
     let style = flex_ctx.context.node(first)?.style();
-    let metrics = box_model::resolve(style, flex_ctx.font_size, flex_ctx.inner.width())?;
+    let fonts = flex_ctx.context.fonts(flex_ctx.font_size);
+    let metrics = box_model::resolve(style, fonts, flex_ctx.inner.width())?;
     let text = TextSequence::collect(flex_ctx.context, nodes, flex_ctx.font_size)?;
     let widths = text.widths();
     let mut cross_width = None;

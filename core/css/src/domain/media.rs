@@ -12,17 +12,9 @@
 
 use core::fmt::{self, Display};
 
-use graphics::Au;
-
+use crate::domain::font_context::FontContext;
 use crate::domain::length::Length;
 use crate::domain::viewport::ViewportConstraints;
-
-/// The CSS `initial` `font-size`, `16px`, in [`Au`]. A media query is evaluated
-/// against the initial font size: there is no element to inherit one from.
-const INITIAL_FONT_SIZE: Au = match Au::from_whole_px(16) {
-    Some(size) => size,
-    None => Au::ZERO,
-};
 
 /// Which viewport dimension a condition constrains.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -75,13 +67,17 @@ impl MediaCondition {
 
     /// Whether this condition holds for `constraints`.
     ///
+    /// `em` and `rem` resolve against the initial `16px`, whatever the page
+    /// sets on its root: there is no element to read a size from (Media
+    /// Queries 4 §1.3).
+    ///
     /// A length that cannot resolve (a non-finite magnitude) makes the
     /// condition false rather than an error: a media query is a filter, and an
     /// unreadable filter selects nothing.
     #[must_use]
     pub fn matches(self, constraints: &ViewportConstraints) -> bool {
         let width = constraints.width();
-        let Some(threshold) = self.length.resolve_to_au(INITIAL_FONT_SIZE, width) else {
+        let Some(threshold) = self.length.resolve_to_au(FontContext::INITIAL, width) else {
             return false;
         };
         match self.feature {
@@ -249,6 +245,7 @@ fn format_conditions(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use graphics::Au;
 
     fn px(pixels: i32) -> Au {
         Au::from_whole_px(pixels).unwrap()

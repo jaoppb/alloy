@@ -1,5 +1,6 @@
 //! [`LineHeight`] — minimal height of line boxes (CSS 2.1 §10.8.1).
 
+use crate::domain::font_context::{ElementFontSize, FontContext, RootFontSize};
 use core::fmt;
 use graphics::{Au, Px};
 
@@ -86,21 +87,27 @@ impl LineHeight {
     pub fn absolutized(self, font_size: Au) -> Self {
         match self {
             Self::Length(length) => Self::Length(absolute_length(length, font_size)),
-            Self::Percentage(_) => self.resolve_to_au(font_size).map_or(self, |resolved| {
-                Self::Length(Length::Pixels(resolved.to_px().get()))
-            }),
+            Self::Percentage(_) => {
+                // A percentage never reads the root size.
+                let fonts =
+                    FontContext::new(ElementFontSize::new(font_size), RootFontSize::INITIAL);
+                self.resolve_to_au(fonts).map_or(self, |resolved| {
+                    Self::Length(Length::Pixels(resolved.to_px().get()))
+                })
+            }
             Self::Normal | Self::Number(_) => self,
         }
     }
 
     /// Resolves this line height against the computed font size.
     #[must_use]
-    pub fn resolve_to_au(self, font_size: Au) -> Option<Au> {
+    pub fn resolve_to_au(self, fonts: FontContext) -> Option<Au> {
+        let font_size = fonts.element().get();
         match self {
             Self::Normal => {
                 Au::from_px(Px::new(font_size.to_px().get() * NORMAL_LINE_HEIGHT_RATIO))
             }
-            Self::Length(length) => length.resolve_to_au(font_size, font_size),
+            Self::Length(length) => length.resolve_to_au(fonts, font_size),
             Self::Number(factor) => Au::from_px(Px::new(font_size.to_px().get() * factor.value())),
             Self::Percentage(percent) => Au::from_px(Px::new(
                 font_size.to_px().get() * (percent.value() / PERCENT_DIVISOR),

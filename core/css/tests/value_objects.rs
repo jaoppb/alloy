@@ -7,10 +7,10 @@
 
 use css::{
     Combinator, ComplexSelector, CompoundSelector, ComputedStyle, CssColor, CssError, CssStage,
-    DeclarationBlock, Display, EdgeSizes, Identifier, Length, LengthEdges, Origin, Outline,
-    OutlineStyle, PORT_SCHEMA_VERSION, ParseOutlineStyleError, SUPPORTED_PROPERTIES,
-    SUPPORTED_SELECTORS, SelectorList, SelectorStep, SourceSpan, StyleRule, StyleSheetSet,
-    TypeSelector, ViewportConstraints, Visibility,
+    DeclarationBlock, Display, EdgeSizes, ElementFontSize, FontContext, Identifier, Length,
+    LengthEdges, Origin, Outline, OutlineStyle, PORT_SCHEMA_VERSION, ParseOutlineStyleError,
+    RootFontSize, SUPPORTED_PROPERTIES, SUPPORTED_SELECTORS, SelectorList, SelectorStep,
+    SourceSpan, StyleRule, StyleSheetSet, TypeSelector, ViewportConstraints, Visibility,
 };
 use css::{ComputedText, TextMetrics, TextRun};
 use graphics::{Au, Color};
@@ -19,12 +19,20 @@ const fn au(pixels: i32) -> Au {
     Au::from_whole_px(pixels).unwrap()
 }
 
+/// Both font sizes at `pixels`.
+const fn sized(pixels: i32) -> FontContext {
+    FontContext::new(
+        ElementFontSize::new(au(pixels)),
+        RootFontSize::new(au(pixels)),
+    )
+}
+
 // ---- Length: the single author-input -> Au crossing ----
 
 #[test]
 fn a_pixel_length_resolves_independently_of_context() {
     assert_eq!(
-        Length::Pixels(16.0).resolve_to_au(au(99), au(999)),
+        Length::Pixels(16.0).resolve_to_au(sized(99), au(999)),
         Some(au(16))
     );
     assert_eq!(Length::pixels(0.0).magnitude(), 0.0);
@@ -32,19 +40,20 @@ fn a_pixel_length_resolves_independently_of_context() {
 }
 
 #[test]
-fn em_and_rem_scale_the_font_size() {
-    assert_eq!(Length::Em(2.0).resolve_to_au(au(16), au(0)), Some(au(32)));
-    assert_eq!(Length::Rem(0.5).resolve_to_au(au(16), au(0)), Some(au(8)));
+fn em_scales_the_element_size_and_rem_the_root_size() {
+    let fonts = FontContext::new(ElementFontSize::new(au(16)), RootFontSize::new(au(20)));
+    assert_eq!(Length::Em(2.0).resolve_to_au(fonts, au(0)), Some(au(32)));
+    assert_eq!(Length::Rem(0.5).resolve_to_au(fonts, au(0)), Some(au(10)));
 }
 
 #[test]
 fn percent_scales_the_container_and_points_convert_at_ninety_six_seventy_seconds() {
     assert_eq!(
-        Length::Percent(50.0).resolve_to_au(au(0), au(200)),
+        Length::Percent(50.0).resolve_to_au(sized(0), au(200)),
         Some(au(100))
     );
     assert_eq!(
-        Length::Points(72.0).resolve_to_au(au(0), au(0)),
+        Length::Points(72.0).resolve_to_au(sized(0), au(0)),
         Some(au(96))
     );
 }
@@ -53,7 +62,7 @@ fn percent_scales_the_container_and_points_convert_at_ninety_six_seventy_seconds
 fn a_non_finite_length_is_refused_not_substituted() {
     for hostile in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
         assert_eq!(
-            Length::Pixels(hostile).resolve_to_au(au(16), au(16)),
+            Length::Pixels(hostile).resolve_to_au(sized(16), au(16)),
             None,
             "{hostile} has no correct reading"
         );
@@ -118,7 +127,7 @@ fn the_initial_computed_style_is_black_transparent_and_sixteen_pixels() {
         "CSS Display L3 §2 (#136)"
     );
     assert_eq!(initial.visibility(), Visibility::Visible);
-    assert_eq!(initial.font_size_au(au(16)), Some(au(16)));
+    assert_eq!(initial.font_size_au(sized(16)), Some(au(16)));
 }
 
 #[test]
@@ -132,7 +141,7 @@ fn inheriting_carries_colour_and_font_size_but_resets_the_rest() {
 
     assert_eq!(child.color(), CssColor::rgb(9, 9, 9), "colour inherits");
     assert_eq!(
-        child.font_size_au(au(16)),
+        child.font_size_au(sized(16)),
         Some(au(20)),
         "font-size inherits"
     );
@@ -280,8 +289,8 @@ fn source_span_and_stage_print_readably() {
 #[test]
 fn the_port_schema_version_and_support_registries_are_pinned() {
     assert_eq!(
-        PORT_SCHEMA_VERSION, 22,
-        "version 22 sizes flex items by their content (issue #441, ADR-0011 item 3)"
+        PORT_SCHEMA_VERSION, 23,
+        "version 18 sizes flex items by their content (issue #441, ADR-0011 item 3)"
     );
     assert_eq!(SUPPORTED_PROPERTIES.len(), 147);
     assert!(SUPPORTED_PROPERTIES.contains(&"outline"));

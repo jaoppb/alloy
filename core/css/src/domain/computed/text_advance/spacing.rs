@@ -3,6 +3,7 @@
 use core::fmt;
 use graphics::Au;
 
+use crate::domain::font_context::{ElementFontSize, FontContext, RootFontSize};
 use crate::domain::length::Length;
 
 /// `length` as the absolute length it computes to once the element's own
@@ -13,8 +14,12 @@ use crate::domain::length::Length;
 /// correct reading (`NaN`, `±inf`) is left for layout to reject.
 pub(super) fn absolute_length(length: Length, font_size: Au) -> Length {
     match length {
+        // `rem` is not resolved here, so the root size is never read.
         Length::Em(_) | Length::Percent(_) => length
-            .resolve_to_au(font_size, font_size)
+            .resolve_to_au(
+                FontContext::new(ElementFontSize::new(font_size), RootFontSize::INITIAL),
+                font_size,
+            )
             .map_or(length, |resolved| Length::Pixels(resolved.to_px().get())),
         Length::Pixels(_) | Length::Rem(_) | Length::Points(_) => length,
     }
@@ -51,10 +56,10 @@ impl LetterSpacing {
 
     /// Resolves extra spacing to [`Au`].
     #[must_use]
-    pub fn resolve_to_au(self, font_size: Au) -> Option<Au> {
+    pub fn resolve_to_au(self, fonts: FontContext) -> Option<Au> {
         match self {
             Self::Normal => Some(Au::ZERO),
-            Self::Length(length) => length.resolve_to_au(font_size, font_size),
+            Self::Length(length) => length.resolve_to_au(fonts, fonts.element().get()),
         }
     }
 }
@@ -98,10 +103,10 @@ impl WordSpacing {
 
     /// Resolves extra word spacing to [`Au`].
     #[must_use]
-    pub fn resolve_to_au(self, font_size: Au) -> Option<Au> {
+    pub fn resolve_to_au(self, fonts: FontContext) -> Option<Au> {
         match self {
             Self::Normal => Some(Au::ZERO),
-            Self::Length(length) => length.resolve_to_au(font_size, font_size),
+            Self::Length(length) => length.resolve_to_au(fonts, fonts.element().get()),
         }
     }
 }

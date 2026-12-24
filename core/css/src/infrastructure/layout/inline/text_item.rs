@@ -34,7 +34,8 @@ impl TextSequence {
         let mut pieces = Vec::new();
         for node_id in &nodes {
             let styled = context.node(*node_id)?;
-            let font_size = box_model::font_size_of(styled.style(), parent_font_size);
+            let font_size =
+                box_model::font_size_of(styled.style(), context.fonts(parent_font_size));
             collect_text(context, styled, font_size, &mut pieces)?;
         }
         Ok(Self { nodes, pieces })

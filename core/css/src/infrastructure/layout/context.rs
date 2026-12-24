@@ -15,6 +15,7 @@ use graphics::Au;
 use crate::application::ports::{NaturalSizes, TextMeasurer};
 use crate::domain::dom_snapshot::SnapshotId;
 use crate::domain::error::{CssError, CssStage};
+use crate::domain::font_context::{ElementFontSize, FontContext};
 use crate::domain::layout_box_tree::BoxEdges;
 use crate::domain::replaced::ReplacedResource;
 use crate::domain::styled_tree::{StyledNode, StyledTree};
@@ -83,6 +84,12 @@ impl<'tree, M: TextMeasurer> LayoutContext<'tree, M> {
             widths: RefCell::new(BTreeMap::new()),
             items: RefCell::new(BTreeMap::new()),
         }
+    }
+
+    /// What the lengths of a box set at `element` resolve against. The root
+    /// size is one per tree, so it never enters a memo key.
+    pub const fn fonts(&self, element: Au) -> FontContext {
+        FontContext::new(ElementFontSize::new(element), self.styled.root_font_size())
     }
 
     /// The intrinsic widths measured for `node`.

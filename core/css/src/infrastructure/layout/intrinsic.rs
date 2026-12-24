@@ -19,6 +19,7 @@ use crate::domain::computed::sizing::{BoxSizing, Sizing};
 use crate::domain::computed::style::ComputedStyle;
 use crate::domain::dom_snapshot::SnapshotId;
 use crate::domain::error::CssError;
+use crate::domain::font_context::{ElementFontSize, FontContext};
 use crate::domain::replaced::DeclaredSize;
 use crate::domain::styled_tree::StyledNode;
 use crate::infrastructure::layout::block::{Segment, segments_of};
@@ -150,8 +151,8 @@ impl WidthsFrame {
     ) -> Result<Self, CssError> {
         let node = context.node(node_id)?;
         let style = node.style();
-        let font_size = box_model::font_size_of(style, parent_font_size);
-        let metrics = box_model::resolve(style, font_size, Au::ZERO)?;
+        let font_size = box_model::font_size_of(style, context.fonts(parent_font_size));
+        let metrics = box_model::resolve(style, context.fonts(font_size), Au::ZERO)?;
         let margin = metrics.edges().margin();
         let mut frame = Self {
             node: node_id,
@@ -297,7 +298,7 @@ impl FlexWork {
                 let style = context.node(child)?.style();
                 self.add(
                     widest,
-                    contribution(self.combine, style, font_size, widths)?,
+                    contribution(self.combine, style, context.fonts(font_size), widths)?,
                 );
                 self.asked = None;
             }
@@ -334,17 +335,18 @@ impl FlexWork {
 fn contribution(
     combine: Combine,
     style: &ComputedStyle,
-    parent_font_size: Au,
+    inherited: FontContext,
     widths: Widths,
 ) -> Result<Span, CssError> {
     if combine == Combine::Column {
         return Ok(widths.outer());
     }
-    let font_size = box_model::font_size_of(style, parent_font_size);
-    let metrics = box_model::resolve(style, font_size, Au::ZERO)?;
+    let size = box_model::font_size_of(style, inherited);
+    let fonts = FontContext::new(ElementFontSize::new(size), inherited.root());
+    let metrics = box_model::resolve(style, fonts, Au::ZERO)?;
     let mut inner = widths.asked();
     let flex = style.flex();
-    if let Some(basis) = definite_length(flex.basis(), style, metrics, font_size) {
+    if let Some(basis) = definite_length(flex.basis(), style, metrics, fonts) {
         if flex.shrink() == FlexFactor::ZERO {
             inner = inner.larger(Span::exactly(basis));
         }
@@ -352,7 +354,7 @@ fn contribution(
             inner.max = inner.max.smaller(basis.larger(inner.min));
         }
     }
-    let floor = definite_length(style.constraints().min_width(), style, metrics, font_size);
+    let floor = definite_length(style.constraints().min_width(), style, metrics, fonts);
     if let Some(floor) = floor {
         inner = inner.larger(Span::exactly(floor));
     }
@@ -364,7 +366,7 @@ fn definite_length(
     sizing: Sizing,
     style: &ComputedStyle,
     metrics: BoxMetrics,
-    font_size: Au,
+    fonts: FontContext,
 ) -> Option<Au> {
     let Sizing::Fixed(length) = sizing else {
         return None;
@@ -372,7 +374,7 @@ fn definite_length(
     if length.is_percentage() {
         return None;
     }
-    let declared = length.resolve_to_au(font_size, Au::ZERO)?;
+    let declared = length.resolve_to_au(fonts, Au::ZERO)?;
     if style.box_sizing() == BoxSizing::ContentBox {
         return Some(declared);
     }

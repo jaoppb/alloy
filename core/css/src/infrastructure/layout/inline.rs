@@ -335,7 +335,7 @@ fn collect<M: TextMeasurer>(
     if styled.is_atomic_inline() {
         return Ok(run.walk.takes_content().then_some(input));
     }
-    let font_size = box_model::font_size_of(style, input.parent_font_size());
+    let font_size = box_model::font_size_of(style, context.fonts(input.parent_font_size()));
     if styled.role().is_line_break() {
         return collect_line_break(context, styled, font_size, run).map(|()| None);
     }

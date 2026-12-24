@@ -44,13 +44,12 @@
 
 use std::rc::Rc;
 
-use graphics::Au;
-
 use crate::application::matching::strongest_match;
-use crate::domain::computed::style::{ComputedStyle, INITIAL_FONT_SIZE};
+use crate::domain::computed::style::ComputedStyle;
 use crate::domain::computed::variables::{CustomPropertiesMap, VariableName};
 use crate::domain::declaration::{Declaration, DeclarationBlock};
 use crate::domain::dom_snapshot::{DomSnapshot, NodeRef};
+use crate::domain::font_context::{ElementFontSize, FontContext, RootFontSize};
 use crate::domain::length::Length;
 use crate::domain::specificity::Specificity;
 use crate::domain::stylesheet_set::{Origin, StyleRule, StyleSheetSet};
@@ -82,25 +81,27 @@ impl MatchedDeclaration<'_> {
 }
 
 /// What an element hands down to its children beyond its [`ComputedStyle`]:
-/// its computed custom properties and its computed font size. The map is
+/// its computed custom properties, its computed font size and the root
+/// element's. The map is
 /// open-ended and only the cascade reads it, so it lives in this side table,
-/// one per node, rather than in the style aggregate; the font size is the
+/// one per node, rather than in the style aggregate; the element size is the
 /// same absolute size [`apply_author_rules`] writes back into the style, kept
 /// here as an [`Au`] so a child's `em` resolves without a float round trip.
+/// The root size is what every descendant's `rem` resolves against.
 #[derive(Clone, Debug)]
 pub(crate) struct InheritedContext {
     variables: Rc<CustomPropertiesMap>,
-    font_size: Au,
+    fonts: FontContext,
 }
 
 impl InheritedContext {
     /// What the root inherits: no custom properties, and the initial `16px`
-    /// its `em` resolves against.
+    /// its `em` and `rem` resolve against.
     #[must_use]
     pub(crate) fn root() -> Self {
         Self {
             variables: Rc::new(CustomPropertiesMap::new()),
-            font_size: INITIAL_FONT_SIZE,
+            fonts: FontContext::INITIAL,
         }
     }
 }
@@ -205,7 +206,12 @@ pub(crate) fn apply_author_rules(
     };
     let oriented = scope.fold_pass(base, &declarations, CascadePass::WritingContext);
     let cascaded = scope.fold_pass(oriented, &declarations, CascadePass::Remaining);
-    let font_size = cascaded.computed_font_size(inherited.font_size);
+    let font_size = cascaded.computed_font_size(inherited.fonts);
+    let root = if node.is_root_element() {
+        RootFontSize::new(font_size)
+    } else {
+        inherited.fonts.root()
+    };
     let text_advance = cascaded.text_advance().absolutized(font_size);
     CascadedStyle {
         style: cascaded
@@ -213,7 +219,7 @@ pub(crate) fn apply_author_rules(
             .with_text_advance(text_advance),
         context: InheritedContext {
             variables,
-            font_size,
+            fonts: FontContext::new(ElementFontSize::new(font_size), root),
         },
     }
 }

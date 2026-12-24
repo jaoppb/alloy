@@ -28,8 +28,8 @@ use css::infrastructure::cascade::variable_values::{
     substitute_variables,
 };
 use css::{
-    CascadeResolver, ComputedStyle, CssColor, DomSnapshot, Length, Sizing, StyledTree, UaCascade,
-    collect_style_sheets, snapshot,
+    CascadeResolver, ComputedStyle, CssColor, DomSnapshot, ElementFontSize, FontContext, Length,
+    RootFontSize, Sizing, StyledTree, UaCascade, collect_style_sheets, snapshot,
 };
 use graphics::Au;
 
@@ -48,6 +48,13 @@ const HOSTILE_CHAIN_DEPTH: usize = 30;
 
 /// Far more links than any native stack could recurse through.
 const LONG_CHAIN_LINKS: usize = 100_000;
+/// Both font sizes at `pixels`.
+const fn sized(pixels: i32) -> FontContext {
+    FontContext::new(
+        ElementFontSize::new(au(pixels)),
+        RootFontSize::new(au(pixels)),
+    )
+}
 
 const fn au(pixels: i32) -> Au {
     Au::from_whole_px(pixels).unwrap()
@@ -552,7 +559,7 @@ fn an_em_line_height_is_inherited_as_an_absolute_length() {
     let sheet = "div { font-size: 10px; line-height: 2em } span { font-size: 20px }";
     let span = style_of(sheet, "span");
     assert_eq!(
-        span.text_advance().line_height().resolve_to_au(au(20)),
+        span.text_advance().line_height().resolve_to_au(sized(20)),
         Some(au(20))
     );
 }
@@ -562,7 +569,7 @@ fn a_percentage_line_height_is_inherited_as_an_absolute_length() {
     let sheet = "div { font-size: 10px; line-height: 150% } span { font-size: 20px }";
     let span = style_of(sheet, "span");
     assert_eq!(
-        span.text_advance().line_height().resolve_to_au(au(20)),
+        span.text_advance().line_height().resolve_to_au(sized(20)),
         Some(au(15))
     );
 }
@@ -572,7 +579,7 @@ fn a_unitless_line_height_still_scales_with_the_descendant_font_size() {
     let sheet = "div { font-size: 10px; line-height: 2 } span { font-size: 20px }";
     let span = style_of(sheet, "span");
     assert_eq!(
-        span.text_advance().line_height().resolve_to_au(au(20)),
+        span.text_advance().line_height().resolve_to_au(sized(20)),
         Some(au(40))
     );
 }
@@ -583,11 +590,11 @@ fn em_spacings_are_inherited_as_absolute_lengths() {
                  span { font-size: 20px }";
     let text_advance = style_of(sheet, "span").text_advance();
     assert_eq!(
-        text_advance.letter_spacing().resolve_to_au(au(20)),
+        text_advance.letter_spacing().resolve_to_au(sized(20)),
         Some(au(5))
     );
     assert_eq!(
-        text_advance.word_spacing().resolve_to_au(au(20)),
+        text_advance.word_spacing().resolve_to_au(sized(20)),
         Some(au(10))
     );
 }
@@ -600,7 +607,7 @@ fn an_em_line_height_resolves_against_the_element_own_computed_font_size() {
                  span { font-size: 40px }";
     let span = style_of(sheet, "span");
     assert_eq!(
-        span.text_advance().line_height().resolve_to_au(au(40)),
+        span.text_advance().line_height().resolve_to_au(sized(40)),
         Some(au(20))
     );
 }
@@ -614,7 +621,9 @@ fn an_em_font_size_is_inherited_as_an_absolute_size() {
     let span = style_of(sheet, "span");
     assert_eq!(span.font_size(), Length::Pixels(32.0));
     assert_eq!(
-        span.text_advance().letter_spacing().resolve_to_au(au(32)),
+        span.text_advance()
+            .letter_spacing()
+            .resolve_to_au(sized(32)),
         Some(au(8))
     );
 }

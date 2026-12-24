@@ -29,6 +29,7 @@ use css::infrastructure::cascade::text_values::{
 };
 use css::infrastructure::parser::token::Token;
 use css::infrastructure::parser::tokenize;
+use css::{ElementFontSize, FontContext, RootFontSize};
 use graphics::Au;
 
 /// [`apply`] on an element whose parent has the initial `normal` weight — the
@@ -39,6 +40,11 @@ fn apply_at_root(
     tokens: &[Token],
 ) -> Option<TextAdvanceStyle> {
     apply(style, FontWeight::NORMAL, property, tokens)
+}
+
+/// Both font sizes at `size`.
+const fn fonts(size: Au) -> FontContext {
+    FontContext::new(ElementFontSize::new(size), RootFontSize::new(size))
 }
 
 const fn au(pixels: i32) -> Au {
@@ -195,18 +201,18 @@ fn line_height_variants_resolution_and_parsing() {
     let normal = LineHeight::Normal;
     assert!(normal.is_normal());
     assert_eq!(
-        normal.resolve_to_au(font_size),
+        normal.resolve_to_au(fonts(font_size)),
         graphics::Au::from_px(graphics::Px::new(19.2))
     );
 
     let length = LineHeight::Length(Length::Pixels(24.0));
-    assert_eq!(length.resolve_to_au(font_size), Some(au(24)));
+    assert_eq!(length.resolve_to_au(fonts(font_size)), Some(au(24)));
 
     let number = LineHeight::Number(LineHeightFactor::new(1.5));
-    assert_eq!(number.resolve_to_au(font_size), Some(au(24))); // 16 * 1.5 = 24
+    assert_eq!(number.resolve_to_au(fonts(font_size)), Some(au(24))); // 16 * 1.5 = 24
 
     let percent = LineHeight::Percentage(LineHeightPercentage::new(150.0));
-    assert_eq!(percent.resolve_to_au(font_size), Some(au(24))); // 16 * 1.5 = 24
+    assert_eq!(percent.resolve_to_au(fonts(font_size)), Some(au(24))); // 16 * 1.5 = 24
 
     // Parsing
     assert_eq!(
@@ -242,17 +248,20 @@ fn letter_and_word_spacing() {
 
     let normal_letter = LetterSpacing::Normal;
     assert!(normal_letter.is_normal());
-    assert_eq!(normal_letter.resolve_to_au(font_size), Some(Au::ZERO));
+    assert_eq!(
+        normal_letter.resolve_to_au(fonts(font_size)),
+        Some(Au::ZERO)
+    );
 
     let len_letter = LetterSpacing::Length(Length::Pixels(2.0));
-    assert_eq!(len_letter.resolve_to_au(font_size), Some(au(2)));
+    assert_eq!(len_letter.resolve_to_au(fonts(font_size)), Some(au(2)));
 
     let normal_word = WordSpacing::Normal;
     assert!(normal_word.is_normal());
-    assert_eq!(normal_word.resolve_to_au(font_size), Some(Au::ZERO));
+    assert_eq!(normal_word.resolve_to_au(fonts(font_size)), Some(Au::ZERO));
 
     let len_word = WordSpacing::Length(Length::Pixels(4.0));
-    assert_eq!(len_word.resolve_to_au(font_size), Some(au(4)));
+    assert_eq!(len_word.resolve_to_au(fonts(font_size)), Some(au(4)));
 
     // Parsing
     assert_eq!(
@@ -749,7 +758,10 @@ fn text_advance_style_absolutizes_its_three_font_relative_lengths() {
         absolute.line_height(),
         LineHeight::Length(Length::Pixels(15.0))
     );
-    assert_eq!(absolute.letter_spacing().resolve_to_au(au(99)), Some(au(1)));
+    assert_eq!(
+        absolute.letter_spacing().resolve_to_au(fonts(au(99))),
+        Some(au(1))
+    );
     assert_eq!(
         absolute.word_spacing(),
         WordSpacing::Length(Length::Pixels(10.0))
@@ -786,10 +798,10 @@ fn bolder_and_lighter_resolve_against_the_weight_they_are_handed() {
 #[test]
 fn computed_font_size_resolves_against_the_parent_and_falls_back_to_16px() {
     let child = css::ComputedStyle::initial().with_font_size(Length::Em(2.0));
-    assert_eq!(child.computed_font_size(au(10)), au(20));
+    assert_eq!(child.computed_font_size(fonts(au(10))), au(20));
     let unreadable = css::ComputedStyle::initial().with_font_size(Length::Pixels(f32::NAN));
     assert_eq!(
-        unreadable.computed_font_size(au(10)),
+        unreadable.computed_font_size(fonts(au(10))),
         css::domain::computed::style::INITIAL_FONT_SIZE
     );
     assert_eq!(css::domain::computed::style::INITIAL_FONT_SIZE, au(16));

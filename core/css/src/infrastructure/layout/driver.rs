@@ -198,7 +198,7 @@ fn open_inline_block<'tree, M: TextMeasurer>(
     if style.width() != Sizing::Auto || OwnBox::of(context, node).sizes_itself() {
         return open_remembered(context, frames, node_id, input);
     }
-    let available = available_content_width(style, input)?;
+    let available = available_content_width(context, style, input)?;
     frames.push(Frame::Fit(FitFrame {
         node: node_id,
         input,
@@ -208,9 +208,13 @@ fn open_inline_block<'tree, M: TextMeasurer>(
 }
 
 /// The content width an `auto`-width box would get from its containing block.
-fn available_content_width(style: &ComputedStyle, input: BlockInput) -> Result<Au, CssError> {
-    let font_size = box_model::font_size_of(style, input.parent_font_size());
-    let metrics = box_model::resolve(style, font_size, input.containing_width())?;
+fn available_content_width<M: TextMeasurer>(
+    context: &LayoutContext<'_, M>,
+    style: &ComputedStyle,
+    input: BlockInput,
+) -> Result<Au, CssError> {
+    let font_size = box_model::font_size_of(style, context.fonts(input.parent_font_size()));
+    let metrics = box_model::resolve(style, context.fonts(font_size), input.containing_width())?;
     Ok(metrics.content_width_within(input.containing_width()))
 }
 
