@@ -1,8 +1,7 @@
 //! `alloy render` on a deeply nested page (issue #167): no stage of the
 //! pipeline — parse, styled tree, cascade, layout, link regions, paint, or
 //! dropping the trees — may recurse on the nesting depth. This runs the real
-//! binary, whose main-thread stack overflows long before this depth if
-//! anything recurses once per level.
+//! binary on a small main-thread stack.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -18,13 +17,26 @@ fn page(open: &str, close: &str) -> String {
     )
 }
 
+/// The binary under test. On Unix its main thread gets a 1 MiB stack —
+/// Windows' own default — so that recursion overflows at this depth on every
+/// platform.
+fn alloy() -> Command {
+    let binary = env!("CARGO_BIN_EXE_alloy");
+    if cfg!(unix) {
+        let mut command = Command::new("sh");
+        command.args(["-c", "ulimit -s 1024 && exec \"$0\" \"$@\"", binary]);
+        return command;
+    }
+    Command::new(binary)
+}
+
 fn renders(name: &str, markup: &str) {
     let directory = std::env::temp_dir().join(format!("alloy-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let input = directory.join("page.html");
     let output = directory.join("page.png");
     std::fs::write(&input, markup).unwrap();
-    let status = Command::new(env!("CARGO_BIN_EXE_alloy"))
+    let status = alloy()
         .arg("render")
         .arg(&input)
         .arg("-o")
