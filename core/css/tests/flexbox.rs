@@ -585,3 +585,157 @@ fn a_text_item_is_aligned_on_the_cross_axis_like_any_item() {
     let text = page.text("Hello").content();
     assert_eq!(text.max_y(), au(50));
 }
+
+// ---- content-based sizing and the automatic minimum (issue #441) -------------
+
+/// One glyph's advance under the monospace measurer, in `Au` raw units.
+const CHAR_ADVANCE: i32 = 614;
+
+const fn glyphs(count: i32) -> Au {
+    Au::from_raw(CHAR_ADVANCE * count)
+}
+
+fn width_of(page: &Parsed, id: &str) -> Au {
+    page.element(id).content().size().width()
+}
+
+#[test]
+fn plain_links_in_a_flex_nav_sit_side_by_side() {
+    let page = Parsed::new(
+        "nav { display: flex; }",
+        "<nav><a id=home>Home page</a><a id=about>About us</a><a id=contact>Contact</a></nav>",
+    );
+
+    assert_eq!(width_of(&page, "home"), glyphs(9));
+    assert_eq!(width_of(&page, "about"), glyphs(8));
+    assert_eq!(width_of(&page, "contact"), glyphs(7));
+    assert_eq!(page.element("about").content().min_x(), glyphs(9));
+    assert_eq!(page.element("contact").content().min_x(), glyphs(17));
+}
+
+#[test]
+fn an_item_is_as_wide_as_the_widest_thing_inside_it() {
+    let page = Parsed::new(
+        "#row { display: flex; } .atom { display: inline-block; width: 30px; }",
+        "<div id=row>\
+         <div id=blocks><div>ab</div><div><div>abcd</div></div></div>\
+         <div id=atoms>ab<span class=atom></span><span class=atom></span></div>\
+         <div id=flex style=display:flex><div>ab</div><div style=width:40px></div></div>\
+         </div>",
+    );
+
+    assert_eq!(width_of(&page, "blocks"), glyphs(4));
+    assert_eq!(
+        width_of(&page, "atoms"),
+        glyphs(2).saturating_add(au(60))
+    );
+    assert_eq!(width_of(&page, "flex"), glyphs(2).saturating_add(au(40)));
+}
+
+#[test]
+fn items_shrink_but_not_below_their_longest_word() {
+    let page = Parsed::new(
+        "#row { display: flex; width: 100px; }",
+        "<div id=row><div id=long>extraordinary</div><div id=short>a b c d e f g h</div></div>",
+    );
+
+    assert_eq!(width_of(&page, "long"), glyphs(13));
+    assert_eq!(page.element("short").content().min_x(), glyphs(13));
+    assert_eq!(width_of(&page, "short"), au(100).saturating_sub(glyphs(13)).larger(glyphs(1)));
+}
+
+#[test]
+fn a_declared_width_or_basis_still_holds_its_longest_word() {
+    let page = Parsed::new(
+        "#row { display: flex; width: 300px; } #row > div { flex-basis: 10px; } \
+         #capped { width: 20px; }",
+        "<div id=row><div id=first>extraordinary</div><div id=capped>extraordinary</div>\
+         <div id=after></div></div>",
+    );
+
+    assert_eq!(width_of(&page, "first"), glyphs(13));
+    assert_eq!(width_of(&page, "capped"), au(20), "the floor is capped by `width`");
+}
+
+#[test]
+fn a_declared_min_width_or_a_scroll_container_replaces_the_automatic_minimum() {
+    let page = Parsed::new(
+        "#row { display: flex; width: 90px; } #row > div { flex: 0; flex-basis: 200px; } \
+         #zero { min-width: 0; } #hidden { overflow: hidden; } #held { min-width: 50px; }",
+        "<div id=row><div id=zero>extraordinary</div><div id=hidden>extraordinary</div>\
+         <div id=held></div></div>",
+    );
+
+    assert_eq!(width_of(&page, "held"), au(50));
+    assert_eq!(width_of(&page, "zero"), au(20));
+    assert_eq!(width_of(&page, "hidden"), au(20));
+}
+
+#[test]
+fn a_growing_item_is_never_left_below_its_longest_word() {
+    let page = Parsed::new(
+        "#row { display: flex; width: 200px; } #row > div { flex-basis: 0px; flex-grow: 1; }",
+        "<div id=row><div id=long>extraordinary</div><div id=short>a</div></div>",
+    );
+
+    assert_eq!(width_of(&page, "long"), glyphs(13));
+    assert_eq!(width_of(&page, "short"), au(200).saturating_sub(glyphs(13)));
+}
+
+#[test]
+fn a_wrapping_row_breaks_between_content_sized_items() {
+    let page = Parsed::new(
+        "#row { display: flex; flex-wrap: wrap; width: 100px; }",
+        "<div id=row><div id=first>abcdef</div><div id=second>abcdef</div></div>",
+    );
+
+    assert_eq!(page.element("second").content().min_x(), au(0));
+    assert_eq!(page.element("second").content().min_y().raw(), LINE_HEIGHT);
+}
+
+#[test]
+fn a_column_item_is_as_tall_as_its_content_and_does_not_shrink_below_it() {
+    let page = Parsed::new(
+        "#column { display: flex; flex-direction: column; height: 10px; }",
+        "<div id=column><div id=first>ab</div><div id=second><div>cd</div></div></div>",
+    );
+
+    assert_eq!(page.element("first").content().size().height().raw(), LINE_HEIGHT);
+    assert_eq!(page.element("second").content().min_y().raw(), LINE_HEIGHT);
+}
+
+#[test]
+fn a_column_item_with_min_height_zero_shrinks_past_its_content() {
+    let page = Parsed::new(
+        "#column { display: flex; flex-direction: column; height: 10px; } \
+         #column > div { min-height: 0; }",
+        "<div id=column><div id=first>ab</div></div>",
+    );
+
+    assert_eq!(page.element("first").content().size().height(), au(10));
+}
+
+#[test]
+fn a_column_item_that_does_not_stretch_is_as_wide_as_its_content() {
+    let page = Parsed::new(
+        "#column { display: flex; flex-direction: column; align-items: center; width: 300px; }",
+        "<div id=column><div id=box><div>abcd</div></div>\
+         <div id=wide>aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa</div></div>",
+    );
+
+    let free = au(300).saturating_sub(glyphs(4));
+    assert_eq!(width_of(&page, "box"), glyphs(4));
+    assert_eq!(page.element("box").content().min_x(), Au::from_raw(free.raw() / 2));
+    assert_eq!(width_of(&page, "wide"), au(300), "capped by the container");
+}
+
+#[test]
+fn an_inline_block_holding_a_block_shrinks_to_it() {
+    let page = Parsed::new(
+        ".atom { display: inline-block; }",
+        "<span class=atom id=atom><div id=inner>abcd</div></span>",
+    );
+
+    assert_eq!(width_of(&page, "atom"), glyphs(4));
+    assert_eq!(width_of(&page, "inner"), glyphs(4));
+}

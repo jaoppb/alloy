@@ -734,3 +734,16 @@ fn alt_text_line_fragments_do_not_double_paint_background_or_outline() {
     assert_eq!(frame.pixel(8, 8), single_bg);
     assert_eq!(frame.pixel(15, 15), single_bg);
 }
+
+/// A plain flex menu draws its links side by side, not on top of each other
+/// (issue #441).
+#[test]
+fn a_flex_menu_of_plain_links_matches_golden_reference() {
+    let html = "<!doctype html><style>nav{display:flex}</style>\
+                <nav><a style=background:#f99>Home page</a><a style=background:#9f9>About us</a>\
+                <a style=background:#99f>Contact</a></nav>";
+    let options = RenderOptions::new(320, 48);
+    let png_bytes = render_html_to_png(html, &options).expect("render succeeds");
+    let frame = decode_png(&png_bytes).expect("output must be a valid PNG");
+    assert_matches_golden(&frame, &golden_path("flex_menu.png"));
+}
