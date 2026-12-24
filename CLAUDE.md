@@ -32,12 +32,12 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
 - **B4 — `core/css`**: a full layout engine over the B0–B3 port skeleton — box model (`BoxEdges`, margin collapse,
   `box-sizing`), a complete inline formatting context (word segmentation, whitespace collapse, `text-align` incl.
   `justify`, baseline alignment), and Flexbox (CSS Flexbox L1 §9, single-line; multi-line `flex-wrap` documented as a
-  cut in `core/css/tests/data/MANIFEST.md` for v0.7). `css::PORT_SCHEMA_VERSION = 19` (`3` at the `I3` freeze; `4`–`10`
+  cut in `core/css/tests/data/MANIFEST.md` for v0.7). `css::PORT_SCHEMA_VERSION = 20` (`3` at the `I3` freeze; `4`–`10`
   fonts, shorthands, positioning/constraints/overflow, visual/typography/grid/logical, the PR #19 review
   round, #63, #64; `11` per-line inline fragments #134, `12` body-of-root and scroll-container facts #135, `13` `inline`
   as the initial `display` #136, `14` `<br>` #82, `15` the `NaturalSizes` port and replaced-element sizing #83,
-  ADR-0028; `19` `medium` initial border width and per-side border shorthands #65). Frozen at integration point `I3`:
-  `docs/architecture/style-cascade-port-contract.md`.
+  ADR-0028; `19` `medium` initial border width and per-side border shorthands #65, `20` no layout nesting ceiling #167;
+  `16`–`18` were never published). Frozen at integration point `I3`: `docs/architecture/style-cascade-port-contract.md`.
 - **B5 — `core/html`**: HTML5 tokenizer + `TreeSink`/`TokenSink` ports (PRD-008) — WHATWG §13.2.5 state machine for the
   states a real document uses, `<script>`/`<style>` raw-text mode, minimal tag-omission rules.
   `core/html/tests/data/MANIFEST.md` + `manifest_runner.rs` mirror B1's two-way consistency gate.
@@ -56,7 +56,7 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   4,290 character-reference cases (output, codes, locations) with no skip list.
 - **X — `core/graphics`**: PNG decoder (`IHDR`/`IDAT`/`IEND`, RGB/RGBA 8-bit) over `network::inflate`, `DrawImage` on
   `SoftwareCpuBackend`, integer box-sample scaling (ADR-0016 — no floating-point in the geometry). Fuzz targets
-  (`fuzz/fuzz_targets/{inflate,png_decode,css_parse,html_parse}.rs`) run in CI's `fuzz` job (green on `main`).
+  (`fuzz/fuzz_targets/{inflate,png_decode,css_parse,html_parse,layout}.rs`) run in CI's `fuzz` job (green on `main`).
 - **I2 — `alloy`**: the full headless pipeline,
   `bytes → html::parse → css cascade/layout → paint → DisplayList → SoftwareCpuBackend → png::encode`, wired in
   `alloy/src/application/{pipeline,paint}.rs` behind `alloy render <file.html> -o <out.png>`.
@@ -91,8 +91,8 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `cargo-geiger` JSON output against `unsafe-allowlist.toml`; found and allowlisted a real gap,
   `tracing`/`tracing-subscriber`, which don't cleanly fit any of ADR-0018's three nominal rows — flagged there for a
   future ADR revision), `css-conformance` (extended to `-p html`), `layering` (renamed from `no-engine`, `no-engine`
-  kept as a `just` alias, extended to `core/html`), `fuzz` (`{inflate, png_decode, css_parse, html_parse}`, nightly +
-  `cargo-fuzz`, CI-only), `coverage` (extended to `css`/`network`/`window`/`html` `domain/` only, via
+  kept as a `just` alias, extended to `core/html`), `fuzz` (`{inflate, png_decode, css_parse, html_parse, layout}`,
+  nightly + `cargo-fuzz`, CI-only), `coverage` (extended to `css`/`network`/`window`/`html` `domain/` only, via
   `--ignore-filename-regex`; passes the 85% line gate on `main`).
 - **#111 — `core/browser`** (epic #110, ADR-0026): the document state, fetch-result application, subresource discovery,
   `ImageStore` and the error page moved out of `alloy`'s then-`Session` (now `BrowserApp`, #115) into a pure,
