@@ -214,7 +214,13 @@ where
     }
 
     /// Adopts the new viewport; the next [`Self::render`] sizes both layers to it.
+    ///
+    /// A size the viewport already has is no damage, even after a failed frame
+    /// (#437): the compositor reports one right after the first frame.
     pub fn resize(&mut self, viewport: SurfaceSize) {
+        if viewport == self.viewport {
+            return;
+        }
         self.viewport = viewport;
         self.ui_tree = ui_tree_for(viewport, &self.theme, self.browsing.content_regions());
         self.damage.record(Damage::Viewport);

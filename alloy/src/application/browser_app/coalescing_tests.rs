@@ -16,7 +16,7 @@ use window::{
     HeadlessWindowSystem, RecordingPresenter, SurfaceSize, WindowEvent, WindowSystem as _,
 };
 
-use super::test_support::{FakeWeb, app_over, deliver, loaded_app, loaded_window, pump};
+use super::test_support::{FakeWeb, app_over, deliver, load, loaded_app, loaded_window, pump};
 use crate::composition::initial_window_attributes;
 
 fn placeholder_framebuffer() -> Framebuffer {
@@ -183,4 +183,71 @@ fn a_resize_before_any_document_counts_no_relayout() {
         0,
         "the dropped request is not retried"
     );
+}
+
+#[test]
+fn a_resize_to_the_current_size_after_a_load_relayouts_nothing_more() {
+    let (mut system, mut presenter, mut app) = loaded_window();
+
+    // The auto-seeded Resized carries the initial size: the load still shows.
+    pump(&mut system, &mut presenter, &mut app);
+    assert_eq!(app.stats().relayouts(), 1);
+    assert_eq!(presenter.present_count(), 1);
+    // Serves the redraw the first present re-armed.
+    pump(&mut system, &mut presenter, &mut app);
+    let presents = presenter.present_count();
+
+    system.schedule(WindowEvent::Resized(app.viewport));
+    pump(&mut system, &mut presenter, &mut app);
+
+    assert_eq!(app.stats().relayouts(), 1);
+    assert_eq!(presenter.present_count(), presents);
+}
+
+#[test]
+fn a_document_arriving_after_the_first_resize_is_still_shown() {
+    let attributes = initial_window_attributes().unwrap();
+    let mut system = HeadlessWindowSystem::new();
+    system.create_window(&attributes).unwrap();
+    let mut presenter = RecordingPresenter::new();
+    let mut app = app_over(FakeWeb::new(), attributes.initial_size());
+    pump(&mut system, &mut presenter, &mut app);
+
+    load(
+        &mut app,
+        "<html><body>hi</body></html>",
+        "http://example.com/",
+    );
+    pump(&mut system, &mut presenter, &mut app);
+
+    assert_eq!(app.stats().relayouts(), 1);
+    assert_eq!(presenter.present_count(), 1);
+}
+
+#[test]
+fn a_redraw_request_with_a_resize_to_the_current_size_presents_the_frame() {
+    let (mut system, mut presenter, mut app) = loaded_window();
+    pump(&mut system, &mut presenter, &mut app);
+    pump(&mut system, &mut presenter, &mut app);
+    let presents = presenter.present_count();
+
+    system.schedule(WindowEvent::Resized(app.viewport));
+    system.schedule(WindowEvent::RedrawRequested);
+    pump(&mut system, &mut presenter, &mut app);
+
+    assert_eq!(app.stats().relayouts(), 1);
+    assert_eq!(presenter.present_count(), presents + 1);
+}
+
+#[test]
+fn a_batch_of_resizes_ending_at_the_current_size_relayouts_nothing() {
+    let (mut system, mut presenter, mut app) = loaded_window();
+    pump(&mut system, &mut presenter, &mut app);
+    let viewport = app.viewport;
+
+    system.schedule(WindowEvent::Resized(SurfaceSize::new(640, 480).unwrap()));
+    system.schedule(WindowEvent::Resized(viewport));
+    pump(&mut system, &mut presenter, &mut app);
+
+    assert_eq!(app.stats().relayouts(), 1);
 }
