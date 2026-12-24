@@ -17,6 +17,7 @@
 //! [`crate::ParseNote`]. Parsing therefore never fails: there is no nesting
 //! ceiling, and no source is refused whole.
 
+pub mod flex_shorthand;
 pub mod media;
 pub mod rules;
 pub mod scanner;

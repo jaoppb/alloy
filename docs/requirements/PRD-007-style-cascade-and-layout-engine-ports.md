@@ -373,3 +373,11 @@ they do; a negative `min-*`, `max-*` or `gap` value is invalid. A replacement la
 `Result`; a caller drops its `?`, `expect` or error branch. `browser::StylesheetRejected::Unparsable` is removed with
 it. A deeply nested value is kept and ignored by the cascade, so the rest of its block and sheet apply, except where
 function calls and braces are nested together (#299).
+
+### `25 → 26` — Issue #66: `flex`, `flex-flow` and `order`
+
+**Additive plus one layout change.** `flex`, `flex-flow` and `order` join `SUPPORTED_PROPERTIES`, and `FlexStyle` gains
+`order` (`FlexOrder`, initial `0`). `BlockLayout` sizes, places and lists a flex container's items in order-modified
+document order (CSS Flexbox L1 §5.4), so `LayoutBoxTree::boxes_in_document_order`, which painting and hit testing walk,
+follows it. A percentage `flex-basis` of an indefinite main size is now the size of the item's content (§9.2), where it
+used the item's `height` before. A replacement layout adapter has to do the same.

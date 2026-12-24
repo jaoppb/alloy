@@ -1,4 +1,4 @@
-//! The nine computed values of the Flexbox module (CSS Flexbox L1), grouped
+//! The ten computed values of the Flexbox module (CSS Flexbox L1), grouped
 //! into one [`FlexStyle`] aggregate (v0.5 B4).
 //!
 //! They are grouped rather than spliced into [`crate::ComputedStyle`] one field
@@ -315,7 +315,34 @@ impl fmt::Display for FlexFactor {
     }
 }
 
-/// The nine Flexbox properties of one computed style.
+/// The `order` of a flex item (CSS Flexbox L1 §5.4): items are laid out and
+/// painted from the lowest value up, equal values in document order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FlexOrder(i32);
+
+impl FlexOrder {
+    /// The `initial` value of `order`.
+    pub const ZERO: Self = Self(0);
+
+    #[must_use]
+    pub const fn new(value: i32) -> Self {
+        Self(value)
+    }
+
+    /// The raw integer.
+    #[must_use]
+    pub const fn value(self) -> i32 {
+        self.0
+    }
+}
+
+impl fmt::Display for FlexOrder {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}", self.0)
+    }
+}
+
+/// The ten Flexbox properties of one computed style.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct FlexStyle {
@@ -328,6 +355,7 @@ pub struct FlexStyle {
     grow: FlexFactor,
     shrink: FlexFactor,
     basis: Sizing,
+    order: FlexOrder,
 }
 
 impl FlexStyle {
@@ -344,6 +372,7 @@ impl FlexStyle {
             grow: FlexFactor::ZERO,
             shrink: FlexFactor::ONE,
             basis: Sizing::Auto,
+            order: FlexOrder::ZERO,
         }
     }
 
@@ -402,6 +431,11 @@ impl FlexStyle {
     }
 
     #[must_use]
+    pub const fn with_order(self, order: FlexOrder) -> Self {
+        Self { order, ..self }
+    }
+
+    #[must_use]
     pub const fn direction(self) -> FlexDirection {
         self.direction
     }
@@ -444,6 +478,11 @@ impl FlexStyle {
     #[must_use]
     pub const fn basis(self) -> Sizing {
         self.basis
+    }
+
+    #[must_use]
+    pub const fn order(self) -> FlexOrder {
+        self.order
     }
 }
 

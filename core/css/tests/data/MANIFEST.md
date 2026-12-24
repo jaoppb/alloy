@@ -66,6 +66,9 @@ declaration naming anything else is dropped on its own, with a note, leaving the
 | `flex-grow`                  | B4    | a non-negative number; initial `0`                                                                                                                                                         |
 | `flex-shrink`                | B4    | a non-negative number; initial `1`                                                                                                                                                         |
 | `flex-basis`                 | B4    | `auto` (initial) or a `Sizing` length/percentage                                                                                                                                           |
+| `flex`                       | v0.7  | `none` / `auto` / `[<grow> <shrink>? \|\| <basis>]`; omitted factors are `1`, an omitted basis `0%`; `content` is refused (CSS Flexbox L1 §7.1.1) |
+| `flex-flow`                  | v0.7  | `flex-direction` and `flex-wrap` in either order (§5.3) |
+| `order`                      | v0.7  | an integer; initial `0`; lays out, paints and hit-tests in order-modified document order (§5.4) |
 | `position`                   | P1    | `static` (initial) / `relative` / `absolute` / `fixed` / `sticky` (CSS Positioned Layout L3 §2)                                                                                            |
 | `top`                        | P1    | `auto` (initial) or a `Sizing` length/percentage                                                                                                                                           |
 | `right`                      | P1    | `auto` (initial) or a `Sizing` length/percentage                                                                                                                                           |
@@ -187,12 +190,13 @@ included by construction even though nothing sources it yet.
 ### Flexbox simplifications (B4)
 
 The Flexbox algorithm (`core/css/src/infrastructure/layout/flex.rs`) is deliberately not the full CSS Flexbox L1 §9
-algorithm. Three cuts, each pre-approved by the v0.5 B4 handoff as an explicit relief valve rather than a silent
+algorithm. Four cuts, each pre-approved by the v0.5 B4 handoff as an explicit relief valve rather than a silent
 shrinkage:
 
 | gap                                                                                                    | behaviour instead                                                                                                                                                                  | tracked for |
 | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
 | multi-line wrapping of a `column` container with an auto main size                                     | `flex-wrap: wrap` / `wrap-reverse` only break lines when the main axis has a **definite** size to overflow against; an auto-sized `column` container never wraps                   | v0.7        |
+| `wrap-reverse` also reverses the paint order of the lines | overlapping items of different lines paint last line first | v0.7 |
 | no first-baseline-of-line algorithm                                                                    | `align-items: baseline` / `align-self: baseline` behave like `flex-start`                                                                                                          | v0.7        |
 | intrinsic widths of a flex container are not the full flex-fraction algorithm (CSS Flexbox L1 §9.9) | a row adds up its items' widths (a wrapping row takes its widest item at min-content), a column takes the widest; a percentage `width` counts as `auto` and percentage edges as zero | v0.7 |
 

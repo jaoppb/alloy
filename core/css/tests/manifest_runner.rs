@@ -73,7 +73,7 @@ const SELECTOR_PROBES: [(&str, SelectorProbe); 19] = [
 /// One probe per `css::SUPPORTED_PROPERTIES` entry: a value inside the cut that
 /// is **different** from the value the UA sheet gives the fixture paragraph, so
 /// "the cascade honoured it" is observable rather than assumed.
-const PROPERTY_PROBES: [(&str, &str); 147] = [
+const PROPERTY_PROBES: [(&str, &str); 150] = [
     ("display", "inline"),
     ("color", "#ff0000"),
     ("background-color", "silver"),
@@ -114,6 +114,9 @@ const PROPERTY_PROBES: [(&str, &str); 147] = [
     ("flex-grow", "2"),
     ("flex-shrink", "0"),
     ("flex-basis", "10px"),
+    ("flex", "2 0 10px"),
+    ("flex-flow", "column wrap"),
+    ("order", "3"),
     ("position", "absolute"),
     ("top", "10px"),
     ("right", "20px"),

@@ -322,7 +322,8 @@ impl LayoutBoxTree {
             .filter(move |laid_out| laid_out.node == node)
     }
 
-    /// Every box in document order.
+    /// Every box in document order, the items of a flex container by their
+    /// `order` first (CSS Flexbox L1 §5.4). This is painting order.
     pub fn boxes_in_document_order(&self) -> impl Iterator<Item = &LayoutBox> + '_ {
         self.boxes.iter()
     }

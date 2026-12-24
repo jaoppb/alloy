@@ -193,7 +193,13 @@ pub mod infrastructure;
 /// cannot fail, so [`collect_style_sheets`], [`parse_stylesheet`] and
 /// [`parse_inline_style`] return their value without a `Result`. `PRD-007` §6
 /// carries the migration note.
-pub const PORT_SCHEMA_VERSION: u32 = 25;
+///
+/// `26` is additive plus one layout change (issue #66): the `flex` and
+/// `flex-flow` shorthands and `order` (`FlexStyle::order`) join
+/// [`SUPPORTED_PROPERTIES`], 147 to 150, and a percentage `flex-basis` of an
+/// indefinite main size now sizes the item from its content. `PRD-007` §6
+/// carries the migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 26;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///
@@ -212,8 +218,9 @@ pub const PORT_SCHEMA_VERSION: u32 = 25;
 /// issue #63 increment (`visibility`), and 143 in the issue #64 increment
 /// (`outline`, `outline-offset`, `outline-color`, `outline-width`,
 /// `outline-style`), and 147 in the issue #65 increment (`border-top`,
-/// `border-right`, `border-bottom`, `border-left`).
-pub const SUPPORTED_PROPERTIES: [&str; 147] = [
+/// `border-right`, `border-bottom`, `border-left`), and 150 in the issue #66
+/// increment (`flex`, `flex-flow`, `order`).
+pub const SUPPORTED_PROPERTIES: [&str; 150] = [
     "display",
     "color",
     "background-color",
@@ -254,6 +261,9 @@ pub const SUPPORTED_PROPERTIES: [&str; 147] = [
     "flex-grow",
     "flex-shrink",
     "flex-basis",
+    "flex",
+    "flex-flow",
+    "order",
     "position",
     "top",
     "right",
