@@ -22,6 +22,7 @@ use graphics::{
 use tracing::trace_span;
 
 use crate::application::image_sizes::ImageSizes;
+use crate::application::overflow_clip::OverflowClips;
 use crate::application::paint::{DEFAULT_FONT, paint_box_tree};
 use crate::application::phase::PHASE;
 use crate::application::runtime_font::RuntimeFontProvider;
@@ -290,12 +291,13 @@ fn collect_link_targets(
     styled_tree: &StyledTree,
     snapshot: &DomSnapshot,
 ) -> LinkTargets {
+    // A link cut away by `overflow` is not clickable either (#55).
+    let clips = OverflowClips::new(box_tree, styled_tree);
     let mut targets = Vec::new();
     for laid_out in box_tree.boxes_in_document_order() {
-        let border_box = laid_out.border_box();
-        if border_box.is_empty() {
+        let Some(region) = clips.visible_part(laid_out).filter(|part| !part.is_empty()) else {
             continue;
-        }
+        };
         let mut current_id = document_node(styled_tree, laid_out.node());
         while let Some(id) = current_id {
             let Some(node) = snapshot.node(id) else {
@@ -304,7 +306,7 @@ fn collect_link_targets(
             if node.tag_str() == Some("a")
                 && let Some(href) = node.attribute("href")
             {
-                targets.push(LinkTarget::new(border_box, href));
+                targets.push(LinkTarget::new(region, href));
                 break;
             }
             current_id = node.parent();

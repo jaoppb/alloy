@@ -1,6 +1,9 @@
 //! [`paint_box_tree`] — walks a [`LayoutBoxTree`] in document order, emitting
 //! declarative [`DisplayList`] commands into a [`DisplayListBuilder`].
 //!
+//! `opacity` and `overflow` bracket a box's whole subtree with
+//! `PushOpacity`/`PushClip` pairs (#55, `paint_scopes`).
+//!
 //! ADR-0010: paint lives in `alloy::application::paint`, keeping `core/css` and
 //! `core/graphics` decoupled.
 
@@ -16,6 +19,9 @@ use graphics::{
     GraphicsError, Point, Px, PxRect, Rect, Size,
 };
 
+use crate::application::overflow_clip::OverflowClips;
+use crate::application::paint_scopes::PaintScopes;
+
 /// Default font identifier used for text painting in the headless pipeline.
 pub const DEFAULT_FONT: FontId = FontId::new(1);
 
@@ -26,22 +32,36 @@ pub fn paint_box_tree<F: FontProvider>(
     font_provider: &F,
     builder: &mut DisplayListBuilder,
 ) -> Result<(), GraphicsError> {
+    let clips = OverflowClips::new(box_tree, styled_tree);
+    let mut scopes = PaintScopes::new(styled_tree);
+    let root_font_size = styled_tree.root_font_size();
     for laid_out in box_tree.boxes_in_document_order() {
-        paint_single_box(laid_out, styled_tree, font_provider, builder)?;
+        let Some(styled_node) = styled_tree.node(laid_out.node()) else {
+            continue;
+        };
+        scopes.enter(styled_node, builder)?;
+        paint_single_box(
+            laid_out,
+            styled_node,
+            root_font_size,
+            font_provider,
+            builder,
+        )?;
+        // The box's decorations are behind it now; what follows is inside it.
+        if let (None, Some(region)) = (laid_out.text(), clips.own(laid_out)) {
+            scopes.clip(rect_to_px_rect(region), builder)?;
+        }
     }
-    Ok(())
+    scopes.close_all(builder)
 }
 
 fn paint_single_box<F: FontProvider>(
     laid_out: &LayoutBox,
-    styled_tree: &StyledTree,
+    styled_node: &StyledNode,
+    root_font_size: RootFontSize,
     font_provider: &F,
     builder: &mut DisplayListBuilder,
 ) -> Result<(), GraphicsError> {
-    let Some(styled_node) = styled_tree.node(laid_out.node()) else {
-        return Ok(());
-    };
-
     if !styled_node.style().visibility().is_visible() {
         return Ok(());
     }
@@ -56,7 +76,7 @@ fn paint_single_box<F: FontProvider>(
 
     paint_background(laid_out, styled_node, builder)?;
     paint_borders(laid_out, styled_node, builder)?;
-    paint_outline(laid_out, styled_node, styled_tree.root_font_size(), builder)?;
+    paint_outline(laid_out, styled_node, root_font_size, builder)?;
     paint_image(laid_out, builder)
 }
 

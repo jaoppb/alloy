@@ -270,6 +270,12 @@ software rasterizer (`alloy/src/application/paint.rs`).
 | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
 | stroke pattern rasterization (`dashed`, `dotted`, `double`, etc.) | rendered as solid filled rectangles                                                                                                                                      | v0.7        |
 
+### Overflow simplifications
+
+| gap | behaviour instead |
+| --- | --- |
+| scrolling a scroll container (`overflow: scroll` / `auto`) | the box clips as with `hidden`: no scrollbar, nothing scrolls inside it |
+
 ### Custom properties
 
 Custom properties (`--*`, CSS Variables L1) are the one deliberate exception to "everything not listed is refused": the
@@ -360,18 +366,14 @@ listed per category.
 ## Computed-only properties
 
 Properties of the table above that the cascade computes and neither layout nor paint reads: declaring one changes no
-pixel (`overflow` excepted, as its row says). Every other property is laid out or painted for at least some of its
-values; value-level cuts, such as `position: absolute` / `fixed` / `sticky` leaving the box in flow, are in the
-simplification tables. `writing-mode` acts through the mapping of the logical properties only.
+pixel. Every other property is laid out or painted for at least some of its values; value-level cuts, such as
+`position: absolute` / `fixed` / `sticky` leaving the box in flow, are in the simplification tables. `writing-mode` acts
+through the mapping of the logical properties only.
 
 | token | what happens instead | tracked for |
 | --- | --- | --- |
 | `font-family` | one built-in face is measured and painted |  |
 | `z-index` | boxes paint in document order |  |
-| `overflow` | nothing is clipped or scrolled; only margin containment and the flex automatic minimum read it | #55 |
-| `overflow-x` | as `overflow` | #55 |
-| `overflow-y` | as `overflow` | #55 |
-| `opacity` | painted opaque | #55 |
 | `border-radius` | corners paint square |  |
 | `border-top-left-radius` | corners paint square |  |
 | `border-top-right-radius` | corners paint square |  |
