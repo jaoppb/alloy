@@ -365,3 +365,10 @@ items out against that height, `row-gap` / `column-gap` apply to flex containers
 free space around flex items, and an auto-height column counts its last item's trailing margin. A last child's bottom
 margin still collapses out of a box whose `min-height` / `max-height` do not move its bottom edge, and is dropped where
 they do; a negative `min-*`, `max-*` or `gap` value is invalid. A replacement layout adapter has to do the same.
+
+### `24 → 25` — Issue #191: parsing cannot fail
+
+**Not additive.** CSS parsing no longer refuses a source nested past 32 brackets. `collect_style_sheets`,
+`parse_stylesheet` and `parse_inline_style` return `StyleSheetSet`, `StyleSheetSet` and `DeclarationBlock` instead of a
+`Result`; a caller drops its `?`, `expect` or error branch. `browser::StylesheetRejected::Unparsable` is removed with
+it. A deeply nested value is kept and ignored by the cascade, so the rest of its block and sheet apply.
