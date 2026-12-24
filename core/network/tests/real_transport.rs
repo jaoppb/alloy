@@ -7,12 +7,13 @@
 
 mod support;
 
+use std::sync::Mutex;
 use std::time::Duration;
 
 use network::{
-    Body, DecodeDefect, HeaderName, HeaderValue, HttpRequest, HttpResponse, HttpTransport, Method,
-    NetworkError, PhaseTimeouts, ProtocolPhase, RealHttpTransport, RedirectDefect, RedirectLimit,
-    StatusCode,
+    AllowAllPolicy, Body, DecodeDefect, HeaderName, HeaderValue, Hop, HttpRequest, HttpResponse,
+    HttpTransport, Method, NetworkError, PhaseTimeouts, PolicyVerdict, ProtocolPhase,
+    RealHttpTransport, RedirectDefect, RedirectLimit, RequestPolicy, StatusCode, Url,
 };
 use support::vectors::{FOUR_LAYERS, GZIP, GZIP_THEN_ZLIB, RAW_DEFLATE, TEXT, ZLIB};
 use support::{LoopbackServer, Reply, ok, redirect, response};
@@ -37,6 +38,9 @@ fn credentialed(request: HttpRequest) -> HttpRequest {
 #[test]
 fn the_real_transport_passes_the_conformance_suite_against_a_server() {
     let server = LoopbackServer::start(|request| {
+        if request.target() == "/redirect" {
+            return Reply::send(redirect("302 Found", "/probe"));
+        }
         let mut wire = ok("conformance");
         if request.method() == "HEAD" {
             wire.truncate(wire.len() - "conformance".len());
@@ -58,6 +62,71 @@ fn the_real_transport_passes_the_conformance_suite_without_a_server() {
 
 // ---- redirects --------------------------------------------------------------
 
+/// Records every `decide`, and denies any URL on `denied_host`.
+#[derive(Default)]
+struct RecordingPolicy {
+    denied_host: Option<&'static str>,
+    seen: Mutex<Vec<(Url, Hop)>>,
+}
+
+impl RequestPolicy for RecordingPolicy {
+    fn decide(&self, request: &HttpRequest, hop: &Hop) -> Result<PolicyVerdict, NetworkError> {
+        let url = request.url().clone();
+        self.seen.lock().unwrap().push((url.clone(), hop.clone()));
+        if self.denied_host == Some(url.host().to_string().as_str()) {
+            return Ok(PolicyVerdict::deny("blocked host"));
+        }
+        Ok(PolicyVerdict::Allow)
+    }
+}
+
+#[test]
+fn the_policy_is_asked_once_per_hop_and_told_where_the_hop_came_from() {
+    let server = LoopbackServer::start(|request| match request.target() {
+        "/a" => Reply::send(redirect("302 Found", "/b")),
+        "/b" => Reply::send(redirect("301 Moved Permanently", "/c")),
+        _ => Reply::send(ok("done")),
+    });
+    let policy = RecordingPolicy::default();
+
+    let answer = transport()
+        .execute(&HttpRequest::get(server.url("/a")), &policy)
+        .unwrap();
+
+    assert_eq!(answer.url(), Some(&server.url("/c")));
+    let from = |target| Hop::Redirect {
+        from: server.url(target),
+    };
+    assert_eq!(
+        *policy.seen.lock().unwrap(),
+        vec![
+            (server.url("/a"), Hop::First),
+            (server.url("/b"), from("/a")),
+            (server.url("/c"), from("/b")),
+        ]
+    );
+}
+
+#[test]
+fn a_redirect_to_a_denied_host_is_denied_before_it_is_connected_to() {
+    let blocked = LoopbackServer::bind();
+    let location = blocked.url_on_localhost("/secret");
+    let blocked = blocked.serve(|_| Reply::send(ok("secret")));
+    let origin =
+        LoopbackServer::start(move |_| Reply::send(redirect("302 Found", &location.to_text())));
+    let policy = RecordingPolicy {
+        denied_host: Some("localhost"),
+        ..RecordingPolicy::default()
+    };
+
+    let error = transport()
+        .execute(&HttpRequest::get(origin.url("/")), &policy)
+        .unwrap_err();
+
+    assert_eq!(error, NetworkError::policy_denied("blocked host"));
+    assert!(blocked.received().is_empty());
+}
+
 /// Redirect `/from` with `status` to `/to`, and answer there.
 fn follow(
     status: &'static str,
@@ -69,7 +138,9 @@ fn follow(
         }
         Reply::send(ok("landed"))
     });
-    let answer = transport().execute(&request(server.url("/from"))).unwrap();
+    let answer = transport()
+        .execute(&request(server.url("/from")), &AllowAllPolicy)
+        .unwrap();
     assert_eq!(answer.body().as_bytes(), b"landed");
     let received = server.received();
     let [_, followed] = received.as_slice() else {
@@ -123,7 +194,10 @@ fn a_cross_origin_redirect_strips_the_credentials() {
             LoopbackServer::start(move |_| Reply::send(redirect("302 Found", &location.to_text())));
 
         transport()
-            .execute(&credentialed(HttpRequest::get(origin.url("/"))))
+            .execute(
+                &credentialed(HttpRequest::get(origin.url("/"))),
+                &AllowAllPolicy,
+            )
             .unwrap();
 
         let sent = &target.received()[0];
@@ -154,7 +228,7 @@ fn follow_chain(hops: usize) -> Result<HttpResponse, NetworkError> {
     let server = chain(hops);
     transport()
         .with_redirect_limit(RedirectLimit::of_hops(3))
-        .execute(&HttpRequest::get(server.url("/0")))
+        .execute(&HttpRequest::get(server.url("/0")), &AllowAllPolicy)
 }
 
 #[test]
@@ -184,7 +258,7 @@ fn a_redirect_that_cannot_be_followed_is_named() {
     ] {
         let server = LoopbackServer::start(move |_| Reply::send(wire.clone()));
         let error = transport()
-            .execute(&HttpRequest::get(server.url("/")))
+            .execute(&HttpRequest::get(server.url("/")), &AllowAllPolicy)
             .unwrap_err();
         assert_eq!(error, NetworkError::redirect(defect));
     }
@@ -200,7 +274,9 @@ fn a_post_redirected_to_its_own_url_becomes_a_get() {
         Reply::send(ok("thanks"))
     });
 
-    let answer = transport().execute(&post(server.url("/form"))).unwrap();
+    let answer = transport()
+        .execute(&post(server.url("/form")), &AllowAllPolicy)
+        .unwrap();
 
     assert_eq!(answer.body().as_bytes(), b"thanks");
 }
@@ -218,8 +294,8 @@ fn connections(server: &LoopbackServer) -> Vec<usize> {
 fn get_twice(server: &LoopbackServer) -> RealHttpTransport {
     let transport = transport();
     let request = HttpRequest::get(server.url("/"));
-    transport.execute(&request).unwrap();
-    transport.execute(&request).unwrap();
+    transport.execute(&request, &AllowAllPolicy).unwrap();
+    transport.execute(&request, &AllowAllPolicy).unwrap();
     transport
 }
 
@@ -261,10 +337,10 @@ fn a_connection_pooled_longer_than_the_total_budget_is_still_usable() {
     let server = LoopbackServer::start(|_| Reply::send(ok("again")));
     let transport = transport();
     let request = HttpRequest::get(server.url("/"));
-    transport.execute(&request).unwrap();
+    transport.execute(&request, &AllowAllPolicy).unwrap();
     std::thread::sleep(PhaseTimeouts::FAST.total() + Duration::from_millis(100));
 
-    transport.execute(&request).unwrap();
+    transport.execute(&request, &AllowAllPolicy).unwrap();
 
     assert_eq!(connections(&server), [0, 0]);
 }
@@ -280,11 +356,14 @@ fn a_post_or_patch_never_takes_a_pooled_connection() {
         });
         let transport = transport();
         transport
-            .execute(&HttpRequest::get(server.url("/")))
+            .execute(&HttpRequest::get(server.url("/")), &AllowAllPolicy)
             .unwrap();
 
         let request = HttpRequest::new(method, server.url("/"));
-        assert!(transport.execute(&request).is_err(), "{method}");
+        assert!(
+            transport.execute(&request, &AllowAllPolicy).is_err(),
+            "{method}"
+        );
 
         assert_eq!(connections(&server), [0, 1], "{method} was sent once");
     }
@@ -295,9 +374,11 @@ fn a_post_connection_is_pooled_for_the_next_request() {
     let server = LoopbackServer::start(|_| Reply::send(ok("done")));
     let transport = transport();
 
-    transport.execute(&post(server.url("/"))).unwrap();
     transport
-        .execute(&HttpRequest::get(server.url("/")))
+        .execute(&post(server.url("/")), &AllowAllPolicy)
+        .unwrap();
+    transport
+        .execute(&HttpRequest::get(server.url("/")), &AllowAllPolicy)
         .unwrap();
 
     assert_eq!(connections(&server), [0, 0]);
@@ -318,9 +399,12 @@ fn pooled_then(on_next: impl Fn() -> Reply + Send + Sync + 'static) -> LoopbackS
 fn over_pooled(method: Method, server: &LoopbackServer) -> Result<HttpResponse, NetworkError> {
     let transport = transport();
     transport
-        .execute(&HttpRequest::get(server.url("/")))
+        .execute(&HttpRequest::get(server.url("/")), &AllowAllPolicy)
         .unwrap();
-    transport.execute(&HttpRequest::new(method, server.url("/next")))
+    transport.execute(
+        &HttpRequest::new(method, server.url("/next")),
+        &AllowAllPolicy,
+    )
 }
 
 #[test]
@@ -386,7 +470,7 @@ fn pooled_after(wire: &'static str) -> usize {
     let server = LoopbackServer::start(move |_| Reply::send(wire).then_close());
     let transport = transport();
     transport
-        .execute(&HttpRequest::get(server.url("/")))
+        .execute(&HttpRequest::get(server.url("/")), &AllowAllPolicy)
         .unwrap();
     transport.idle_connections()
 }
@@ -439,7 +523,7 @@ fn an_ambiguously_framed_response_is_answered_but_not_pooled() {
         let transport = transport();
 
         let answer = transport
-            .execute(&HttpRequest::get(server.url("/")))
+            .execute(&HttpRequest::get(server.url("/")), &AllowAllPolicy)
             .unwrap();
 
         assert_eq!(answer.body().as_bytes(), b"ok", "{wire}");
@@ -454,7 +538,7 @@ fn a_request_that_said_close_does_not_pool_its_connection() {
     let request =
         HttpRequest::get(server.url("/")).with_header(HeaderName::connection(), field("close"));
 
-    transport.execute(&request).unwrap();
+    transport.execute(&request, &AllowAllPolicy).unwrap();
 
     assert_eq!(transport.idle_connections(), 0);
 }
@@ -464,7 +548,7 @@ fn a_request_that_said_close_does_not_pool_its_connection() {
 fn fetch_coded(headers: &[(&str, &str)], body: &[u8]) -> Result<HttpResponse, NetworkError> {
     let wire = response("200 OK", headers, body);
     let server = LoopbackServer::start(move |_| Reply::send(wire.clone()));
-    transport().execute(&HttpRequest::get(server.url("/")))
+    transport().execute(&HttpRequest::get(server.url("/")), &AllowAllPolicy)
 }
 
 fn coded(coding: &str, body: &[u8]) -> Result<HttpResponse, NetworkError> {
@@ -521,7 +605,10 @@ fn a_content_encoding_on_an_empty_body_is_ignored() {
     });
     let fetch = |method, target| {
         transport()
-            .execute(&HttpRequest::new(method, server.url(target)))
+            .execute(
+                &HttpRequest::new(method, server.url(target)),
+                &AllowAllPolicy,
+            )
             .unwrap()
     };
 

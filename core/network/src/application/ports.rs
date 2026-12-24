@@ -20,13 +20,15 @@
 //!
 //! ## Policy runs before mechanism
 //!
-//! [`RequestPolicy::decide`] is consulted **before** any socket is opened, so a
-//! [`PolicyVerdict::Deny`] costs no connection and leaks no DNS query. This is
-//! the seam the scriptable network policy of Phase M plugs into.
+//! [`RequestPolicy::decide`] is consulted **before** any socket is opened, for
+//! the first request and for every redirect hop, so a [`PolicyVerdict::Deny`]
+//! costs no connection and leaks no DNS query. This is the seam the scriptable
+//! network policy of Phase M plugs into.
 
 use crate::domain::error::NetworkError;
 use crate::domain::request::HttpRequest;
 use crate::domain::response::HttpResponse;
+use crate::domain::url::Url;
 
 /// Performs one HTTP exchange.
 ///
@@ -39,7 +41,17 @@ use crate::domain::response::HttpResponse;
 pub trait HttpTransport: Send + Sync {
     /// Send `request` and read the response back, following redirects and
     /// decoding the body.
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, NetworkError>;
+    ///
+    /// Every hop, the first request included, is put to `policy` before
+    /// anything is resolved or connected for it, and what is sent is what the
+    /// verdict says ([`PolicyVerdict::into_request`]). A rewritten request is
+    /// not judged again. The response reports the URL it came from
+    /// ([`HttpResponse::url`]).
+    fn execute(
+        &self,
+        request: &HttpRequest,
+        policy: &dyn RequestPolicy,
+    ) -> Result<HttpResponse, NetworkError>;
 }
 
 /// Decides whether a request may be made at all, and in what form.
@@ -47,8 +59,21 @@ pub trait HttpTransport: Send + Sync {
 /// Pure and cheap: it opens nothing and blocks on nothing. A policy that needs
 /// I/O to decide belongs on the other side of the seam.
 pub trait RequestPolicy: Send + Sync {
-    /// Judge `request`.
-    fn decide(&self, request: &HttpRequest) -> Result<PolicyVerdict, NetworkError>;
+    /// Judge `request`, which is about to be sent as `hop` says.
+    fn decide(&self, request: &HttpRequest, hop: &Hop) -> Result<PolicyVerdict, NetworkError>;
+}
+
+/// Where a request stands in its redirect chain.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Hop {
+    /// The request the caller handed to [`HttpTransport::execute`].
+    First,
+    /// A redirect the transport is about to follow.
+    Redirect {
+        /// The URL that answered with the redirect.
+        from: Url,
+    },
 }
 
 /// What a [`RequestPolicy`] decided.

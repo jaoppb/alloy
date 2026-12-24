@@ -138,7 +138,8 @@ pub enum NetworkError {
     /// the request. No socket was ever opened.
     #[error("{phase} phase: request denied by policy — {reason}")]
     PolicyDenied {
-        /// Always [`ProtocolPhase::Dns`] — policy runs before anything else.
+        /// Always [`ProtocolPhase::Dns`] — policy runs before anything is done
+        /// for the request, redirect hops included.
         phase: ProtocolPhase,
         /// The policy author's own words.
         reason: String,

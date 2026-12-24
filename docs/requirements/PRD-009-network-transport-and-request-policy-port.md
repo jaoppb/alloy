@@ -73,9 +73,16 @@ transport's state.
 
 ```rust
 pub trait HttpTransport: Send + Sync {
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, NetworkError>;
+    fn execute(
+        &self,
+        request: &HttpRequest,
+        policy: &dyn RequestPolicy,
+    ) -> Result<HttpResponse, NetworkError>;
 }
 ```
+
+`execute` follows redirects itself and puts every hop to `policy` (§3.3). The response reports the URL it finally came
+from (`HttpResponse::url`), which is what a consumer resolves relative references against.
 
 Object-safe with no companion needed — every parameter and return type is a concrete boundary aggregate. Implementations
 must be **total**: a hostile or broken peer produces a typed `NetworkError`, never a panic and never an unbounded wait
@@ -85,13 +92,19 @@ must be **total**: a hostile or broken peer produces a typed `NetworkError`, nev
 
 ```rust
 pub trait RequestPolicy: Send + Sync {
-    fn decide(&self, request: &HttpRequest) -> Result<PolicyVerdict, NetworkError>;
+    fn decide(&self, request: &HttpRequest, hop: &Hop) -> Result<PolicyVerdict, NetworkError>;
 }
 ```
 
 `PolicyVerdict` is `Allow | Rewrite(HttpRequest) | Deny { reason: String }`, `#[non_exhaustive]`.
-**Policy runs before mechanism**: a consumer calls `decide` before opening any socket, so a `Deny` costs no connection
-and leaks no DNS query — this is the seam Phase M's scriptable network policy plugs into.
+**Policy runs before mechanism, on every hop**: the transport calls `decide` for the first request (`Hop::First`) and
+for each redirect it is about to follow (`Hop::Redirect { from }`), before resolving or connecting, so a `Deny` costs no
+connection and leaks no DNS query — this is the seam Phase M's scriptable network policy plugs into. The transport sends
+what the verdict says, and a rewritten request is not judged again. Credentials are stripped from a cross-origin hop
+before the policy sees it.
+
+Refusing a redirect from `https` to `http` is the policy's job: the transport follows one that the policy allows, and
+`AllowAllPolicy` allows it.
 
 ### 3.4 Threading (`ADR-0019`)
 
@@ -106,7 +119,8 @@ whichever thread calls it.
 A `.rhai` `RequestPolicy` runs through `RuntimeEngine` (`PRD-002`) under `Capability::network_interceptor()`
 (`NETWORK_FETCH | FS_WRITE_CACHE`) — never `HttpTransport` itself, which stays a Rust-only mechanism in v0.5. The
 binding lives in `core/runtime/rhai-bindings/src/network_bindings.rs` (`NETWORK_BINDINGS`), following the same
-self-guarding-per-method pattern as `dom_bindings.rs`. A policy script that panics is trapped
+self-guarding-per-method pattern as `dom_bindings.rs`. A policy script reads the URL about to be sent as `request` and
+the URL that redirected to it as `redirected_from` (empty on the first request). A policy script that panics is trapped
 (`rhai-bindings/tests/fault_injection.rs`) and falls back to `AllowAllPolicy` via `run_with_fallback`, exactly as a DOM
 script fault falls back to the embedded default DOM.
 
@@ -124,7 +138,7 @@ exercise instead of real sockets. `AllowAllPolicy` is the reference policy.
 2. **No foreign types**: no `rustls`, `TcpStream`, or `webpki` type appears in `application::ports` — those names exist
    only inside `infrastructure`.
 3. **Policy-before-mechanism**: no socket opens and no DNS query fires before `RequestPolicy::decide` returns `Allow` or
-   `Rewrite`.
+   `Rewrite` for the request about to be sent. This covers every redirect hop, not only the first request.
 4. **Layering** (`ADR-0002` / arch-lint): `core/network` names no `engine`, no `rhai`, no `dom`, no `css`, no
    `graphics`. The scriptable policy adapter lives in `rhai-bindings`.
 5. **`unsafe`** (`ADR-0018`): `#![forbid(unsafe_code)]` on this crate without exception; the sole third-party exception
@@ -157,3 +171,4 @@ exercise instead of real sockets. `AllowAllPolicy` is the reference policy.
 | ------- | ------------------------------------------------------------------------------------------------------------ | -------------- |
 | **1**   | Surface introduced in v0.5 Phase C1; frozen at integration point `I4` (v0.5 Phase I4, `alloy::BrowserApp`). | —              |
 | **2**   | `PolicyVerdict::request_to_send` removed, replaced by `PolicyVerdict::into_request` (#114). | None — no adapter called it. |
+| **3**   | `HttpTransport::execute` takes `&dyn RequestPolicy`; `RequestPolicy::decide` takes `&Hop`; `HttpResponse` gains `url()` and `answered_from`; `run_transport_suite_at` needs an origin serving `/redirect` (#222). | A transport consults the policy on every hop and marks the response with the final URL; a policy adds the `hop` argument; a consumer stops calling `decide` itself. |

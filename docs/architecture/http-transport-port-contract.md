@@ -8,11 +8,11 @@ document is its contract record: the state of all seven mandatory items at the `
 | ---- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1    | Seam PRD with variation + threat model                                    | ✅ `PRD-009` §2 (variation model: `HttpTransport`/`RequestPolicy` each independently replaceable; threat model: every byte off the wire is hostile by construction, `ADR-0018` row 1)                                                                                                                                                                                                                                             |
 | 2    | Port traits: assoc types only, no adapter types, object-safe or companion | ✅ Both `HttpTransport` and `RequestPolicy` are object-safe from the start — no generic method, no associated type, every signature speaks only this crate's own boundary types. No companion needed, same shape as `graphics::RenderBackend`/`css::CascadeResolver`                                                                                                                                                              |
-| 3    | Boundary aggregates: domain-owned, `#[non_exhaustive]`, schema version    | ✅ `HttpRequest`, `HttpResponse`, `NetworkError`, `PolicyVerdict` all domain/application-owned in `core/network`, `#[non_exhaustive]`; `network::PORT_SCHEMA_VERSION = 2`, frozen — see item 7                                                                                                                                                                                                                                    |
+| 3    | Boundary aggregates: domain-owned, `#[non_exhaustive]`, schema version    | ✅ `HttpRequest`, `HttpResponse`, `NetworkError`, `PolicyVerdict` all domain/application-owned in `core/network`, `#[non_exhaustive]`; `network::PORT_SCHEMA_VERSION = 3`, frozen — see item 7                                                                                                                                                                                                                                    |
 | 4    | Exactly one typed error, source location                                  | ✅ `NetworkError`, `#[non_exhaustive]`, one `thiserror` enum; every variant carries a `ProtocolPhase` (the location metadata) and, where the cause is a closed set, a typed defect enum (`UrlDefect`, `FramingDefect`, `MalformedPart`, `RedirectDefect`, `DecodeDefect`, `WireLimit`)                                                                                                                                            |
 | 5    | Written lifecycle & concurrency contract                                  | ✅ §5 below                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 6    | Conformance suite + reference adapter + `no-<adapter>`                    | ✅ `network::conformance::run_transport_suite`; `MockTransport` + `AllowAllPolicy` (reference) and `RealHttpTransport` (real, feature `real-transport`) both pass it; `run_transport_suite_at` repeats it for `RealHttpTransport` over a loopback server. `cargo test -p network --no-default-features` builds and tests with no real transport linked — the `layering` CI job holds this. `alloy/tests/e2e_golden.rs` additionally proves `MockTransport` drives the real `alloy::BrowserApp::run_until` loop end to end |
-| 7    | Frozen-API milestone                                                      | ✅ **Frozen at `I4`.** `network::PORT_SCHEMA_VERSION` (now 2, see §4) is that surface. Any future boundary change bumps it and adds a row to §4's migration table below                                                                                                                                                                                                                                                                       |
+| 7    | Frozen-API milestone                                                      | ✅ **Frozen at `I4`.** `network::PORT_SCHEMA_VERSION` (now 3, see §4) is that surface. Any future boundary change bumps it and adds a row to §4's migration table below                                                                                                                                                                                                                                                                       |
 
 ---
 
@@ -20,8 +20,8 @@ document is its contract record: the state of all seven mandatory items at the `
 
 Neither trait needed a `dyn`-dispatch companion — both were designed object-safe from `C1`:
 
-- `HttpTransport::execute(&self, request: &HttpRequest) -> Result<HttpResponse, NetworkError>`
-- `RequestPolicy::decide(&self, request: &HttpRequest) -> Result<PolicyVerdict, NetworkError>`
+- `HttpTransport::execute(&self, request: &HttpRequest, policy: &dyn RequestPolicy) -> Result<HttpResponse, NetworkError>`
+- `RequestPolicy::decide(&self, request: &HttpRequest, hop: &Hop) -> Result<PolicyVerdict, NetworkError>`
 
 Every parameter and return type is a concrete, `#[non_exhaustive]` boundary aggregate — no `impl Trait`, no generic
 method. `&dyn HttpTransport` and `&dyn RequestPolicy` both compile and are exactly what
@@ -52,6 +52,7 @@ typed defect enum rather than a free-form string: `UrlDefect` (malformed URL tex
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------- |
 | **1**   | Surface introduced in v0.5 Phase C1 (transport) and Phase M (policy); frozen at integration point `I4` (v0.5 Phase I4, `alloy::BrowserApp`). | —              |
 | **2**   | `PolicyVerdict::request_to_send(&self, &HttpRequest) -> Option<&HttpRequest>` removed; `PolicyVerdict::into_request(self, HttpRequest) -> Result<HttpRequest, NetworkError>` replaces it and turns a `Deny` into `NetworkError::PolicyDenied` (#114, epic #110). | None — no transport or policy adapter called it; a consumer matching on the verdict is unaffected. |
+| **3**   | `HttpTransport::execute` takes `&dyn RequestPolicy` and `RequestPolicy::decide` takes `&Hop` (`First` or `Redirect { from }`), so the policy judges every redirect hop; `HttpResponse::url` / `answered_from` report the final URL; the conformance suite requires denials to be honoured (#222). | Transports call `decide` per hop and mark the final URL; policies take `hop`; consumers no longer call `decide` themselves. |
 
 **Not a migration — `OmniboxClassifier`, `OmniboxDestination` and `SearchTemplate` left the crate (#109, epic #110
 decision 11).** They moved to `core/ui` with `core/network/tests/omnibox_classifier.rs`, and `network` no longer
@@ -90,9 +91,10 @@ does I/O by definition); it is required to be **total** (§5.6) instead.
 
 ### 5.4 Re-entrancy and suspension
 
-There is no suspend/resume point on this port. `execute` and `decide` are ordinary blocking calls to completion — unlike
-`RuntimeEngine`'s native-binding re-entrancy concern, nothing on this port calls back into script or another port
-mid-call.
+There is no suspend/resume point on this port. `execute` and `decide` are ordinary blocking calls to completion.
+`execute` calls back into one other port: it asks `RequestPolicy::decide` about each hop, on its own thread, under the
+exchange's deadline. A scripted policy therefore runs inside `execute`; it gets no handle on the transport, so it cannot
+re-enter it.
 
 ### 5.5 Cancellation
 

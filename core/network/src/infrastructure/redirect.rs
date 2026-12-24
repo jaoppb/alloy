@@ -11,6 +11,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::application::ports::{Hop, RequestPolicy};
 use crate::domain::defect::RedirectDefect;
 use crate::domain::error::NetworkError;
 use crate::domain::header_map::HeaderName;
@@ -87,6 +88,34 @@ impl RedirectTrail {
     #[must_use]
     pub const fn hops(&self) -> usize {
         self.hops
+    }
+}
+
+/// Runs one redirect chain over `exchange`, which sends a single request and
+/// follows nothing. Every transport of this crate goes through here, so the
+/// per-hop policy rule of `PRD-009` lives in one place.
+///
+/// `policy` judges each request before `exchange` sees it, and the trail
+/// records the URL the verdict sends it to.
+pub(crate) fn follow(
+    request: &HttpRequest,
+    policy: &dyn RequestPolicy,
+    limit: RedirectLimit,
+    mut exchange: impl FnMut(&HttpRequest) -> Result<HttpResponse, NetworkError>,
+) -> Result<HttpResponse, NetworkError> {
+    let mut trail = RedirectTrail::new(limit);
+    let mut current = request.clone();
+    let mut hop = Hop::First;
+    loop {
+        let sent = policy.decide(&current, &hop)?.into_request(current)?;
+        trail.record(sent.url())?;
+        let response = exchange(&sent)?;
+        let from = sent.url().clone();
+        let Some(next) = next_request(&sent, &response)? else {
+            return Ok(response.answered_from(from));
+        };
+        current = next;
+        hop = Hop::Redirect { from };
     }
 }
 

@@ -136,7 +136,8 @@ mod tests {
         SubresourceRequest,
     };
     use network::{
-        AllowAllPolicy, HttpRequest, HttpResponse, HttpTransport, MockTransport, NetworkError, Url,
+        AllowAllPolicy, HttpRequest, HttpResponse, HttpTransport, MockTransport, NetworkError,
+        RequestPolicy, Url,
     };
     use region::ContextId;
 
@@ -188,7 +189,11 @@ mod tests {
 
     impl HttpTransport for PanickingTransport {
         #[allow(clippy::panic_in_result_fn)] // panicking is the point of this fixture
-        fn execute(&self, _request: &HttpRequest) -> Result<HttpResponse, NetworkError> {
+        fn execute(
+            &self,
+            _request: &HttpRequest,
+            _policy: &dyn RequestPolicy,
+        ) -> Result<HttpResponse, NetworkError> {
             panic!("the transport blew up");
         }
     }

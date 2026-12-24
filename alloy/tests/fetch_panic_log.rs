@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 use alloy::application::FetchExecutor;
 use alloy::infrastructure::ThreadFetchExecutor;
 use browser::{FetchRequest, Navigations, StylesheetRequest, SubresourceRequest};
-use network::{AllowAllPolicy, HttpRequest, HttpResponse, HttpTransport, NetworkError, Url};
+use network::{
+    AllowAllPolicy, HttpRequest, HttpResponse, HttpTransport, NetworkError, RequestPolicy, Url,
+};
 use region::ContextId;
 use tracing_subscriber::fmt::MakeWriter;
 
@@ -41,7 +43,11 @@ impl MakeWriter<'_> for LogBuffer {
 struct PanickingTransport;
 
 impl HttpTransport for PanickingTransport {
-    fn execute(&self, _request: &HttpRequest) -> Result<HttpResponse, NetworkError> {
+    fn execute(
+        &self,
+        _request: &HttpRequest,
+        _policy: &dyn RequestPolicy,
+    ) -> Result<HttpResponse, NetworkError> {
         panic!("the transport blew up");
     }
 }

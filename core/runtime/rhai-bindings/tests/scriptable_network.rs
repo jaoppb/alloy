@@ -7,7 +7,7 @@
 )]
 
 use engine::{Capability, CapabilitySet, EngineError, RuntimeEngine, profiles};
-use network::{HttpRequest, PolicyVerdict, RequestPolicy, Url};
+use network::{Hop, HttpRequest, PolicyVerdict, RequestPolicy, Url};
 use rhai_bindings::{
     DEFAULT_NETWORK_SCRIPT, NETWORK_BINDINGS, ScriptRequestPolicy, register_network_bindings,
 };
@@ -97,7 +97,7 @@ fn default_network_policy_allows_clean_requests() {
 
     let url = Url::parse("https://example.com").expect("url");
     let request = HttpRequest::get(url);
-    let verdict = policy.decide(&request).expect("decide");
+    let verdict = policy.decide(&request, &Hop::First).expect("decide");
     assert_eq!(verdict, PolicyVerdict::Allow);
 }
 
@@ -117,7 +117,7 @@ fn custom_network_script_policy_can_deny_and_rewrite() {
 
     let ad_url = Url::parse("https://adservice.example.com/track").expect("url");
     let ad_request = HttpRequest::get(ad_url);
-    let ad_verdict = policy.decide(&ad_request).expect("decide");
+    let ad_verdict = policy.decide(&ad_request, &Hop::First).expect("decide");
     assert_eq!(
         ad_verdict,
         PolicyVerdict::Deny {
@@ -127,10 +127,32 @@ fn custom_network_script_policy_can_deny_and_rewrite() {
 
     let http_url = Url::parse("http://example.com/page").expect("url");
     let http_request = HttpRequest::get(http_url);
-    let http_verdict = policy.decide(&http_request).expect("decide");
+    let http_verdict = policy.decide(&http_request, &Hop::First).expect("decide");
     let expected_url = Url::parse("https://upgrade.example.com").expect("url");
     assert_eq!(
         http_verdict,
         PolicyVerdict::Rewrite(http_request.with_url(expected_url))
     );
+}
+
+#[test]
+fn a_network_script_sees_where_a_redirect_came_from() {
+    let script = r#"
+        if redirected_from.starts_with("https://") && request.starts_with("http://") {
+            deny("downgrade")
+        } else {
+            allow(request)
+        }
+    "#;
+    let policy = ScriptRequestPolicy::new(RhaiEngine::new(), script);
+    let request = HttpRequest::get(Url::parse("http://example.com/").expect("url"));
+    let redirect = Hop::Redirect {
+        from: Url::parse("https://example.com/").expect("url"),
+    };
+
+    let first = policy.decide(&request, &Hop::First).expect("decide");
+    let downgrade = policy.decide(&request, &redirect).expect("decide");
+
+    assert_eq!(first, PolicyVerdict::Allow);
+    assert_eq!(downgrade, PolicyVerdict::deny("downgrade"));
 }

@@ -41,7 +41,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::application::ports::{HttpTransport, PolicyVerdict, RequestPolicy};
+use crate::application::ports::{Hop, HttpTransport, PolicyVerdict, RequestPolicy};
 use crate::domain::defect::UrlDefect;
 use crate::domain::error::NetworkError;
 use crate::domain::header_map::HeaderName;
@@ -51,6 +51,7 @@ use crate::domain::phase::ProtocolPhase;
 use crate::domain::request::HttpRequest;
 use crate::domain::response::HttpResponse;
 use crate::domain::url::Url;
+use crate::infrastructure::mock::AllowAllPolicy;
 
 /// The reserved TLD RFC 2606 sets aside precisely so a probe can never reach a
 /// real host by accident.
@@ -74,8 +75,9 @@ pub fn run_transport_suite(transport: &dyn HttpTransport) {
 /// [`run_transport_suite`] with the served probes aimed at `origin`, so an
 /// adapter that opens sockets is held to the rules on answers that arrive.
 ///
-/// `origin` should answer `GET` and `HEAD` for `/probe`. The unreachable probe
-/// stays in the reserved `.invalid` TLD.
+/// `origin` must answer `GET` and `HEAD` for `/probe`, and `GET /redirect` with
+/// a redirect to `/probe`. The unreachable probe stays in the reserved
+/// `.invalid` TLD.
 ///
 /// # Panics
 ///
@@ -90,6 +92,8 @@ pub fn run_transport_suite_at(transport: &dyn HttpTransport, origin: &Url) {
         unreachable_probe_request(),
     ];
     run_transport_rules(transport, &probes);
+    check_a_redirect_hop_can_be_denied(transport, origin);
+    check_a_response_reports_its_final_url(transport, origin);
 }
 
 fn run_transport_rules(transport: &dyn HttpTransport, probes: &[HttpRequest; 3]) {
@@ -101,6 +105,7 @@ fn run_transport_rules(transport: &dyn HttpTransport, probes: &[HttpRequest; 3])
     check_an_answer_arrives_within_the_budget(transport, probes);
     check_a_pre_response_failure_names_a_pre_response_phase(transport, unreachable);
     check_a_head_answer_carries_no_body(transport, head);
+    check_a_denial_is_honoured(transport, get);
 }
 
 /// Runs every rule a [`RequestPolicy`] must obey.
@@ -176,7 +181,7 @@ fn check_a_request_cannot_exist_without_an_authority() {
 /// names the phase it failed in.
 fn check_every_probe_is_answered_typed(transport: &dyn HttpTransport, probes: &[HttpRequest]) {
     for probe in probes {
-        let Err(error) = transport.execute(probe) else {
+        let Err(error) = transport.execute(probe, &AllowAllPolicy) else {
             continue;
         };
         let rendered = format!("{error}");
@@ -191,7 +196,7 @@ fn check_every_probe_is_answered_typed(transport: &dyn HttpTransport, probes: &[
 /// re-parsing its own `Content-Type` gives.
 fn check_an_answer_is_self_consistent(transport: &dyn HttpTransport, probes: &[HttpRequest]) {
     for probe in probes {
-        let Ok(response) = transport.execute(probe) else {
+        let Ok(response) = transport.execute(probe, &AllowAllPolicy) else {
             continue;
         };
         assert_media_type_matches_headers(&response);
@@ -214,8 +219,8 @@ fn assert_media_type_matches_headers(response: &HttpResponse) {
 /// the same answer. A connection pool may hand out a different socket; the
 /// answer must not notice.
 fn check_execute_is_re_entrant(transport: &dyn HttpTransport, probe: &HttpRequest) {
-    let first = transport.execute(probe);
-    let second = transport.execute(probe);
+    let first = transport.execute(probe, &AllowAllPolicy);
+    let second = transport.execute(probe, &AllowAllPolicy);
     assert_eq!(
         first.is_ok(),
         second.is_ok(),
@@ -247,7 +252,7 @@ fn check_an_answer_arrives_within_the_budget(
 ) {
     for probe in probes {
         let started = Instant::now();
-        drop(transport.execute(probe));
+        drop(transport.execute(probe, &AllowAllPolicy));
         let elapsed = started.elapsed();
         assert!(
             elapsed <= ANSWER_BUDGET,
@@ -262,7 +267,7 @@ fn check_a_pre_response_failure_names_a_pre_response_phase(
     transport: &dyn HttpTransport,
     probe: &HttpRequest,
 ) {
-    let Err(error) = transport.execute(probe) else {
+    let Err(error) = transport.execute(probe, &AllowAllPolicy) else {
         return;
     };
     assert!(
@@ -281,7 +286,7 @@ fn check_a_pre_response_failure_names_a_pre_response_phase(
 
 /// RFC 9112 §6.3: a response to `HEAD` carries no body, however it is framed.
 fn check_a_head_answer_carries_no_body(transport: &dyn HttpTransport, probe: &HttpRequest) {
-    let Ok(response) = transport.execute(probe) else {
+    let Ok(response) = transport.execute(probe, &AllowAllPolicy) else {
         return;
     };
     assert!(
@@ -290,12 +295,62 @@ fn check_a_head_answer_carries_no_body(transport: &dyn HttpTransport, probe: &Ht
     );
 }
 
+/// Denies the hops it is told to, by name.
+struct Denying {
+    first: bool,
+}
+
+impl RequestPolicy for Denying {
+    fn decide(&self, _request: &HttpRequest, hop: &Hop) -> Result<PolicyVerdict, NetworkError> {
+        if (*hop == Hop::First) == self.first {
+            return Ok(PolicyVerdict::deny("conformance"));
+        }
+        Ok(PolicyVerdict::Allow)
+    }
+}
+
+fn assert_denied(outcome: &Result<HttpResponse, NetworkError>) {
+    assert!(
+        matches!(outcome, Err(NetworkError::PolicyDenied { .. })),
+        "conformance: a denied request must fail as PolicyDenied, got {outcome:?}"
+    );
+}
+
+/// `PRD-009` invariant 3: the verdict binds the transport.
+fn check_a_denial_is_honoured(transport: &dyn HttpTransport, probe: &HttpRequest) {
+    assert_denied(&transport.execute(probe, &Denying { first: true }));
+}
+
+/// The same invariant on a redirect hop.
+fn check_a_redirect_hop_can_be_denied(transport: &dyn HttpTransport, origin: &Url) {
+    let redirecting = HttpRequest::get(served(origin, "/redirect"));
+    assert_denied(&transport.execute(&redirecting, &Denying { first: false }));
+}
+
+fn check_a_response_reports_its_final_url(transport: &dyn HttpTransport, origin: &Url) {
+    let redirecting = HttpRequest::get(served(origin, "/redirect"));
+    let response = transport
+        .execute(&redirecting, &AllowAllPolicy)
+        .expect("conformance: the origin serves /redirect");
+    assert_eq!(
+        response.url(),
+        Some(&served(origin, "/probe")),
+        "conformance: a response must report the URL it finally came from"
+    );
+}
+
+fn served(origin: &Url, path: &str) -> Url {
+    origin
+        .join(path)
+        .expect("an absolute path resolves against any origin")
+}
+
 // ---- policy rules -----------------------------------------------------------
 
 /// Totality: every probe gets a verdict or a typed error.
 fn check_every_probe_gets_a_verdict(policy: &dyn RequestPolicy) {
     for probe in probes() {
-        let Err(error) = policy.decide(&probe) else {
+        let Err(error) = policy.decide(&probe, &Hop::First) else {
             continue;
         };
         assert_eq!(
@@ -309,8 +364,8 @@ fn check_every_probe_gets_a_verdict(policy: &dyn RequestPolicy) {
 /// Purity: `decide` takes `&self` and does no I/O, so it must be repeatable.
 fn check_decide_is_pure(policy: &dyn RequestPolicy) {
     let probe = probe_request();
-    let first = policy.decide(&probe);
-    let second = policy.decide(&probe);
+    let first = policy.decide(&probe, &Hop::First);
+    let second = policy.decide(&probe, &Hop::First);
     assert_eq!(
         first, second,
         "conformance: decide must return the same verdict for the same request"
@@ -321,7 +376,7 @@ fn check_decide_is_pure(policy: &dyn RequestPolicy) {
 /// happen.
 fn check_a_denial_carries_a_reason(policy: &dyn RequestPolicy) {
     for probe in probes() {
-        let Ok(PolicyVerdict::Deny { reason }) = policy.decide(&probe) else {
+        let Ok(PolicyVerdict::Deny { reason }) = policy.decide(&probe, &Hop::First) else {
             continue;
         };
         assert!(
@@ -337,7 +392,7 @@ fn check_a_rewrite_never_downgrades_the_scheme(policy: &dyn RequestPolicy) {
         Url::parse("https://probe.conformance.invalid/probe")
             .expect("the probe origin is a valid absolute URL"),
     );
-    let Ok(PolicyVerdict::Rewrite(rewritten)) = policy.decide(&secure) else {
+    let Ok(PolicyVerdict::Rewrite(rewritten)) = policy.decide(&secure, &Hop::First) else {
         return;
     };
     assert!(
@@ -349,7 +404,7 @@ fn check_a_rewrite_never_downgrades_the_scheme(policy: &dyn RequestPolicy) {
 /// A policy does no I/O, so a slow one is a policy bug.
 fn check_a_verdict_arrives_within_the_budget(policy: &dyn RequestPolicy) {
     let started = Instant::now();
-    drop(policy.decide(&probe_request()));
+    drop(policy.decide(&probe_request(), &Hop::First));
     let elapsed = started.elapsed();
     assert!(
         elapsed <= VERDICT_BUDGET,

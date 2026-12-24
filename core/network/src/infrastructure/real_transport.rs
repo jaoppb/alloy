@@ -15,7 +15,7 @@ use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 
-use crate::application::ports::HttpTransport;
+use crate::application::ports::{HttpTransport, RequestPolicy};
 use crate::domain::error::NetworkError;
 use crate::domain::phase::ProtocolPhase;
 use crate::domain::request::HttpRequest;
@@ -29,7 +29,7 @@ use crate::infrastructure::http1::exchange::{
 use crate::infrastructure::http1::message::{read_head, serialize_request};
 use crate::infrastructure::http1::pool::{ConnectionPool, PoolKey};
 use crate::infrastructure::limits::WireLimits;
-use crate::infrastructure::redirect::{self, RedirectLimit, RedirectTrail};
+use crate::infrastructure::redirect::{self, RedirectLimit};
 use crate::infrastructure::socket::BoundedSocket;
 use crate::infrastructure::stream::NetworkStream;
 use crate::infrastructure::tls::TlsConnector;
@@ -216,19 +216,16 @@ impl RealHttpTransport {
 }
 
 impl HttpTransport for RealHttpTransport {
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, NetworkError> {
+    fn execute(
+        &self,
+        request: &HttpRequest,
+        policy: &dyn RequestPolicy,
+    ) -> Result<HttpResponse, NetworkError> {
         let deadline = Deadline::starting_now(self.timeouts.total());
-        let mut trail = RedirectTrail::new(self.redirects);
-        let mut current = request.clone();
-        loop {
+        redirect::follow(request, policy, self.redirects, |hop| {
             deadline.check(ProtocolPhase::Redirect)?;
-            trail.record(current.url())?;
-            let response = self.exchange(&current, &deadline)?;
-            let Some(next) = redirect::next_request(&current, &response)? else {
-                return Ok(response);
-            };
-            current = next;
-        }
+            self.exchange(hop, &deadline)
+        })
     }
 }
 
@@ -284,6 +281,7 @@ mod tests {
     use crate::domain::request::HttpRequest;
     use crate::domain::url::Url;
     use crate::infrastructure::deadline::{Deadline, PhaseTimeouts};
+    use crate::infrastructure::mock::AllowAllPolicy;
 
     /// A server that answers one request with `parts`, pausing before each, and
     /// then holds the connection for three more seconds.
@@ -309,7 +307,9 @@ mod tests {
         let transport = RealHttpTransport::new().unwrap().with_timeouts(timeouts);
 
         let silent = answering(&[]);
-        let error = transport.execute(&HttpRequest::get(silent)).unwrap_err();
+        let error = transport
+            .execute(&HttpRequest::get(silent), &AllowAllPolicy)
+            .unwrap_err();
         assert!(
             matches!(
                 error,
@@ -325,7 +325,9 @@ mod tests {
             (0, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n"),
             (1200, "ok"),
         ]);
-        let answer = transport.execute(&HttpRequest::get(slow_body)).unwrap();
+        let answer = transport
+            .execute(&HttpRequest::get(slow_body), &AllowAllPolicy)
+            .unwrap();
         assert_eq!(answer.body().as_bytes(), b"ok");
     }
 

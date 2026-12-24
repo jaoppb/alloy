@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use network::{AllowAllPolicy, HttpRequest, PolicyVerdict, RequestPolicy, Url};
+use network::{AllowAllPolicy, Hop, HttpRequest, PolicyVerdict, RequestPolicy, Url};
 
 #[test]
 fn allow_all_policy_passes_the_conformance_suite() {
@@ -15,7 +15,10 @@ fn allow_all_policy_passes_the_conformance_suite() {
 fn allow_all_permits_every_request() {
     let policy = AllowAllPolicy::new();
     let request = HttpRequest::get(Url::parse("https://example.invalid/x").unwrap());
-    assert_eq!(policy.decide(&request).unwrap(), PolicyVerdict::Allow);
+    assert_eq!(
+        policy.decide(&request, &Hop::First).unwrap(),
+        PolicyVerdict::Allow
+    );
 }
 
 #[test]

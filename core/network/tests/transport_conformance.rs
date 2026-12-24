@@ -11,8 +11,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use network::{
-    Body, HeaderMap, HeaderName, HeaderValue, HttpResponse, HttpTransport, MockTransport,
-    NetworkError, StatusCode, Url,
+    AllowAllPolicy, Body, HeaderMap, HeaderName, HeaderValue, Hop, HttpRequest, HttpResponse,
+    HttpTransport, MockTransport, NetworkError, PolicyVerdict, RequestPolicy, StatusCode, Url,
 };
 
 #[test]
@@ -34,6 +34,56 @@ fn a_mock_transport_with_a_fixture_still_passes_the_conformance_suite() {
     network::conformance::run_transport_suite(&transport);
 }
 
+fn redirect_to(location: &str) -> HttpResponse {
+    let mut headers = HeaderMap::new();
+    headers.set(
+        HeaderName::location(),
+        HeaderValue::from_text(location).unwrap(),
+    );
+    HttpResponse::new(StatusCode::new(302).unwrap(), headers, Body::empty())
+}
+
+#[test]
+fn the_mock_transport_passes_the_redirect_rules() {
+    let origin = Url::parse("http://mock.conformance.invalid/").unwrap();
+    let ok = HttpResponse::new(StatusCode::OK, HeaderMap::new(), Body::empty());
+    let transport = MockTransport::new()
+        .with_response(origin.join("/probe").unwrap(), ok)
+        .with_response(origin.join("/redirect").unwrap(), redirect_to("/probe"));
+
+    network::conformance::run_transport_suite_at(&transport, &origin);
+}
+
+/// Refuses a redirect that leaves `https` for `http`.
+struct NoDowngrade;
+
+impl RequestPolicy for NoDowngrade {
+    fn decide(&self, request: &HttpRequest, hop: &Hop) -> Result<PolicyVerdict, NetworkError> {
+        let secure_origin = matches!(hop, Hop::Redirect { from } if from.scheme().is_secure());
+        if secure_origin && !request.url().scheme().is_secure() {
+            return Ok(PolicyVerdict::deny("downgrade"));
+        }
+        Ok(PolicyVerdict::Allow)
+    }
+}
+
+#[test]
+fn a_downgrading_redirect_is_the_policys_to_refuse() {
+    let secure = Url::parse("https://example.com/").unwrap();
+    let plain = Url::parse("http://example.com/").unwrap();
+    let ok = HttpResponse::new(StatusCode::OK, HeaderMap::new(), Body::empty());
+    let transport = MockTransport::new()
+        .with_response(secure.clone(), redirect_to("http://example.com/"))
+        .with_response(plain.clone(), ok);
+    let request = network::HttpRequest::get(secure);
+
+    let refused = transport.execute(&request, &NoDowngrade);
+    let allowed = transport.execute(&request, &AllowAllPolicy).unwrap();
+
+    assert_eq!(refused, Err(NetworkError::policy_denied("downgrade")));
+    assert_eq!(allowed.url(), Some(&plain));
+}
+
 #[test]
 fn a_head_request_is_answered_without_a_body() {
     let url = Url::parse("http://probe.conformance.invalid/probe").unwrap();
@@ -41,7 +91,7 @@ fn a_head_request_is_answered_without_a_body() {
     let transport = MockTransport::new().with_response(url.clone(), response);
 
     let head = network::HttpRequest::new(network::Method::Head, url);
-    let answered = transport.execute(&head).unwrap();
+    let answered = transport.execute(&head, &AllowAllPolicy).unwrap();
     assert!(answered.body().is_empty(), "a HEAD answer carries no body");
 }
 
