@@ -340,6 +340,7 @@ fn refused_without_reconnecting(reply: impl Fn() -> Reply + Send + Sync + 'stati
 fn a_pooled_exchange_that_times_out_is_not_resent() {
     let error =
         refused_without_reconnecting(|| Reply::default().then_pause(Duration::from_secs(3)));
+    assert!(matches!(error, NetworkError::Timeout { .. }), "{error}");
     assert_eq!(error.phase(), ProtocolPhase::Header);
 }
 

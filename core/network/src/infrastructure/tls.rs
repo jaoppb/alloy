@@ -30,7 +30,6 @@
 //! than a property of whatever machine the browser happens to run on.
 
 use std::io::{Read, Write};
-use std::net::TcpStream;
 use std::sync::Arc;
 
 use rustls::pki_types::ServerName;
@@ -38,6 +37,9 @@ use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 
 use crate::domain::authority::Host;
 use crate::domain::error::NetworkError;
+use crate::domain::phase::ProtocolPhase;
+use crate::infrastructure::deadline::Deadline;
+use crate::infrastructure::socket::BoundedSocket;
 
 // The ADR-0018 row-1 EXCEPTION, named here so `cargo tree -p network` and this
 // file agree about where the assembly `unsafe` enters the build. `ring` is
@@ -87,33 +89,46 @@ impl TlsConnector {
     /// # Errors
     ///
     /// [`NetworkError::HandshakeRejected`] when the name is not a valid server
-    /// name, the session cannot be created, or the peer's chain is refused.
-    pub fn connect(&self, host: &Host, mut socket: TcpStream) -> Result<TlsStream, NetworkError> {
+    /// name, the session cannot be created, or the peer's chain is refused,
+    /// [`NetworkError::Timeout`] when `deadline` passes or the peer stalls.
+    pub fn connect(
+        &self,
+        host: &Host,
+        mut socket: BoundedSocket,
+        deadline: &Deadline,
+    ) -> Result<TlsStream, NetworkError> {
         let name = ServerName::try_from(host.as_str().to_owned())
             .map_err(|error| NetworkError::handshake_rejected(host.as_str(), error.to_string()))?;
         let mut connection = ClientConnection::new(Arc::clone(&self.config), name)
             .map_err(|error| NetworkError::handshake_rejected(host.as_str(), error.to_string()))?;
         while connection.is_handshaking() {
-            connection.complete_io(&mut socket).map_err(|error| {
-                NetworkError::handshake_rejected(host.as_str(), error.to_string())
-            })?;
+            deadline.check(ProtocolPhase::Handshake)?;
+            connection
+                .complete_io(&mut socket)
+                .map_err(|error| handshake_failure(host, deadline, &error))?;
         }
         Ok(TlsStream(StreamOwned::new(connection, socket)))
+    }
+}
+
+fn handshake_failure(host: &Host, deadline: &Deadline, error: &std::io::Error) -> NetworkError {
+    match deadline.failure(ProtocolPhase::Handshake, error) {
+        timeout @ NetworkError::Timeout { .. } => timeout,
+        _ => NetworkError::handshake_rejected(host.as_str(), error.to_string()),
     }
 }
 
 /// An established TLS session over a TCP socket.
 ///
 /// Opaque on purpose: outside this module it is only `Read + Write` plus a
-/// borrow of the socket for timeout control.
+/// borrow of the socket to bound it.
 #[derive(Debug)]
-pub struct TlsStream(StreamOwned<ClientConnection, TcpStream>);
+pub struct TlsStream(StreamOwned<ClientConnection, BoundedSocket>);
 
 impl TlsStream {
-    /// The socket underneath, for read and write timeouts.
-    #[must_use]
-    pub const fn socket(&self) -> &TcpStream {
-        &self.0.sock
+    /// The socket underneath, to arm it for an exchange.
+    pub const fn socket_mut(&mut self) -> &mut BoundedSocket {
+        &mut self.0.sock
     }
 }
 

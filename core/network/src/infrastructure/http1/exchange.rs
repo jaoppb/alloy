@@ -58,6 +58,22 @@ pub fn read_exchange<R: BufRead>(
     deadline: &Deadline,
 ) -> Result<(HttpResponse, ConnectionPersistence), NetworkError> {
     let head = read_head(reader, limits, deadline)?;
+    finish_exchange(reader, head, method, limits, deadline)
+}
+
+/// The rest of [`read_exchange`], once the head is in: a socket owner gives the
+/// body its own idle budget between the two.
+///
+/// # Errors
+///
+/// As [`read_response`].
+pub fn finish_exchange<R: BufRead>(
+    reader: &mut R,
+    head: ResponseHead,
+    method: Method,
+    limits: WireLimits,
+    deadline: &Deadline,
+) -> Result<(HttpResponse, ConnectionPersistence), NetworkError> {
     let framing = framing_of(head.status, method, &head.fields, limits)?;
     let persistence = persistence_of(&head, framing);
     let raw = read_body(reader, framing, limits, deadline)?;

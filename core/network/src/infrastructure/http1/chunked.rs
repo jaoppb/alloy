@@ -45,6 +45,16 @@ pub fn decode<R: BufRead>(
     }
 }
 
+/// [`read_line`] names the header phase; here the stall is in the body.
+fn timed_out_in_body(error: NetworkError) -> NetworkError {
+    match error {
+        NetworkError::Timeout { elapsed_millis, .. } => {
+            NetworkError::timeout(ProtocolPhase::Body, elapsed_millis)
+        }
+        other => other,
+    }
+}
+
 fn read_chunk_size<R: BufRead>(
     reader: &mut R,
     limits: WireLimits,
@@ -55,7 +65,8 @@ fn read_chunk_size<R: BufRead>(
         limits.chunk_line(),
         WireLimit::ChunkLineLength,
         deadline,
-    )?
+    )
+    .map_err(timed_out_in_body)?
     .ok_or_else(|| NetworkError::framing(FramingDefect::FinalChunkMissing))?;
     parse_chunk_size(&line)
 }
@@ -97,7 +108,8 @@ fn expect_chunk_terminator<R: BufRead>(
         limits.chunk_line(),
         WireLimit::ChunkLineLength,
         deadline,
-    )?
+    )
+    .map_err(timed_out_in_body)?
     .ok_or_else(|| NetworkError::framing(FramingDefect::ChunkTerminatorMissing))?;
     if line.is_empty() {
         return Ok(());
@@ -121,7 +133,8 @@ fn read_trailer_section<R: BufRead>(
             limits.header_line(),
             WireLimit::HeaderLineLength,
             deadline,
-        )?
+        )
+        .map_err(timed_out_in_body)?
         else {
             return Ok(());
         };

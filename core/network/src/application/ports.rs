@@ -33,7 +33,7 @@ use crate::domain::response::HttpResponse;
 /// Implementations must be **total**: a hostile or broken peer produces a typed
 /// [`NetworkError`] carrying the [`ProtocolPhase`] it failed in — never a
 /// panic, and never an unbounded wait. Every socket read and write is under a
-/// timeout.
+/// timeout bounded by the exchange's total deadline.
 ///
 /// [`ProtocolPhase`]: crate::domain::phase::ProtocolPhase
 pub trait HttpTransport: Send + Sync {

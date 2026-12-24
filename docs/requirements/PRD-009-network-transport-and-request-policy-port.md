@@ -79,7 +79,7 @@ pub trait HttpTransport: Send + Sync {
 
 Object-safe with no companion needed — every parameter and return type is a concrete boundary aggregate. Implementations
 must be **total**: a hostile or broken peer produces a typed `NetworkError`, never a panic and never an unbounded wait
-(every socket read/write is under a timeout, `infrastructure::deadline`).
+(the whole exchange runs under one total deadline, and no socket read/write waits past it, `infrastructure::deadline`).
 
 ### 3.3 `RequestPolicy` trait (`network::application::ports`)
 

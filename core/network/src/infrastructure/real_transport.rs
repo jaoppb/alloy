@@ -3,9 +3,9 @@
 //! [`tls`](crate::infrastructure::tls).
 //!
 //! It composes the pieces and owns nothing but the composition: DNS, connect,
-//! handshake, serialise, read, decode, redirect. Every one of those steps runs
-//! under a phase timeout *and* the whole exchange runs under a total deadline,
-//! because a peer that dribbles bytes forever trips neither read timeout alone.
+//! handshake, serialise, read, decode, redirect. The whole exchange runs under
+//! a total deadline, because a peer that dribbles bytes forever trips no read
+//! timeout; under it, each phase bounds how long one socket operation may wait.
 //!
 //! `execute` blocks. Per `ADR-0019` a consumer runs it on a `std::thread` pool
 //! worker and takes the result back over `mpsc`; there is no async runtime in
@@ -23,11 +23,14 @@ use crate::domain::response::HttpResponse;
 use crate::domain::url::Url;
 use crate::infrastructure::deadline::{Deadline, PhaseTimeouts};
 use crate::infrastructure::dns;
-use crate::infrastructure::http1::exchange::{ConnectionPersistence, asks_to_close, read_exchange};
-use crate::infrastructure::http1::message::serialize_request;
+use crate::infrastructure::http1::exchange::{
+    ConnectionPersistence, asks_to_close, finish_exchange,
+};
+use crate::infrastructure::http1::message::{read_head, serialize_request};
 use crate::infrastructure::http1::pool::{ConnectionPool, PoolKey};
 use crate::infrastructure::limits::WireLimits;
 use crate::infrastructure::redirect::{self, RedirectLimit, RedirectTrail};
+use crate::infrastructure::socket::BoundedSocket;
 use crate::infrastructure::stream::NetworkStream;
 use crate::infrastructure::tls::TlsConnector;
 
@@ -96,8 +99,9 @@ impl RealHttpTransport {
             return self.receive(reader, request, deadline, &key);
         }
         let mut fresh = self.connect(request.url(), deadline)?;
-        self.arm_timeouts(&fresh, deadline)?;
-        write_request(&mut fresh, request).map_err(|error| header_failure(&error))?;
+        fresh.socket_mut().arm(*deadline, self.timeouts.header());
+        write_request(&mut fresh, request)
+            .map_err(|error| deadline.failure(ProtocolPhase::Header, &error))?;
         self.receive(BufReader::new(fresh), request, deadline, &key)
     }
 
@@ -118,7 +122,7 @@ impl RealHttpTransport {
         let Some(mut stream) = self.pool.checkout(key) else {
             return Ok(None);
         };
-        self.arm_timeouts(&stream, deadline)?;
+        stream.socket_mut().arm(*deadline, self.timeouts.header());
         let answered = write_request(&mut stream, request).and_then(|()| {
             let mut reader = BufReader::new(stream);
             await_first_byte(&mut reader).map(|()| reader)
@@ -134,7 +138,7 @@ impl RealHttpTransport {
                 );
                 Ok(None)
             }
-            Err(error) => Err(header_failure(&error)),
+            Err(error) => Err(deadline.failure(ProtocolPhase::Header, &error)),
         }
     }
 
@@ -145,23 +149,17 @@ impl RealHttpTransport {
         deadline: &Deadline,
         key: &PoolKey,
     ) -> Result<HttpResponse, NetworkError> {
+        let head = read_head(&mut reader, self.limits, deadline)?;
+        reader
+            .get_mut()
+            .socket_mut()
+            .arm(*deadline, self.timeouts.body());
         let (response, persistence) =
-            read_exchange(&mut reader, request.method(), self.limits, deadline)?;
+            finish_exchange(&mut reader, head, request.method(), self.limits, deadline)?;
         if !asks_to_close(request.headers()) {
             self.return_to_pool(reader, persistence, key);
         }
         Ok(response)
-    }
-
-    fn arm_timeouts(
-        &self,
-        stream: &NetworkStream,
-        deadline: &Deadline,
-    ) -> Result<(), NetworkError> {
-        let header = clamp(self.timeouts.header(), deadline);
-        let body = clamp(self.timeouts.body(), deadline);
-        stream.set_write_timeout(header, ProtocolPhase::Header)?;
-        stream.set_read_timeout(body.max(header), ProtocolPhase::Body)
     }
 
     /// A connection is reusable only when the exchange left it open **and**
@@ -183,12 +181,11 @@ impl RealHttpTransport {
         let addresses = dns::resolve(url.authority())?;
         deadline.check(ProtocolPhase::Connect)?;
         let socket = self.open_socket(&addresses, url, deadline)?;
+        let socket = BoundedSocket::new(socket, *deadline, self.timeouts.handshake());
         if !url.scheme().is_secure() {
             return Ok(NetworkStream::Plain(socket));
         }
-        deadline.check(ProtocolPhase::Handshake)?;
-        arm_handshake_timeouts(&socket, clamp(self.timeouts.handshake(), deadline))?;
-        let session = self.connector.connect(url.host(), socket)?;
+        let session = self.connector.connect(url.host(), socket, deadline)?;
         Ok(NetworkStream::Secure(Box::new(session)))
     }
 
@@ -200,12 +197,12 @@ impl RealHttpTransport {
         url: &Url,
         deadline: &Deadline,
     ) -> Result<TcpStream, NetworkError> {
-        let budget = clamp(self.timeouts.connect(), deadline);
         let mut last = NetworkError::unreachable(
             url.authority().to_text(),
             "the resolver returned no usable address",
         );
         for address in addresses {
+            let budget = connect_budget(self.timeouts.connect(), deadline)?;
             match TcpStream::connect_timeout(address, budget) {
                 Ok(socket) => return Ok(socket),
                 Err(error) => {
@@ -213,6 +210,7 @@ impl RealHttpTransport {
                 }
             }
         }
+        deadline.check(ProtocolPhase::Connect)?;
         Err(last)
     }
 }
@@ -263,31 +261,87 @@ const fn is_stale(kind: ErrorKind) -> bool {
     )
 }
 
-fn header_failure(error: &io::Error) -> NetworkError {
-    NetworkError::transport(ProtocolPhase::Header, error.to_string())
-}
-
-fn arm_handshake_timeouts(socket: &TcpStream, budget: Duration) -> Result<(), NetworkError> {
-    socket
-        .set_read_timeout(Some(budget))
-        .and_then(|()| socket.set_write_timeout(Some(budget)))
-        .map_err(|error| NetworkError::transport(ProtocolPhase::Handshake, error.to_string()))
-}
-
-/// A phase never gets longer than what is left of the whole exchange, and never
-/// gets zero — a zero timeout means "block forever" to the operating system,
-/// which is the exact failure this module exists to prevent.
-fn clamp(budget: Duration, deadline: &Deadline) -> Duration {
+/// What the next address may take: the connect budget, but never more than is
+/// left of the exchange. A spent deadline ends the walk over addresses.
+fn connect_budget(budget: Duration, deadline: &Deadline) -> Result<Duration, NetworkError> {
     const FLOOR: Duration = Duration::from_millis(1);
+    deadline.check(ProtocolPhase::Connect)?;
     let remaining = deadline.remaining().unwrap_or(FLOOR);
-    budget.min(remaining).max(FLOOR)
+    Ok(budget.min(remaining).max(FLOOR))
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::ErrorKind;
+    use std::io::{ErrorKind, Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+    use std::time::Duration;
 
-    use super::is_stale;
+    use super::{RealHttpTransport, connect_budget, is_stale};
+    use crate::application::ports::HttpTransport;
+    use crate::domain::error::NetworkError;
+    use crate::domain::phase::ProtocolPhase;
+    use crate::domain::request::HttpRequest;
+    use crate::domain::url::Url;
+    use crate::infrastructure::deadline::{Deadline, PhaseTimeouts};
+
+    /// A server that answers one request with `parts`, pausing before each, and
+    /// then holds the connection for as long again as the last pause.
+    fn answering(parts: &'static [(u64, &'static str)]) -> Url {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        thread::spawn(move || {
+            let (mut peer, _) = listener.accept().unwrap();
+            let _ = peer.read(&mut [0; 1024]);
+            for (pause, part) in parts {
+                thread::sleep(Duration::from_millis(*pause));
+                let _ = peer.write_all(part.as_bytes());
+            }
+            thread::sleep(Duration::from_secs(3));
+        });
+        Url::parse(&format!("http://{address}/")).unwrap()
+    }
+
+    /// Head reads wait the head budget and body reads the body budget.
+    #[test]
+    fn each_phase_has_its_own_idle_budget() {
+        let timeouts = PhaseTimeouts::FAST.with_header(Duration::from_millis(500));
+        let transport = RealHttpTransport::new().unwrap().with_timeouts(timeouts);
+
+        let silent = answering(&[]);
+        let error = transport.execute(&HttpRequest::get(silent)).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                NetworkError::Timeout {
+                    phase: ProtocolPhase::Header,
+                    ..
+                }
+            ),
+            "{error}"
+        );
+
+        let slow_body = answering(&[
+            (0, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n"),
+            (1200, "ok"),
+        ]);
+        let answer = transport.execute(&HttpRequest::get(slow_body)).unwrap();
+        assert_eq!(answer.body().as_bytes(), b"ok");
+    }
+
+    #[test]
+    fn the_next_address_gets_only_what_is_left_of_the_exchange() {
+        let ten = Duration::from_secs(10);
+        let left = Duration::from_secs(1);
+        let budget = connect_budget(ten, &Deadline::starting_now(left)).unwrap();
+        assert!(budget <= left, "{budget:?}");
+
+        let spent = Deadline::starting_now(Duration::ZERO);
+        thread::sleep(Duration::from_millis(1));
+        let error = connect_budget(ten, &spent).unwrap_err();
+        assert!(matches!(error, NetworkError::Timeout { .. }), "{error}");
+        assert_eq!(error.phase(), ProtocolPhase::Connect);
+    }
 
     /// A loopback server cannot send a reset on demand, so the kinds are
     /// pinned here.
