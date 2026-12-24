@@ -16,7 +16,7 @@ impl ImageDecoder for PngImageDecoder {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::arithmetic_side_effects)]
 mod tests {
     use graphics::{Color, Framebuffer, PngDecodeError, SurfaceSize};
 
