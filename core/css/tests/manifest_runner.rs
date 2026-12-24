@@ -362,9 +362,7 @@ fn paragraph_of(dom: &DomSnapshot) -> SnapshotId {
 }
 
 fn author_sheet(source: &str) -> StyleSheetSet {
-    parse_stylesheet(source, Origin::Author).unwrap_or_else(|error| {
-        panic!("`{source}` should be readable, got {error}");
-    })
+    parse_stylesheet(source, Origin::Author)
 }
 
 /// The computed style the fixture paragraph ends up with under `source`.
@@ -562,7 +560,7 @@ fn every_property_declared_out_drops_only_its_own_declaration() {
 #[test]
 fn the_cut_holds_through_the_document_collection_path_too() {
     let dom = fixture();
-    let collected = collect_style_sheets(&dom).expect("a document with no CSS is readable");
+    let collected = collect_style_sheets(&dom);
     assert!(
         collected.is_empty(),
         "the fixture carries no `<style>` and no `style=`"

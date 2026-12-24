@@ -20,7 +20,7 @@ fn significant_tokens(source: &str) -> Vec<Token> {
 }
 
 fn author_sheet(source: &str) -> StyleSheetSet {
-    parse_stylesheet(source, Origin::Author).expect("the source is not hostile")
+    parse_stylesheet(source, Origin::Author)
 }
 
 fn note_messages(notes: &ParseNotes) -> Vec<String> {
@@ -398,13 +398,24 @@ fn an_unreadable_value_is_noted_when_it_carries_a_bad_string() {
 }
 
 #[test]
-fn hostile_nesting_is_the_one_failure_that_escapes_as_an_error() {
-    let source = format!("@x {}{}", "{".repeat(40), "}".repeat(40));
-    let error = parse_stylesheet(&source, Origin::Author).expect_err("40 levels is refused");
+fn deep_nesting_in_a_value_keeps_the_declarations_around_it() {
+    let deep = format!("{}{}", "(".repeat(40), ")".repeat(40));
+    let sheets = author_sheet(&format!(
+        "a {{ color: red; width: {deep}; margin-top: 4px }} b {{ color: blue }}"
+    ));
+    assert_eq!(sheets.len(), 2);
+    assert!(sheets.notes().is_empty(), "depth is nothing to note");
 
-    assert_eq!(error.stage(), css::CssStage::Parse);
-    assert!(error.span().is_some(), "the refusal carries a location");
-    assert!(error.to_string().contains("nesting"));
+    let block = parse_inline_style(&format!("color: red; width: {deep}; margin-top: 4px"));
+    assert_eq!(block.len(), 3);
+}
+
+#[test]
+fn a_deeply_nested_skipped_at_rule_block_ends_where_it_closes() {
+    let source = format!("@x {}{} p {{ color: red }}", "{".repeat(40), "}".repeat(40));
+    let sheets = author_sheet(&source);
+    assert_eq!(sheets.len(), 1);
+    assert_note_mentions(&sheets, "`@x`");
 }
 
 #[test]
@@ -419,7 +430,7 @@ fn a_source_that_is_only_noise_parses_to_an_empty_sheet_without_looping() {
 
 #[test]
 fn an_inline_block_parses_without_selector_or_braces() {
-    let block = parse_inline_style("color: #f00; margin-top: 4px").expect("a readable block");
+    let block = parse_inline_style("color: #f00; margin-top: 4px");
     assert_eq!(block.len(), 2);
     assert_eq!(
         block
@@ -431,7 +442,7 @@ fn an_inline_block_parses_without_selector_or_braces() {
 
 #[test]
 fn an_inline_block_drops_an_unsupported_property_and_keeps_the_rest() {
-    let block = parse_inline_style("float: left; color: red").expect("a readable block");
+    let block = parse_inline_style("float: left; color: red");
     assert_eq!(block.len(), 1);
     assert!(block.last_of("color").is_some());
 }

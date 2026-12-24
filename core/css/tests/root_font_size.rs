@@ -53,9 +53,7 @@ impl Page {
     /// [`page`] cascaded with `source` and laid out 800px wide.
     fn new(source: &str) -> Self {
         let dom = page();
-        let sheet = parse_stylesheet(source, Origin::Author)
-            .expect("author CSS parses")
-            .matching_viewport(&viewport());
+        let sheet = parse_stylesheet(source, Origin::Author).matching_viewport(&viewport());
         let styled = UaCascade::new()
             .resolve(&dom, &sheet)
             .expect("cascade resolves");

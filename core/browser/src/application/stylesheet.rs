@@ -8,17 +8,13 @@ pub enum StylesheetRejected {
     /// Its `media=` can never match a screen.
     #[error("media query does not match screen")]
     NeverMatches,
-    /// The text is not a stylesheet.
-    #[error("stylesheet does not parse: {0}")]
-    Unparsable(css::CssError),
 }
 
 /// Parses `text` as an author sheet limited to `media`.
 ///
 /// # Errors
 ///
-/// [`StylesheetRejected`] when `media` can never match a screen or `text` is
-/// not a stylesheet.
+/// [`StylesheetRejected`] when `media` can never match a screen.
 pub fn parse_author_stylesheet(
     text: &str,
     media: &MediaQuery,
@@ -26,8 +22,7 @@ pub fn parse_author_stylesheet(
     if media.is_never() {
         return Err(StylesheetRejected::NeverMatches);
     }
-    let mut sheet =
-        css::parse_stylesheet(text, Origin::Author).map_err(StylesheetRejected::Unparsable)?;
+    let mut sheet = css::parse_stylesheet(text, Origin::Author);
     sheet.apply_media(media);
     tracing::debug!(
         rules = sheet.rules().count(),

@@ -200,7 +200,7 @@ fn render_document<F: FontProvider + 'static>(
     let (snapshot, styled_tree, constraints) =
         trace_span!(target: PHASE, "cascade").in_scope(|| {
             let snapshot = css::snapshot(dom_tree, dom_tree.document());
-            let mut sheets = css::collect_style_sheets(&snapshot)?;
+            let mut sheets = css::collect_style_sheets(&snapshot);
             sheets.absorb(extra_sheets);
             let constraints = make_constraints(surface_size)?;
             // Discharge `@media` conditions against the real viewport before the

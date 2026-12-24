@@ -35,7 +35,7 @@ fn element(tree: &mut dom::DomTree, parent: dom::NodeId, id: &str) -> dom::NodeI
 
 fn layout_boxes(tree: &dom::DomTree, root: dom::NodeId, source: &str) -> css::LayoutBoxTree {
     let dom = snapshot(tree, root);
-    let sheet = parse_stylesheet(source, Origin::Author).expect("author CSS parses");
+    let sheet = parse_stylesheet(source, Origin::Author);
     let styled = UaCascade::new()
         .resolve(&dom, &sheet)
         .expect("cascade resolves");

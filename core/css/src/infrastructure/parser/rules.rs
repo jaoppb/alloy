@@ -7,14 +7,14 @@
 //! recovering *silently* is how a declared cut shrinks unnoticed
 //! (`relatório §2.8:350-354`).
 //!
-//! Exactly one failure is not recoverable and travels out as a `CssError`:
-//! block nesting past [`MAX_NESTING_DEPTH`]. A source that deep is not a
-//! stylesheet, it is the hostile input the fuzz budget of §2.11 exists for, and
-//! refusing it whole is the correct answer.
+//! Nothing here fails. Bracket nesting is counted in a loop, never by
+//! recursion, so a source of any depth is read and no depth is refused; the one
+//! recursion, `@media` into its body, stops at one level because a nested
+//! `@media` is skipped.
 
 use crate::domain::computed::variables::VariableName;
 use crate::domain::declaration::{Declaration, DeclarationBlock, DeclarationValue, Importance};
-use crate::domain::error::{CssError, CssStage, SourceSpan};
+use crate::domain::error::{CssError, SourceSpan};
 use crate::domain::identifier::Identifier;
 use crate::domain::media::MediaQuery;
 use crate::domain::parse_notes::ParseNote;
@@ -22,9 +22,6 @@ use crate::domain::stylesheet_set::{Origin, StyleRule, StyleSheetSet};
 use crate::infrastructure::parser::media::parse_media_prelude;
 use crate::infrastructure::parser::selectors::{ParsedSelectorList, parse_selector_list};
 use crate::infrastructure::parser::token::{Token, TokenStream};
-
-/// How deeply `{`, `(` and `[` may nest before the source is refused whole.
-pub(crate) const MAX_NESTING_DEPTH: usize = 32;
 
 /// Whether the rule list being read is the sheet itself or the body of an
 /// `@media` block — which is what a `}` means at that point.
@@ -50,14 +47,14 @@ pub(crate) fn parse_rule_list(
     tokens: &mut TokenStream,
     origin: Origin,
     sheets: &mut StyleSheetSet,
-) -> Result<(), CssError> {
+) {
     read_rules(
         tokens,
         origin,
         &MediaQuery::always(),
         Nesting::TopLevel,
         sheets,
-    )
+    );
 }
 
 fn read_rules(
@@ -66,20 +63,20 @@ fn read_rules(
     media: &MediaQuery,
     nesting: Nesting,
     sheets: &mut StyleSheetSet,
-) -> Result<(), CssError> {
+) {
     loop {
         tokens.skip_whitespace();
         let span = tokens.peek_span();
         let Some(token) = tokens.peek().cloned() else {
             note_unterminated_block(nesting, span, sheets);
-            return Ok(());
+            return;
         };
         let Some(state) = brace_state(tokens, nesting, &token, span, sheets) else {
-            read_one_rule(tokens, origin, media, &token, sheets)?;
+            read_one_rule(tokens, origin, media, &token, sheets);
             continue;
         };
         if state == ListState::Finished {
-            return Ok(());
+            return;
         }
     }
 }
@@ -90,11 +87,12 @@ fn read_one_rule(
     media: &MediaQuery,
     token: &Token,
     sheets: &mut StyleSheetSet,
-) -> Result<(), CssError> {
+) {
     let Token::AtKeyword(name) = token else {
-        return qualified_rule(tokens, origin, media, sheets);
+        qualified_rule(tokens, origin, media, sheets);
+        return;
     };
-    at_rule(tokens, origin, media, name, sheets)
+    at_rule(tokens, origin, media, name, sheets);
 }
 
 /// End of source inside an `@media` body: recoverable, but worth saying.
@@ -138,14 +136,15 @@ fn at_rule(
     media: &MediaQuery,
     name: &str,
     sheets: &mut StyleSheetSet,
-) -> Result<(), CssError> {
+) {
     let span = tokens.peek_span();
     tokens.advance();
     if !name.eq_ignore_ascii_case("media") || !media.is_always() {
         sheets.push_note(ParseNote::new(unsupported_at_rule(name, media), span));
-        return skip_at_rule(tokens, sheets);
+        skip_at_rule(tokens, sheets);
+        return;
     }
-    media_rule(tokens, origin, span, sheets)
+    media_rule(tokens, origin, span, sheets);
 }
 
 fn unsupported_at_rule(name: &str, media: &MediaQuery) -> String {
@@ -160,18 +159,22 @@ fn media_rule(
     origin: Origin,
     span: SourceSpan,
     sheets: &mut StyleSheetSet,
-) -> Result<(), CssError> {
+) {
     tokens.skip_whitespace();
     let query = match parse_media_prelude(tokens) {
         Ok(query) => query,
-        Err(error) => return skip_unreadable(tokens, &error, span, sheets),
+        Err(error) => {
+            skip_unreadable(tokens, &error, span, sheets);
+            return;
+        }
     };
     if tokens.peek() != Some(&Token::OpenBrace) {
         sheets.push_note(ParseNote::new("`@media` prelude has no block", span));
-        return skip_at_rule(tokens, sheets);
+        skip_at_rule(tokens, sheets);
+        return;
     }
     tokens.advance();
-    read_rules(tokens, origin, &query, Nesting::Block, sheets)
+    read_rules(tokens, origin, &query, Nesting::Block, sheets);
 }
 
 /// Records why a construct was refused, then consumes it.
@@ -180,65 +183,51 @@ fn skip_unreadable(
     error: &CssError,
     span: SourceSpan,
     sheets: &mut StyleSheetSet,
-) -> Result<(), CssError> {
+) {
     sheets.push_note(ParseNote::new(error.to_string(), span));
-    skip_at_rule(tokens, sheets)
+    skip_at_rule(tokens, sheets);
 }
 
 /// Consumes the rest of a rule: its block if it has one, otherwise up to and
 /// including its `;` (CSS Syntax L3 §5.4.2).
-fn skip_at_rule(tokens: &mut TokenStream, sheets: &mut StyleSheetSet) -> Result<(), CssError> {
+fn skip_at_rule(tokens: &mut TokenStream, sheets: &mut StyleSheetSet) {
     while let Some(token) = tokens.peek().cloned() {
         if token == Token::CloseBrace {
-            return Ok(());
+            return;
         }
         if token == Token::OpenBrace {
-            return skip_block(tokens, sheets);
+            skip_block(tokens, sheets);
+            return;
         }
         tokens.advance();
         if token == Token::Semicolon {
-            return Ok(());
+            return;
         }
     }
-    Ok(())
 }
 
-/// Consumes a balanced `{ … }`, refusing a source nested past
-/// [`MAX_NESTING_DEPTH`].
-fn skip_block(tokens: &mut TokenStream, sheets: &mut StyleSheetSet) -> Result<(), CssError> {
+/// Consumes a balanced `{ … }`.
+fn skip_block(tokens: &mut TokenStream, sheets: &mut StyleSheetSet) {
     let span = tokens.peek_span();
     let mut depth: usize = 0;
-    while let Some(token) = tokens.peek().cloned() {
-        depth = adjust_depth(depth, &token, span)?;
+    while let Some(token) = tokens.peek() {
+        depth = adjust_depth(depth, token);
         tokens.advance();
         if depth == 0 {
-            return Ok(());
+            return;
         }
     }
     sheets.push_note(ParseNote::new("unterminated block skipped", span));
-    Ok(())
 }
 
-fn adjust_depth(depth: usize, token: &Token, span: SourceSpan) -> Result<usize, CssError> {
+fn adjust_depth(depth: usize, token: &Token) -> usize {
     if token.opens().is_some() {
-        return deepen(depth, span);
+        return depth.saturating_add(1);
     }
     if token.closes().is_some() {
-        return Ok(depth.saturating_sub(1));
+        return depth.saturating_sub(1);
     }
-    Ok(depth)
-}
-
-fn deepen(depth: usize, span: SourceSpan) -> Result<usize, CssError> {
-    let deeper = depth.saturating_add(1);
-    if deeper > MAX_NESTING_DEPTH {
-        return Err(CssError::unsupported(
-            CssStage::Parse,
-            format!("block nesting deeper than {MAX_NESTING_DEPTH} is refused"),
-        )
-        .with_span(span));
-    }
-    Ok(deeper)
+    depth
 }
 
 // ---- qualified rules ----------------------------------------------------
@@ -249,22 +238,25 @@ fn qualified_rule(
     origin: Origin,
     media: &MediaQuery,
     sheets: &mut StyleSheetSet,
-) -> Result<(), CssError> {
+) {
     let span = tokens.peek_span();
     let parsed = match parse_selector_list(tokens) {
         Ok(parsed) => parsed,
-        Err(error) => return skip_unreadable(tokens, &error, span, sheets),
+        Err(error) => {
+            skip_unreadable(tokens, &error, span, sheets);
+            return;
+        }
     };
     note_skipped_selectors(&parsed, span, sheets);
     if tokens.peek() != Some(&Token::OpenBrace) {
         sheets.push_note(ParseNote::new("a rule needs a `{` block", span));
-        return skip_at_rule(tokens, sheets);
+        skip_at_rule(tokens, sheets);
+        return;
     }
     tokens.advance();
-    let declarations = read_declaration_block(tokens, sheets)?;
+    let declarations = read_declaration_block(tokens, sheets);
     let rule = StyleRule::new(parsed.into_list(), declarations).with_media(media.clone());
     sheets.push_rule(origin, rule);
-    Ok(())
 }
 
 /// A comma group that kept some selectors and dropped others records one note
@@ -286,19 +278,19 @@ fn note_skipped_selectors(
 pub(crate) fn read_declaration_block(
     tokens: &mut TokenStream,
     sheets: &mut StyleSheetSet,
-) -> Result<DeclarationBlock, CssError> {
+) -> DeclarationBlock {
     let mut block = DeclarationBlock::new();
     loop {
         tokens.skip_whitespace();
         let span = tokens.peek_span();
         let Some(token) = tokens.peek().cloned() else {
-            return Ok(block);
+            return block;
         };
         if token == Token::CloseBrace {
             tokens.advance();
-            return Ok(block);
+            return block;
         }
-        read_block_entry(tokens, &token, span, &mut block, sheets)?;
+        read_block_entry(tokens, &token, span, &mut block, sheets);
     }
 }
 
@@ -308,17 +300,17 @@ fn read_block_entry(
     span: SourceSpan,
     block: &mut DeclarationBlock,
     sheets: &mut StyleSheetSet,
-) -> Result<(), CssError> {
+) {
     if token == &Token::Semicolon {
         tokens.advance();
-        return Ok(());
+        return;
     }
     let Token::Ident(name) = token else {
         sheets.push_note(ParseNote::new("a declaration needs a property name", span));
         skip_to_declaration_end(tokens);
-        return Ok(());
+        return;
     };
-    read_declaration(tokens, name, span, block, sheets)
+    read_declaration(tokens, name, span, block, sheets);
 }
 
 /// One `property: value` pair. An unsupported property, a missing `:` or an
@@ -329,18 +321,17 @@ fn read_declaration(
     span: SourceSpan,
     block: &mut DeclarationBlock,
     sheets: &mut StyleSheetSet,
-) -> Result<(), CssError> {
+) {
     tokens.advance();
     tokens.skip_whitespace();
     if tokens.peek() != Some(&Token::Colon) {
         sheets.push_note(ParseNote::new(format!("`{name}` has no `:` value"), span));
         skip_to_declaration_end(tokens);
-        return Ok(());
+        return;
     }
     tokens.advance();
-    let value = read_declaration_value(tokens, sheets)?;
+    let value = read_declaration_value(tokens, sheets);
     push_declaration(name, &value, span, block, sheets);
-    Ok(())
 }
 
 fn push_declaration(
@@ -413,23 +404,20 @@ fn strip_important(value: &str) -> Option<&str> {
 
 /// The value text up to the `;` or `}` that ends the declaration, rebuilt from
 /// its tokens. Balanced `(` / `[` nesting is respected, so `url(a;b)` survives.
-fn read_declaration_value(
-    tokens: &mut TokenStream,
-    sheets: &mut StyleSheetSet,
-) -> Result<String, CssError> {
+fn read_declaration_value(tokens: &mut TokenStream, sheets: &mut StyleSheetSet) -> String {
     let span = tokens.peek_span();
     let mut text = String::new();
     let mut depth: usize = 0;
     while let Some(token) = tokens.peek().cloned() {
         if ends_declaration(&token, depth) {
-            return Ok(finish_declaration_value(tokens, text, sheets));
+            return finish_declaration_value(tokens, text, sheets);
         }
-        depth = adjust_depth(depth, &token, span)?;
+        depth = adjust_depth(depth, &token);
         tokens.advance();
         text.push_str(&token.to_string());
     }
     note_bad_tokens(&text, span, sheets);
-    Ok(text)
+    text
 }
 
 const fn ends_declaration(token: &Token, depth: usize) -> bool {

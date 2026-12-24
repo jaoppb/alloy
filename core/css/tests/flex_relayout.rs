@@ -41,7 +41,7 @@ struct Laid {
 impl Laid {
     fn of(tree: &dom::DomTree, source: &str) -> Self {
         let dom = snapshot(tree, tree.document());
-        let sheet = parse_stylesheet(source, Origin::Author).expect("author CSS parses");
+        let sheet = parse_stylesheet(source, Origin::Author);
         let styled = UaCascade::new()
             .resolve(&dom, &sheet)
             .expect("cascade resolves");

@@ -17,7 +17,6 @@ use core::fmt::Write;
 use crate::domain::declaration::DeclarationBlock;
 use crate::domain::dimension_value::DimensionValue;
 use crate::domain::dom_snapshot::{DomSnapshot, NodeRef, SnapshotNodeKind};
-use crate::domain::error::CssError;
 use crate::domain::input_type::InputType;
 use crate::domain::stylesheet_set::{Origin, StyleSheetSet};
 use crate::infrastructure::parser::{
@@ -26,45 +25,41 @@ use crate::infrastructure::parser::{
 
 /// Every author rule and inline block the document carries, in document order.
 ///
-/// The `Err` is the one a stylesheet parse raises — hostile nesting
-/// (`infrastructure/parser/rules.rs`). Everything else recovered from is a
+/// It cannot fail: whatever the parser recovered from is a
 /// [`crate::ParseNote`] on the returned set.
-pub fn collect_style_sheets(snapshot: &DomSnapshot) -> Result<StyleSheetSet, CssError> {
+#[must_use]
+pub fn collect_style_sheets(snapshot: &DomSnapshot) -> StyleSheetSet {
     let mut sheets = StyleSheetSet::new();
     for id in snapshot.nodes_in_document_order() {
-        collect_from_node(snapshot, id, &mut sheets)?;
+        collect_from_node(snapshot, id, &mut sheets);
     }
-    Ok(sheets)
+    sheets
 }
 
 fn collect_from_node(
     snapshot: &DomSnapshot,
     id: crate::domain::dom_snapshot::SnapshotId,
     sheets: &mut StyleSheetSet,
-) -> Result<(), CssError> {
+) {
     let Some(node) = snapshot.node(id) else {
-        return Ok(());
+        return;
     };
-    collect_presentational_hints(node, sheets)?;
-    collect_inline_block(node, sheets)?;
-    collect_style_element(snapshot, node, sheets)
+    collect_presentational_hints(node, sheets);
+    collect_inline_block(node, sheets);
+    collect_style_element(snapshot, node, sheets);
 }
 
 /// Element presentational hints mapped to author declarations (CSS Cascade L4 §4.2, HTML §15.3.7).
-fn collect_presentational_hints(
-    node: NodeRef<'_>,
-    sheets: &mut StyleSheetSet,
-) -> Result<(), CssError> {
+fn collect_presentational_hints(node: NodeRef<'_>, sheets: &mut StyleSheetSet) {
     let mut declarations = String::new();
     append_tag_hints(node, &mut declarations);
     if declarations.is_empty() {
-        return Ok(());
+        return;
     }
-    let block = parse_inline_style_recording(&declarations, sheets)?;
+    let block = parse_inline_style_recording(&declarations, sheets);
     if !block.is_empty() {
         sheets.push_presentational_hint(node.id(), block);
     }
-    Ok(())
 }
 
 fn append_tag_hints(node: NodeRef<'_>, declarations: &mut String) {
@@ -170,13 +165,12 @@ fn append_hint_dimension(value: Option<&str>, property: &str, target: &mut Strin
 }
 
 /// One element's `style=` attribute.
-fn collect_inline_block(node: NodeRef<'_>, sheets: &mut StyleSheetSet) -> Result<(), CssError> {
+fn collect_inline_block(node: NodeRef<'_>, sheets: &mut StyleSheetSet) {
     let Some(source) = node.attribute(html::AttributeName::style().as_str()) else {
-        return Ok(());
+        return;
     };
-    let block = parse_inline_style_recording(source, sheets)?;
+    let block = parse_inline_style_recording(source, sheets);
     push_inline_block(node, block, sheets);
-    Ok(())
 }
 
 /// An empty `style=""` is not an inline block — recording one would make every
@@ -189,20 +183,15 @@ fn push_inline_block(node: NodeRef<'_>, block: DeclarationBlock, sheets: &mut St
 }
 
 /// One `<style>` element's text content, gated by its `media=` attribute if present.
-fn collect_style_element(
-    snapshot: &DomSnapshot,
-    node: NodeRef<'_>,
-    sheets: &mut StyleSheetSet,
-) -> Result<(), CssError> {
+fn collect_style_element(snapshot: &DomSnapshot, node: NodeRef<'_>, sheets: &mut StyleSheetSet) {
     if node.tag() != Some(&html::TagName::Style) {
-        return Ok(());
+        return;
     }
     let media = parse_media_attribute(node.attribute(html::AttributeName::media().as_str()));
     let source = style_element_text(snapshot, node);
-    let mut parsed = parse_stylesheet(&source, Origin::Author)?;
+    let mut parsed = parse_stylesheet(&source, Origin::Author);
     parsed.apply_media(&media);
     sheets.absorb(parsed);
-    Ok(())
 }
 
 /// The concatenated character data of a `<style>` element's text children. A

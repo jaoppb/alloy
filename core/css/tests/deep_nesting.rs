@@ -171,7 +171,7 @@ fn flex_containers_and_inline_blocks_nested_in_each_other_lay_out_at_any_depth()
 fn offsets_accumulate_once_per_level() {
     let tree = nested(&[("div", "position:relative; left:1px")], 1_000);
     let dom = snapshot(&tree, tree.document());
-    let sheets = collect_style_sheets(&dom).unwrap();
+    let sheets = collect_style_sheets(&dom);
     let styled = UaCascade::new().resolve(&dom, &sheets).unwrap();
     let boxes = lay_out(&styled);
     let innermost = boxes

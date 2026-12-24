@@ -104,7 +104,7 @@ fn resolve(inline: &str) -> (DomSnapshot, StyledTree) {
     )
     .unwrap();
     let dom = snapshot(&tree, root);
-    let sheets = collect_style_sheets(&dom).expect("the document's CSS is readable");
+    let sheets = collect_style_sheets(&dom);
     let styled = UaCascade::new()
         .resolve(&dom, &sheets)
         .expect("the cascade resolves");

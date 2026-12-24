@@ -85,7 +85,7 @@ impl Resolved {
     fn new(sheet: &str, inline: InlineStyles<'_>) -> Self {
         let (tree, root) = document(sheet, inline);
         let dom = snapshot(&tree, root);
-        let sheets = collect_style_sheets(&dom).expect("the document's CSS is readable");
+        let sheets = collect_style_sheets(&dom);
         let styled = UaCascade::new()
             .resolve(&dom, &sheets)
             .expect("the cascade resolves");

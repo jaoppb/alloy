@@ -46,14 +46,6 @@ pub struct UaCascade {
 
 impl UaCascade {
     /// Parses `assets/ua.css` once.
-    ///
-    /// The embedded sheet is a startup-time invariant this crate owns end to
-    /// end: it ships inside the compiled binary (`include_str!`), so a parse
-    /// failure here means the workspace itself cannot build a working
-    /// `core/css`, not that a caller supplied bad input. That is exactly the
-    /// "genuinely impossible state" `.expect()` carve-out `CLAUDE.md`
-    /// documents for `core/dom` and `core/engine` — there is no caller-facing
-    /// `Result` to push a failure like this into.
     #[must_use]
     pub fn new() -> Self {
         let ua_rules = parse_ua_sheet();
@@ -70,14 +62,8 @@ impl UaCascade {
     }
 }
 
-// `assets/ua.css` is `include_str!`-embedded, so a parse failure here is a
-// defect in this crate's own shipped asset, never caller input — the
-// "genuinely impossible state" `.expect()` carve-out `CLAUDE.md` documents
-// for `core/dom` / `core/engine`.
-#[allow(clippy::expect_used)]
 fn parse_ua_sheet() -> StyleSheetSet {
     parse_stylesheet(UA_SHEET_SOURCE, Origin::UserAgent)
-        .expect("core/css/assets/ua.css ships with this crate and must always parse")
 }
 
 impl Default for UaCascade {
