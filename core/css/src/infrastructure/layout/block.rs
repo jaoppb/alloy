@@ -34,6 +34,7 @@ use crate::domain::dom_snapshot::{ChildIds, SnapshotId};
 use crate::domain::error::CssError;
 use crate::domain::layout_box_tree::{LayoutBoxTree, LayoutBoxTreeBuilder};
 use crate::domain::length::Length;
+use crate::domain::replaced::DeclaredSize;
 use crate::domain::styled_tree::{StyledNode, StyledTree};
 use crate::domain::viewport::ViewportConstraints;
 use crate::infrastructure::layout::box_model::{self, BoxMetrics, DEFAULT_FONT_SIZE};
@@ -179,7 +180,13 @@ impl<'tree, M: TextMeasurer> BoxFrame<'tree, M> {
         let style = node.style();
         let font_size = box_model::font_size_of(style, input.parent_font_size());
         let metrics = box_model::resolve(style, font_size, input.containing_width())?;
-        let replaced = OwnBox::of(context, node).replaced_box(metrics);
+        let authored = DeclaredSize::new(metrics.width(), metrics.height());
+        // A size forced on a replaced box carries its ratio to the other axis.
+        let forced = DeclaredSize::new(
+            input.forced_content_width().or_else(|| metrics.width()),
+            input.forced_content_height().or_else(|| metrics.height()),
+        );
+        let replaced = OwnBox::of(context, node).replaced_box(forced, authored);
         let content_width = input
             .forced_content_width()
             .or_else(|| replaced.map(ReplacedBox::width))
@@ -452,13 +459,13 @@ fn assemble<M: TextMeasurer>(
         CollapsedMargin::from_length(margin.bottom()),
         children.trailing_margin(),
     );
-    let content_height = used_content_height(
-        resolved.replaced_height(),
-        &children,
-        metrics,
-        input,
-        children_offset.saturating_add(trailing_extra),
-    );
+    let natural_height = resolved.replaced_height().unwrap_or_else(|| {
+        children
+            .height()
+            .saturating_add(children_offset)
+            .saturating_add(trailing_extra)
+    });
+    let content_height = definite_content_height(metrics, input).unwrap_or(natural_height);
     let flow = flow_of(&children, metrics, content_height, input, child_margins);
     let fragments = assemble_fragments(
         context,
@@ -478,7 +485,8 @@ fn assemble<M: TextMeasurer>(
         collapsed_pair(flow, top_margin, bottom_margin),
         flow,
         fragments,
-    ))
+    )
+    .with_natural_height(natural_height))
 }
 
 /// Whether a box's children's margins may adjoin its own (CSS 2.1 §8.3.1).
@@ -528,7 +536,7 @@ fn child_margins_of<M: TextMeasurer>(
 /// `visible` (CSS Overflow L3 §3.3), so its used value is `visible` — the
 /// common `body { overflow-x: hidden }` must not stop its margins collapsing.
 /// Its computed value, which its children inherit, is untouched.
-fn is_scroll_container(node: &StyledNode, parent: &StyledNode) -> bool {
+pub(crate) fn is_scroll_container(node: &StyledNode, parent: &StyledNode) -> bool {
     let gives_overflow_to_viewport =
         node.is_body_of_root() && parent.style().overflow() == OverflowStyle::initial();
     node.style().overflow().is_scroll_container() && !gives_overflow_to_viewport
@@ -571,21 +579,6 @@ const fn bottom_arrangement(
         return (own.adjoin(trailing), Au::ZERO);
     }
     (own, trailing.resolve())
-}
-
-/// A forced height (a flex item) wins over a declared one, which wins over a
-/// replaced box's own height, which wins over the height the children
-/// produced.
-fn used_content_height(
-    replaced_height: Option<Au>,
-    children: &ContentFlow,
-    metrics: BoxMetrics,
-    input: BlockInput,
-    escaping: Au,
-) -> Au {
-    definite_content_height(metrics, input)
-        .or(replaced_height)
-        .unwrap_or_else(|| children.height().saturating_add(escaping))
 }
 
 /// Whether this box's own top and bottom margins end up adjoining: nothing of
@@ -689,7 +682,7 @@ fn keep_if_boxed(kept: &mut Vec<SnapshotId>, styled: &StyledNode, child: Snapsho
 /// forming an anonymous block, one block-level box, or — for a childless node
 /// carrying text of its own (an `<input>` label) — that text as the container's
 /// only line content.
-enum Segment {
+pub(crate) enum Segment {
     Inline(Vec<InlineItem>),
     Block(SnapshotId),
     OwnText(SnapshotId),
@@ -698,7 +691,7 @@ enum Segment {
 /// Splits the in-flow children into runs of inline-level boxes and single
 /// block-level boxes, in document order. A node carrying text of its own
 /// contributes itself, so it still gets a line box.
-fn segments_of<M: TextMeasurer>(
+pub(crate) fn segments_of<M: TextMeasurer>(
     context: &LayoutContext<'_, M>,
     node: &StyledNode,
 ) -> Result<Vec<Segment>, CssError> {

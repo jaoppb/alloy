@@ -35,6 +35,7 @@ use crate::infrastructure::layout::box_model;
 use crate::infrastructure::layout::context::{BlockInput, BlockResult, ContentFlow, LayoutContext};
 use crate::infrastructure::layout::driver::{Request, Step};
 use crate::infrastructure::layout::fragment::rect_at;
+use crate::infrastructure::layout::intrinsic::Span;
 
 /// The one space a collapsed run of white space becomes.
 const COLLAPSED_SPACE: &str = " ";
@@ -185,6 +186,30 @@ impl InlineFlow {
         }
     }
 
+    /// Walks the run for its intrinsic widths instead of laying it out: an
+    /// atomic inline is as wide as its own widths, which are asked for.
+    pub fn measure<M: TextMeasurer>(
+        &mut self,
+        context: &LayoutContext<'_, M>,
+    ) -> Result<Step<Span>, CssError> {
+        loop {
+            let Some((node_id, input)) = self.pending.pop() else {
+                if self.start_next_item() {
+                    continue;
+                }
+                return Ok(Step::Done(run_widths(&self.run.pieces, &self.run.narrow)));
+            };
+            if let Some(input) = collect(context, node_id, input, self)? {
+                let Some(widths) = context.widths(node_id) else {
+                    self.pending.push((node_id, input));
+                    let font_size = input.parent_font_size();
+                    return Ok(Step::Need(Request::Widths(node_id, font_size)));
+                };
+                push_measured_atom(context.node(node_id)?, widths.outer(), &mut self.run);
+            }
+        }
+    }
+
     fn start_next_item(&mut self) -> bool {
         let Some(item) = self.items.get(self.started).copied() else {
             return false;
@@ -242,6 +267,8 @@ struct Run {
     pieces: Vec<Piece>,
     atoms: Atoms,
     walk: Walk,
+    /// The min-content width of each atomic inline, when measuring.
+    narrow: BTreeMap<SnapshotId, Au>,
 }
 
 impl Run {
@@ -250,6 +277,7 @@ impl Run {
             pieces: Vec::new(),
             atoms: Atoms::new(),
             walk: Walk::unbounded(),
+            narrow: BTreeMap::new(),
         }
     }
 }
@@ -340,6 +368,56 @@ fn push_atom(styled: &StyledNode, result: BlockResult, run: &mut Run) {
         text: None,
     });
     run.atoms.insert(node_id, result);
+}
+
+/// An atomic inline measured but not laid out: its piece is as wide as its
+/// max-content margin box.
+fn push_measured_atom(styled: &StyledNode, widths: Span, run: &mut Run) {
+    let node = styled.node();
+    run.narrow.insert(node, widths.min);
+    run.pieces.push(Piece {
+        node,
+        kind: PieceKind::Atomic,
+        metrics: TextMetrics::new(widths.max, Au::ZERO),
+        white_space: styled.style().white_space(),
+        text: None,
+    });
+}
+
+/// The widest line of `pieces` when none has to wrap, and when every one wraps
+/// wherever it may, with each atomic inline at its `narrow` width.
+fn run_widths(pieces: &[Piece], narrow: &BTreeMap<SnapshotId, Au>) -> Span {
+    let narrowed: Vec<Piece> = pieces
+        .iter()
+        .map(|piece| {
+            let mut piece = piece.clone();
+            if let Some(width) = narrow.get(&piece.node) {
+                piece.metrics = TextMetrics::new(*width, Au::ZERO);
+            }
+            piece
+        })
+        .collect();
+    Span {
+        min: widest_line(&narrowed, Au::ZERO),
+        max: widest_line(pieces, Au::from_raw(i32::MAX)),
+    }
+}
+
+fn widest_line(pieces: &[Piece], limit: Au) -> Au {
+    fill_lines(pieces, limit)
+        .iter()
+        .fold(Au::ZERO, |widest, line| widest.larger(line.width))
+}
+
+/// The intrinsic widths of the text a childless node carries itself.
+pub fn own_text_widths<M: TextMeasurer>(
+    context: &LayoutContext<'_, M>,
+    node_id: SnapshotId,
+    font_size: Au,
+) -> Result<Span, CssError> {
+    let mut pieces = Vec::new();
+    collect_text(context, context.node(node_id)?, font_size, &mut pieces)?;
+    Ok(run_widths(&pieces, &BTreeMap::new()))
 }
 
 /// A `<br>` ends its line like a `\n` under `white-space: pre`, its strut set

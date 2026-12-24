@@ -331,3 +331,13 @@ CSS Flexbox L1 §4: a flex container wraps each contiguous run of child text in 
 whatever its `white-space`. The anonymous item is sized by its content (max-content width in a `row`, wrapped height in
 a `column`) and never shrinks below its min-content size. A consumer drops nothing; a replacement adapter has to group
 and drop text the same way.
+
+### `21 → 22` — Issue #441: content-based flex item sizes
+
+No signature changes. `BlockLayout` sizes a flex item with `flex-basis: auto` and no main size from its content
+(max-content width in a `row`, laid-out height in a `column`; a replaced element's natural size and ratio), and never
+flexes an item below its automatic minimum (CSS Flexbox L1 §4.5): its min-content size capped by a declared size, zero
+for a scroll container, or a declared `min-width` / `min-height`. An item with an explicit size therefore changes only
+where its content used to overflow it. Shrink-to-fit, for an `inline-block` and for a non-`stretch` auto-width item of a
+`column`, is `min(max-content, max(min-content, available))`, so a block inside no longer fills the line. A consumer
+drops nothing; a replacement adapter has to size items the same way.

@@ -4,15 +4,18 @@
 //! It holds text only, so it is measured and laid out on the spot: no box of it
 //! is ever asked of the [`driver`](super::super::driver), and nothing nests.
 
+use std::collections::BTreeMap;
+
 use graphics::Au;
 
-use super::{Atoms, Emitter, Piece, collect_text, fill_lines, place_run};
+use super::{Atoms, Emitter, Piece, collect_text, place_run, run_widths};
 use crate::application::ports::TextMeasurer;
 use crate::domain::computed::inline_style::TextAlign;
 use crate::domain::dom_snapshot::SnapshotId;
 use crate::domain::error::CssError;
 use crate::infrastructure::layout::box_model;
 use crate::infrastructure::layout::context::{ContentFlow, LayoutContext};
+use crate::infrastructure::layout::intrinsic::Span;
 
 /// The segmented, measured text of the run.
 pub struct TextSequence {
@@ -37,21 +40,10 @@ impl TextSequence {
         Ok(Self { nodes, pieces })
     }
 
-    /// The width of the text when no line has to wrap.
-    pub fn max_content_width(&self) -> Au {
-        self.widest_line(Au::from_raw(i32::MAX))
-    }
-
-    /// The width of the text when every line wraps wherever it may: its
-    /// longest word, or longest line under a `white-space` that never wraps.
-    pub fn min_content_width(&self) -> Au {
-        self.widest_line(Au::ZERO)
-    }
-
-    fn widest_line(&self, limit: Au) -> Au {
-        fill_lines(&self.pieces, limit)
-            .iter()
-            .fold(Au::ZERO, |widest, line| widest.larger(line.width))
+    /// The text's min-content width — its longest word, or longest line under
+    /// a `white-space` that never wraps — and its max-content width.
+    pub fn widths(&self) -> Span {
+        run_widths(&self.pieces, &BTreeMap::new())
     }
 
     /// The height of the text wrapped at `width`.
