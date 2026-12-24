@@ -68,8 +68,8 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
   decision, #154, and the "stays optional" outcome of #347): #151 shipped it as an opt-in, #347 measured sccache
   **0.19.0** and nothing cleared the bar, and #365 re-measured on **0.21.0** where it does. The default shell's
   `shellHook` runs `export RUSTC_WRAPPER="${RUSTC_WRAPPER-sccache}"`: `export RUSTC_WRAPPER=` (empty) opts out, any
-  other value is kept. The other shells (CI) are untouched and keep their per-job cargo caches (PR #342). There is no
-  `build.rustc-wrapper` in `.cargo/config.toml`.
+  other value is kept. The other shells (CI) are untouched (in CI only `test`, `hook-benchmark` and `fuzz` keep a cargo
+  cache, see below). There is no `build.rustc-wrapper` in `.cargo/config.toml`.
 
 - sccache comes from the main `nixpkgs` input (#365), which provides 0.21.0 since #365 moved it to nixos-unstable
   `0e38b80`; #365 needs ≥ 0.20, so a `nixpkgs` bump must not take it back below that.
