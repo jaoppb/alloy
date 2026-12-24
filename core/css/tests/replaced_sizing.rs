@@ -610,7 +610,10 @@ fn an_image_item_stretches_to_the_line_like_any_item() {
 
 #[test]
 fn a_column_image_item_follows_its_alignment() {
-    let start = flex_image("flex-direction:column;align-items:flex-start;width:400px", "");
+    let start = flex_image(
+        "flex-direction:column;align-items:flex-start;width:400px",
+        "",
+    );
     let stretched = flex_image("flex-direction:column;width:400px", "");
 
     assert_eq!(start.content_px("img"), (200, 100));

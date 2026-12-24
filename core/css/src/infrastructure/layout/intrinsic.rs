@@ -83,9 +83,7 @@ impl Widths {
 
     /// The shrink-to-fit content width in `available` (CSS 2.1 §10.3.5).
     pub fn fit(self, available: Au) -> Au {
-        available
-            .larger(self.content.min)
-            .smaller(self.content.max)
+        available.larger(self.content.min).smaller(self.content.max)
     }
 }
 
@@ -143,7 +141,9 @@ impl WidthsFrame {
         let mut frame = Self {
             node: node_id,
             font_size,
-            around: margin.horizontal().saturating_add(metrics.inner_horizontal()),
+            around: margin
+                .horizontal()
+                .saturating_add(metrics.inner_horizontal()),
             declared: definite_width(style, metrics),
             content: Span::default(),
             work: Work::Nothing,
@@ -283,7 +283,10 @@ impl FlexWork {
                     return Ok(Some(Request::Widths(child, font_size)));
                 };
                 let style = context.node(child)?.style();
-                self.add(content, contribution(self.combine, style, font_size, widths)?);
+                self.add(
+                    content,
+                    contribution(self.combine, style, font_size, widths)?,
+                );
                 self.asked = None;
             }
             match self.children.next() {

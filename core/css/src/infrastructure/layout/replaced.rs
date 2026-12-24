@@ -72,11 +72,7 @@ impl OwnBox {
     /// content (its own or its `alt` text). `authored` — what the author
     /// declared, without any size a container forces — decides whether a
     /// loading resource can still change the box.
-    pub fn replaced_box(
-        self,
-        sizes: DeclaredSize,
-        authored: DeclaredSize,
-    ) -> Option<ReplacedBox> {
+    pub fn replaced_box(self, sizes: DeclaredSize, authored: DeclaredSize) -> Option<ReplacedBox> {
         let Self::Replaced(replaced, resource) = self else {
             return None;
         };

@@ -111,10 +111,12 @@ impl<'tree, M: TextMeasurer> FlexFrame<'tree, M> {
             let next = match self {
                 Self::Empty => return Ok(Step::Done(ContentFlow::empty())),
                 Self::Placing(placing) => return placing.resume(answer),
-                Self::Sizing(sizing) => match sizing.items.resume(sizing.flex_ctx, answer.take())? {
-                    Step::Need(request) => return Ok(Step::Need(request)),
-                    Step::Done(items) => Self::Measuring(sizing.measuring(&items)),
-                },
+                Self::Sizing(sizing) => {
+                    match sizing.items.resume(sizing.flex_ctx, answer.take())? {
+                        Step::Need(request) => return Ok(Step::Need(request)),
+                        Step::Done(items) => Self::Measuring(sizing.measuring(&items)),
+                    }
+                }
                 Self::Measuring(measuring) => match measuring.resume(answer.take())? {
                     Step::Need(request) => return Ok(Step::Need(request)),
                     Step::Done(()) => Self::Placing(measuring.finish()),
