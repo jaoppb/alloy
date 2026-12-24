@@ -114,15 +114,15 @@ fn map_wheel(delta: winit::event::MouseScrollDelta) -> Option<WindowEvent> {
     map_window_event(event, &mut KeyboardState::default())
 }
 
-fn offset(x: f64, y: f64) -> ScrollOffset {
+const fn offset(x: f64, y: f64) -> ScrollOffset {
     ScrollOffset::new(x, y).unwrap()
 }
 
-fn lines(x: f32, y: f32) -> winit::event::MouseScrollDelta {
+const fn lines(x: f32, y: f32) -> winit::event::MouseScrollDelta {
     winit::event::MouseScrollDelta::LineDelta(x, y)
 }
 
-fn pixels(x: f64, y: f64) -> winit::event::MouseScrollDelta {
+const fn pixels(x: f64, y: f64) -> winit::event::MouseScrollDelta {
     winit::event::MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(x, y))
 }
 
