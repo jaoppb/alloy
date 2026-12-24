@@ -6,7 +6,7 @@ use graphics::Au;
 /// The range a content size is clamped into. The minimum wins over a smaller
 /// maximum.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Limits {
+pub struct Limits {
     min: Au,
     max: Option<Au>,
 }
@@ -38,7 +38,7 @@ impl Limits {
 
 /// The [`Limits`] of both axes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct SizeLimits {
+pub struct SizeLimits {
     pub width: Limits,
     pub height: Limits,
 }

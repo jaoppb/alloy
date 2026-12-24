@@ -406,7 +406,7 @@ fn definite_width(style: &ComputedStyle, metrics: BoxMetrics) -> Option<Au> {
     metrics.width().filter(|_| !is_percentage(style.width()))
 }
 
-fn is_percentage(sizing: Sizing) -> bool {
+const fn is_percentage(sizing: Sizing) -> bool {
     matches!(sizing, Sizing::Fixed(length) if length.is_percentage())
 }
 

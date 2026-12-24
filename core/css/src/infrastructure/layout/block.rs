@@ -484,11 +484,13 @@ fn assemble<M: TextMeasurer>(
             .saturating_add(children_offset)
             .saturating_add(trailing_extra)
     });
-    let content_height = match resolved.replaced_height() {
-        Some(height) => input.forced_content_height().unwrap_or(height),
-        None => definite_content_height(metrics, input)
-            .unwrap_or_else(|| metrics.limits().height.clamp(natural_height)),
-    };
+    let content_height = resolved.replaced_height().map_or_else(
+        || {
+            definite_content_height(metrics, input)
+                .unwrap_or_else(|| metrics.limits().height.clamp(natural_height))
+        },
+        |height| input.forced_content_height().unwrap_or(height),
+    );
     let flow = flow_of(&children, metrics, content_height, input, child_margins);
     let fragments = assemble_fragments(
         context,
