@@ -202,6 +202,20 @@ impl Axis {
         }
     }
 
+    /// The margins before and after an item on the main axis, in abstract
+    /// start-to-end order — a reversed axis starts from the other side.
+    const fn main_margins(self, margin: EdgeSizes) -> (Au, Au) {
+        let (first, last) = if self.is_row() {
+            (margin.left(), margin.right())
+        } else {
+            (margin.top(), margin.bottom())
+        };
+        if self.is_reversed() {
+            return (last, first);
+        }
+        (first, last)
+    }
+
     const fn margin_main(self, margin: EdgeSizes) -> Au {
         if self.is_row() {
             margin.horizontal()
@@ -405,9 +419,15 @@ impl LineRun {
     ) {
         let line = &mut self.laid_out;
         line.cross_size = line.cross_size.larger(flex_ctx.axis.outer_cross(&result));
-        line.main_extent = line
-            .main_extent
-            .larger(sized.main_origin.saturating_add(sized.border_main));
+        let (_, trailing) = flex_ctx
+            .axis
+            .main_margins(sized.item.metrics.edges().margin());
+        line.main_extent = line.main_extent.larger(
+            sized
+                .main_origin
+                .saturating_add(sized.border_main)
+                .saturating_add(trailing),
+        );
         line.entries.push(Entry {
             item: sized.item,
             main_size: sized.main_size,
@@ -586,12 +606,12 @@ pub struct Placing<'tree, M> {
 // ---- main-axis distribution: flex-grow / flex-shrink (CSS Flexbox L1 §9.7) -
 
 /// Resolves every item's used main size, and reports the main-axis space
-/// `justify-content` still has to place (zero unless every flex factor in the
-/// line is zero). An item the share would leave below its floor is frozen there
-/// and the rest share what is left (CSS Flexbox L1 §9.7).
+/// `justify-content` still has to place. Every round distributes the free space
+/// over the items still flexing, then freezes those that break their bounds in
+/// the direction of the total violation (CSS Flexbox L1 §9.7).
 fn resolve_main_sizes(line: &[ResolvedItem], main_available: Option<Au>) -> (Vec<Au>, Au) {
     let Some(available) = main_available else {
-        let sizes = line.iter().map(|item| item.basis.larger(item.floor));
+        let sizes = line.iter().map(ResolvedItem::hypothetical);
         return (sizes.collect(), Au::ZERO);
     };
     let used = line.iter().fold(Au::ZERO, |sum, item| {
@@ -602,17 +622,46 @@ fn resolve_main_sizes(line: &[ResolvedItem], main_available: Option<Au>) -> (Vec
     } else {
         Flexing::Shrink
     };
-    let mut frozen = vec![false; line.len()];
-    loop {
-        let (sizes, leftover) = flex_once(line, &frozen, flexing, available);
-        let mut froze_more = false;
-        for ((item, size), frozen) in line.iter().zip(&sizes).zip(&mut frozen) {
-            let below = !*frozen && *size < item.floor;
-            *frozen |= below;
-            froze_more |= below;
-        }
-        if !froze_more {
-            return (sizes, leftover);
+    let mut frozen: Vec<Option<Au>> = line.iter().map(|item| flexing.inflexible(item)).collect();
+    while frozen.iter().any(Option::is_none) {
+        freeze_violators(line, &mut frozen, flexing, available);
+    }
+    let sizes: Vec<Au> = frozen.into_iter().flatten().collect();
+    let taken = line.iter().zip(&sizes).fold(Au::ZERO, |sum, (item, size)| {
+        sum.saturating_add(*size).saturating_add(item.around)
+    });
+    (sizes, available.saturating_sub(taken))
+}
+
+/// One round of §9.7 step 4: at least one more item is frozen.
+fn freeze_violators(
+    line: &[ResolvedItem],
+    frozen: &mut [Option<Au>],
+    flexing: Flexing,
+    available: Au,
+) {
+    let targets = flex_once(line, frozen, flexing, available);
+    let clamped: Vec<Au> = line
+        .iter()
+        .zip(&targets)
+        .map(|(item, target)| item.bounds.clamp(*target))
+        .collect();
+    let violation = clamped
+        .iter()
+        .zip(&targets)
+        .zip(frozen.iter())
+        .filter(|(_, frozen)| frozen.is_none())
+        .fold(0_i64, |sum, ((used, target), _)| {
+            sum.saturating_add(i64::from(used.saturating_sub(*target).raw()))
+        });
+    for ((slot, used), target) in frozen.iter_mut().zip(clamped).zip(targets) {
+        let freezes = match violation.signum() {
+            0 => true,
+            1 => used > target,
+            _ => used < target,
+        };
+        if slot.is_none() && freezes {
+            *slot = Some(used);
         }
     }
 }
@@ -631,33 +680,38 @@ impl Flexing {
             Self::Shrink => shrink_weight(item),
         }
     }
+
+    /// The size of an item this flexing cannot move, frozen at the start: it
+    /// has no factor, or its bounds already hold it the other way (§9.7.2).
+    fn inflexible(self, item: &ResolvedItem) -> Option<Au> {
+        let hypothetical = item.hypothetical();
+        let held = match self {
+            Self::Grow => item.basis > hypothetical,
+            Self::Shrink => item.basis < hypothetical,
+        };
+        (held || self.weight(item) == 0).then_some(hypothetical)
+    }
 }
 
-/// One distribution of the free space over the items not yet frozen, and the
-/// space none of them could take.
+/// The free space shared out over the items not yet frozen; a frozen item
+/// keeps its size.
 fn flex_once(
     line: &[ResolvedItem],
-    frozen: &[bool],
+    frozen: &[Option<Au>],
     flexing: Flexing,
     available: Au,
-) -> (Vec<Au>, Au) {
+) -> Vec<Au> {
     let mut bases = Vec::with_capacity(line.len());
     let mut weights = Vec::with_capacity(line.len());
     let mut used = Au::ZERO;
     for (item, &frozen) in line.iter().zip(frozen) {
-        let size = if frozen { item.floor } else { item.basis };
+        let size = frozen.unwrap_or(item.basis);
         used = used.saturating_add(size).saturating_add(item.around);
         bases.push(size);
-        weights.push(if frozen { 0 } else { flexing.weight(item) });
+        weights.push(frozen.map_or_else(|| flexing.weight(item), |_| 0));
     }
     let free = available.saturating_sub(used);
-    let total = weights
-        .iter()
-        .fold(0_i64, |acc, weight| acc.saturating_add(*weight));
-    if total <= 0 {
-        return (bases, free);
-    }
-    (apply_deltas(&bases, &distribute(free, &weights)), Au::ZERO)
+    apply_deltas(&bases, &distribute(free, &weights))
 }
 
 fn apply_deltas(bases: &[Au], deltas: &[Au]) -> Vec<Au> {
@@ -709,12 +763,7 @@ fn abstract_positions(
     let mut gap_iter = gaps.into_iter();
     let mut placed = Vec::with_capacity(count);
     for (item, &main_size) in line.iter().zip(resolved_mains) {
-        let margin = item.metrics.edges().margin();
-        let (leading, trailing) = if axis.is_row() {
-            (margin.left(), margin.right())
-        } else {
-            (margin.top(), margin.bottom())
-        };
+        let (leading, trailing) = axis.main_margins(item.metrics.edges().margin());
         let border_origin = cursor.saturating_add(leading);
         let border_main = main_size.saturating_add(axis.inner_main(item.metrics));
         placed.push((border_origin, border_main));
@@ -902,11 +951,12 @@ impl<M: TextMeasurer> Placing<'_, M> {
         let metrics = entry.item.metrics;
         let margin = metrics.edges().margin();
         let inner_cross = flex_ctx.axis.inner_cross(metrics);
-        let target = self
-            .cross_size
-            .saturating_sub(margin.vertical())
-            .saturating_sub(inner_cross)
-            .larger(Au::ZERO);
+        let target = metrics.limits().height.clamp(
+            self.cross_size
+                .saturating_sub(margin.vertical())
+                .saturating_sub(inner_cross)
+                .larger(Au::ZERO),
+        );
         let same_height = entry.result.height() == target.saturating_add(inner_cross);
         if same_height && !reads_definite_height(flex_ctx.context, id)? {
             self.put(entry.result, point);

@@ -239,7 +239,7 @@ fn an_offset_item_under_a_restretched_ancestor_follows_the_new_height() {
 }
 
 #[test]
-fn a_column_item_at_the_line_height_still_shrinks_against_it() {
+fn a_column_item_at_the_line_height_still_resolves_percentages_against_it() {
     let mut tree = dom::DomTree::new();
     let document = tree.document();
     let row = element(&mut tree, document, "div", "row");
@@ -250,11 +250,11 @@ fn a_column_item_at_the_line_height_still_shrinks_against_it() {
     let laid = Laid::of(
         &tree,
         "#row { display: flex; } #column { display: flex; flex-direction: column; }
-         #first, #last { flex-basis: 40px; } #last { margin-bottom: 20px; }",
+         #first, #last { flex-basis: 40px; } #first { max-height: 25%; }",
     );
 
     assert_eq!(laid.height("column"), au(80));
-    assert_eq!(laid.height("first"), au(30));
+    assert_eq!(laid.height("first"), au(20));
 }
 
 #[test]
@@ -308,4 +308,26 @@ fn nested_content_sized_containers_are_measured_in_linear_time() {
     assert_linear(KINDS, &["atom"]);
     assert_linear(KINDS, &["row", "atom"]);
     assert_linear(KINDS, &["row", "atom", "column", "start"]);
+}
+
+#[test]
+fn nested_clamped_containers_stay_polynomial() {
+    let mut tree = dom::DomTree::new();
+    let mut parent = tree.document();
+    for level in 0..LEVELS {
+        parent = element(&mut tree, parent, "div", &format!("level{level}"));
+        class(&mut tree, parent, "column");
+        text(&mut tree, parent, "x");
+    }
+
+    let laid = Laid::of(
+        &tree,
+        ".column { display: flex; flex-direction: column; min-height: 2000px; }",
+    );
+
+    assert!(
+        laid.measures <= LEVELS * LEVELS,
+        "{} measurements for {LEVELS} levels",
+        laid.measures
+    );
 }

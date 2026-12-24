@@ -223,10 +223,42 @@ impl<'tree, M: TextMeasurer> BoxFrame<'tree, M> {
             Content::Block(block) => block.resume(context, answer)?,
             Content::Flex(flex) => flex.resume(answer)?,
         };
-        match step {
-            Step::Need(request) => Ok(Step::Need(request)),
-            Step::Done(children) => self.finish(context, children).map(Step::Done),
+        let children = match step {
+            Step::Need(request) => return Ok(Step::Need(request)),
+            Step::Done(children) => children,
+        };
+        if let Some(height) = self.clamped_flex_height(children.height()) {
+            self.lay_out_again_at(context, height)?;
+            return self.resume(context, None);
         }
+        self.finish(context, children).map(Step::Done)
+    }
+
+    /// The height `min-height` / `max-height` give a flex container whose own
+    /// height is `auto`, when its content asks for another — its items flex,
+    /// justify and stretch against it.
+    fn clamped_flex_height(&self, content: Au) -> Option<Au> {
+        if !matches!(self.content, Content::Flex(_)) {
+            return None;
+        }
+        if definite_content_height(self.resolved.metrics, self.input).is_some() {
+            return None;
+        }
+        let used = self.resolved.metrics.limits().height.clamp(content);
+        (used != content).then_some(used)
+    }
+
+    /// Opens the formatting context again with the content height pinned, so
+    /// that this happens once.
+    fn lay_out_again_at(
+        &mut self,
+        context: &'tree LayoutContext<'tree, M>,
+        height: Au,
+    ) -> Result<(), CssError> {
+        self.input = self.input.with_forced_content_height(height);
+        let inner = ContainingBlock::new(self.resolved.content_width, Some(height));
+        self.content = Content::open(context, self.node, inner, self.font_size)?;
+        Ok(())
     }
 
     fn finish(
