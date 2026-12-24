@@ -49,16 +49,34 @@ impl BoundedSocket {
     }
 }
 
+/// Go on to the operation when the socket is too far gone to take a timeout.
+///
+/// macOS refuses `setsockopt` with `EINVAL` once both directions are shut, as
+/// after a reset (`sosetoptlock`, XNU `bsd/kern/uipc_socket.c`). Such a socket
+/// cannot block, so the read or write itself says what happened, and still
+/// hands over whatever is buffered. An `InvalidInput` that no system call
+/// raised is `std` refusing the duration, and stays an error.
+fn unless_shut_down(armed: io::Result<()>) -> io::Result<()> {
+    match armed {
+        Err(error)
+            if error.kind() == io::ErrorKind::InvalidInput && error.raw_os_error().is_some() =>
+        {
+            Ok(())
+        }
+        other => other,
+    }
+}
+
 impl Read for BoundedSocket {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        self.socket.set_read_timeout(Some(self.wait_budget()?))?;
+        unless_shut_down(self.socket.set_read_timeout(Some(self.wait_budget()?)))?;
         self.socket.read(buffer)
     }
 }
 
 impl Write for BoundedSocket {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        self.socket.set_write_timeout(Some(self.wait_budget()?))?;
+        unless_shut_down(self.socket.set_write_timeout(Some(self.wait_budget()?)))?;
         self.socket.write(buffer)
     }
 
@@ -71,8 +89,8 @@ impl Write for BoundedSocket {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use std::io::{ErrorKind, Read};
-    use std::net::{TcpListener, TcpStream};
+    use std::io::{ErrorKind, Read, Write};
+    use std::net::{Shutdown, TcpListener, TcpStream};
     use std::time::Duration;
 
     use super::BoundedSocket;
@@ -98,6 +116,26 @@ mod tests {
         assert!(
             bounded.socket.read_timeout().unwrap().unwrap() <= budget + Duration::from_millis(10)
         );
+    }
+
+    /// Both directions shut with bytes still buffered: the state in which
+    /// macOS refuses to set a timeout.
+    #[test]
+    fn a_shut_down_socket_still_hands_over_what_it_buffered() {
+        let (client, mut peer) = silent_pair();
+        peer.write_all(b"tail").unwrap();
+        drop(peer);
+        std::thread::sleep(Duration::from_millis(100));
+        client.shutdown(Shutdown::Write).unwrap();
+        let second = Duration::from_secs(1);
+        let mut bounded = BoundedSocket::new(client, Deadline::starting_now(second), second);
+        let mut buffered = Vec::new();
+
+        bounded.read_to_end(&mut buffered).unwrap();
+        let refused = bounded.write(b"late").unwrap_err();
+
+        assert_eq!(buffered, b"tail");
+        assert_ne!(refused.kind(), ErrorKind::InvalidInput, "{refused}");
     }
 
     #[test]
