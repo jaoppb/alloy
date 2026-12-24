@@ -8,7 +8,7 @@ use std::sync::Arc;
 use browser::{
     FetchFailure, FetchPayload, FetchRequest, FetchResult, LoadedDocument, NavigationId,
 };
-use graphics::{SoftwareCpuBackend, SyntheticFontProvider};
+use graphics::{RenderBackend, SoftwareCpuBackend, SyntheticFontProvider};
 use network::Url;
 use ui::Keymap;
 use window::{HeadlessWindowSystem, RecordingPresenter, SurfaceSize, WindowSystem as _};
@@ -80,41 +80,51 @@ impl IdlePause for NoPause {
     fn pause(&self) {}
 }
 
-type TestBrowser = BrowserApp<
-    SyntheticFontProvider,
-    InlineFetchExecutor,
-    NoPause,
-    SoftwareCpuBackend<SyntheticFontProvider>,
->;
+pub type SoftwareBackend = SoftwareCpuBackend<SyntheticFontProvider>;
+
+type TestBrowser<B> = BrowserApp<SyntheticFontProvider, InlineFetchExecutor, NoPause, B>;
 
 /// A browser plus the outbox a test reports finished fetches on, as a worker
 /// thread would.
-pub struct TestApp {
-    app: TestBrowser,
+pub struct TestApp<B = SoftwareBackend> {
+    app: TestBrowser<B>,
     outbox: FetchOutbox,
 }
 
-impl Deref for TestApp {
-    type Target = TestBrowser;
+impl<B> Deref for TestApp<B> {
+    type Target = TestBrowser<B>;
 
-    fn deref(&self) -> &TestBrowser {
+    fn deref(&self) -> &TestBrowser<B> {
         &self.app
     }
 }
 
-impl DerefMut for TestApp {
-    fn deref_mut(&mut self) -> &mut TestBrowser {
+impl<B> DerefMut for TestApp<B> {
+    fn deref_mut(&mut self) -> &mut TestBrowser<B> {
         &mut self.app
     }
 }
 
 pub fn app_over(web: FakeWeb, viewport: SurfaceSize) -> TestApp {
+    app_with_backends(web, viewport, |backend| backend)
+}
+
+/// [`app_over`] with each layer's software backend passed through `wrap`,
+/// chrome first.
+pub fn app_with_backends<B: RenderBackend>(
+    web: FakeWeb,
+    viewport: SurfaceSize,
+    mut wrap: impl FnMut(SoftwareBackend) -> B,
+) -> TestApp<B> {
     let font_provider =
         Arc::new(SyntheticFontProvider::new().with_size(DEFAULT_FONT, DEFAULT_FONT_SIZE));
-    let compositor = Compositor::new(
-        SoftwareCpuBackend::with_font_provider(Arc::clone(&font_provider)),
-        SoftwareCpuBackend::with_font_provider(Arc::clone(&font_provider)),
-    );
+    let chrome = wrap(SoftwareCpuBackend::with_font_provider(Arc::clone(
+        &font_provider,
+    )));
+    let content = wrap(SoftwareCpuBackend::with_font_provider(Arc::clone(
+        &font_provider,
+    )));
+    let compositor = Compositor::new(chrome, content);
     let (outbox, inbox) = fetch_channel();
     let fetch_executor = InlineFetchExecutor {
         web,
@@ -126,7 +136,7 @@ pub fn app_over(web: FakeWeb, viewport: SurfaceSize) -> TestApp {
 }
 
 /// Hands `result` to the app as if a fetch had just finished.
-pub fn deliver(app: &TestApp, result: FetchResult) {
+pub fn deliver<B>(app: &TestApp<B>, result: FetchResult) {
     app.outbox.send(result);
 }
 
@@ -151,7 +161,7 @@ pub fn completed_navigation(
 }
 
 /// A finished navigation to `url`, stamped with the one the app accepts.
-pub fn navigation_to(app: &TestApp, markup: &str, url: &str) -> FetchResult {
+pub fn navigation_to<B: RenderBackend>(app: &TestApp<B>, markup: &str, url: &str) -> FetchResult {
     let document = dom::parse(markup).unwrap().into_tree();
     let loaded = LoadedDocument::new(document, network::Url::parse(url).unwrap());
     FetchResult::new(
@@ -162,13 +172,13 @@ pub fn navigation_to(app: &TestApp, markup: &str, url: &str) -> FetchResult {
 
 /// Installs `markup` as a navigated document at `url`, the same way a
 /// finished navigation does.
-pub fn load(app: &mut TestApp, markup: &str, url: &str) {
+pub fn load<B: RenderBackend>(app: &mut TestApp<B>, markup: &str, url: &str) {
     deliver(app, navigation_to(app, markup, url));
     drain(app);
 }
 
 /// Applies every finished fetch waiting, without a pump.
-fn drain(app: &mut TestApp) {
+fn drain<B: RenderBackend>(app: &mut TestApp<B>) {
     while let Some(result) = app.next_ready_fetch() {
         app.complete_fetch(result);
     }

@@ -52,12 +52,6 @@ impl PendingDamage {
         taken
     }
 
-    /// Puts back damage a failed render took, so the next cycle retries it.
-    pub const fn restore(&mut self, damage: Self) {
-        self.chrome |= damage.chrome;
-        self.content |= damage.content;
-    }
-
     #[must_use]
     pub const fn needs_chrome(self) -> bool {
         self.chrome
@@ -106,18 +100,5 @@ mod tests {
 
         assert!(taken.needs_content());
         assert!(pending.is_empty());
-    }
-
-    #[test]
-    fn restoring_failed_damage_keeps_what_arrived_meanwhile() {
-        let mut pending = PendingDamage::default();
-        pending.record(Damage::Content);
-        let failed = pending.take();
-        pending.record(Damage::Chrome);
-
-        pending.restore(failed);
-
-        assert!(pending.needs_chrome());
-        assert!(pending.needs_content());
     }
 }

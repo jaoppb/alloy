@@ -11,20 +11,24 @@
 mod damage;
 mod frame;
 mod pixel;
+mod present_failures;
 mod scene;
 
-use browser::LinkTargets;
-use graphics::{DisplayListBuilder, FontProvider, RenderBackend};
+use browser::{ImageStore, LinkTargets, error_page};
+use css::StyleSheetSet;
+use graphics::{DisplayListBuilder, FontProvider, RenderBackend, SurfaceSize as LayerSize};
 use tracing::trace_span;
 use ui::OmniboxPainter;
 use window::Presenter;
 
 pub use self::damage::{Damage, PendingDamage};
 use self::frame::{ComposedFrame, Layer};
+use self::present_failures::PresentFailures;
+pub use self::present_failures::Retry;
 pub use self::scene::{ChromeScene, ContentScene, Scene};
 use crate::application::paint::DEFAULT_FONT;
 use crate::application::phase::PHASE;
-use crate::application::pipeline::{render_dom_with_links, surface_length_to_au};
+use crate::application::pipeline::{raster_frame, render_dom_with_links, surface_length_to_au};
 use crate::error::AlloyError;
 
 /// What one layer holds.
@@ -48,6 +52,15 @@ impl LayerSlot {
             Self::Pending | Self::Empty => None,
         }
     }
+
+    /// The last rastered layer cut or padded to `size`, or a blank one when
+    /// there is none: what a layer shows when its raster fails.
+    fn kept_or_blank(&self, size: LayerSize) -> Self {
+        Self::Raster(
+            self.layer()
+                .map_or_else(|| Layer::blank(size), |layer| layer.fitted(size)),
+        )
+    }
 }
 
 /// Whether a render put a frame on screen.
@@ -56,6 +69,8 @@ pub enum Presented {
     Shown,
     /// A layer has never been rastered, so there is nothing to compose.
     NotYet,
+    /// The presenter refused the composed frame, which is kept for a retry.
+    Failed(Retry),
     /// No damage was taken, so nothing was composed or presented. Keeps an
     /// idle session idle: the caller must not re-arm a redraw for this.
     Unchanged,
@@ -66,6 +81,12 @@ impl Presented {
     pub const fn is_shown(self) -> bool {
         matches!(self, Self::Shown)
     }
+
+    /// Whether the caller should ask the window for a redraw to retry.
+    #[must_use]
+    pub const fn wants_retry(self) -> bool {
+        matches!(self, Self::Failed(Retry::Redraw))
+    }
 }
 
 /// What a render did to the content layer.
@@ -75,6 +96,9 @@ pub enum Layout {
     Untouched,
     /// The viewport leaves no rows below the chrome.
     NoRows,
+    /// The page could not be rastered; the layer shows the error card, or
+    /// nothing, and has no links.
+    Failed,
     /// The document was laid out; these are its clickable links.
     Done(LinkTargets),
 }
@@ -106,6 +130,7 @@ pub struct Compositor<B> {
     chrome: LayerSlot,
     content: LayerSlot,
     frame: Option<ComposedFrame>,
+    present_failures: PresentFailures,
 }
 
 impl<B: RenderBackend> Compositor<B> {
@@ -120,6 +145,7 @@ impl<B: RenderBackend> Compositor<B> {
             chrome: LayerSlot::Pending,
             content: LayerSlot::Pending,
             frame: None,
+            present_failures: PresentFailures::NONE,
         }
     }
 
@@ -129,42 +155,107 @@ impl<B: RenderBackend> Compositor<B> {
     /// Without damage nothing is composed or presented ([`Presented::Unchanged`]);
     /// re-showing the last frame is [`Self::repaint`]'s job. Nothing is shown
     /// until both layers have been rastered at least once. Content damage with no document in the scene is dropped.
+    ///
+    /// Nothing here fails the caller (#236): a failure is logged and the frame
+    /// goes out with what could be drawn.
     pub fn render<F: FontProvider + 'static, R: Presenter>(
         &mut self,
         damage: PendingDamage,
         scene: &Scene<'_, F>,
         presenter: &mut R,
-    ) -> Result<Rendered, AlloyError> {
+    ) -> Rendered {
         if damage.is_empty() {
-            return Ok(Rendered {
+            return Rendered {
                 presented: Presented::Unchanged,
                 layout: Layout::Untouched,
-            });
+            };
         }
         if damage.needs_chrome() {
-            trace_span!(target: PHASE, "chrome").in_scope(|| self.raster_chrome(scene))?;
+            trace_span!(target: PHASE, "chrome").in_scope(|| self.redraw_chrome(scene));
         }
         let layout = if damage.needs_content() {
-            trace_span!(target: PHASE, "relayout").in_scope(|| self.raster_content(scene))?
+            trace_span!(target: PHASE, "relayout").in_scope(|| self.redraw_content(scene))
         } else {
             Layout::Untouched
         };
-        let shown = self.present(scene, presenter)?;
-        Ok(Rendered {
-            presented: shown,
+        Rendered {
+            presented: self.present(scene, presenter),
             layout,
+        }
+    }
+
+    /// Presents the last composed frame again, with no raster work.
+    /// [`Presented::NotYet`] before the first frame. Serves `RedrawRequested`: a
+    /// compositor expose/occlusion, the redraw winit re-arms once a Wayland
+    /// surface that dropped the first present is finally configured, or a retry
+    /// of a failed present.
+    pub fn repaint<R: Presenter>(&mut self, presenter: &mut R) -> Presented {
+        let Some(frame) = self.frame.as_ref() else {
+            return Presented::NotYet;
+        };
+        match frame.present(presenter) {
+            Ok(()) => {
+                self.present_failures = PresentFailures::NONE;
+                Presented::Shown
+            }
+            Err(error) => {
+                tracing::error!(%error, "the frame could not be presented");
+                Presented::Failed(self.present_failures.record())
+            }
+        }
+    }
+
+    fn redraw_chrome<F: FontProvider + 'static>(&mut self, scene: &Scene<'_, F>) {
+        if let Err(error) = self.raster_chrome(scene) {
+            tracing::error!(%error, "the chrome could not be rastered");
+            self.chrome = self.chrome.kept_or_blank(scene.chrome().size());
+        }
+    }
+
+    fn redraw_content<F: FontProvider + 'static>(&mut self, scene: &Scene<'_, F>) -> Layout {
+        self.raster_content(scene).unwrap_or_else(|error| {
+            tracing::error!(%error, "the page could not be rastered");
+            self.show_error_card(scene, &error);
+            Layout::Failed
         })
     }
 
-    /// Presents the last composed frame again, with no raster work. A no-op
-    /// before the first frame. Serves `RedrawRequested`: a compositor
-    /// expose/occlusion, or the redraw winit re-arms once a Wayland surface
-    /// that dropped the first present is finally configured.
-    pub fn repaint<R: Presenter>(&self, presenter: &mut R) -> Result<(), AlloyError> {
-        let Some(frame) = self.frame.as_ref() else {
-            return Ok(());
+    /// Draws the error page into the content layer only: the document stays
+    /// loaded, so the next damage tries the real page again.
+    fn show_error_card<F: FontProvider + 'static>(
+        &mut self,
+        scene: &Scene<'_, F>,
+        cause: &AlloyError,
+    ) {
+        let Some(size) = scene.content().size() else {
+            self.content = LayerSlot::Empty;
+            return;
         };
-        frame.present(presenter)
+        let card = self
+            .raster_error_card(scene, size, cause)
+            .unwrap_or_else(|error| {
+                tracing::error!(%error, "the error card could not be rastered");
+                Layer::blank(size)
+            });
+        self.content = LayerSlot::Raster(card);
+    }
+
+    fn raster_error_card<F: FontProvider + 'static>(
+        &mut self,
+        scene: &Scene<'_, F>,
+        size: LayerSize,
+        cause: &AlloyError,
+    ) -> Result<Layer, AlloyError> {
+        let tree = error_page(&cause.to_string())?;
+        let (framebuffer, _) = render_dom_with_links(
+            &tree,
+            StyleSheetSet::default(),
+            &ImageStore::new(),
+            size,
+            scene.fonts(),
+            &mut self.content_backend,
+        )?;
+        Ok(Layer::from_framebuffer(&framebuffer))
     }
 
     fn raster_chrome<F: FontProvider + 'static>(
@@ -183,10 +274,7 @@ impl<B: RenderBackend> Compositor<B> {
             )?;
         let display_list = builder.build()?;
 
-        self.chrome_backend.begin_frame(chrome.size())?;
-        self.chrome_backend.submit(&display_list)?;
-        self.chrome_backend.end_frame()?;
-        let framebuffer = self.chrome_backend.read_back()?;
+        let framebuffer = raster_frame(&mut self.chrome_backend, chrome.size(), &display_list)?;
         self.chrome = LayerSlot::Raster(Layer::from_framebuffer(&framebuffer));
         Ok(())
     }
@@ -217,21 +305,22 @@ impl<B: RenderBackend> Compositor<B> {
         Ok(Layout::Done(links))
     }
 
-    fn present<F, R: Presenter>(
-        &mut self,
-        scene: &Scene<'_, F>,
-        presenter: &mut R,
-    ) -> Result<Presented, AlloyError> {
-        if self.chrome.is_pending() || self.content.is_pending() {
-            return Ok(Presented::NotYet);
+    fn present<F, R: Presenter>(&mut self, scene: &Scene<'_, F>, presenter: &mut R) -> Presented {
+        if self.content.is_pending() {
+            return Presented::NotYet;
         }
         let Some(chrome) = self.chrome.layer() else {
-            return Ok(Presented::NotYet);
+            return Presented::NotYet;
         };
-        let frame = trace_span!(target: PHASE, "compose")
-            .in_scope(|| ComposedFrame::compose(chrome, self.content.layer(), scene.viewport()))?;
-        frame.present(presenter)?;
-        self.frame = Some(frame);
-        Ok(Presented::Shown)
+        let composed = trace_span!(target: PHASE, "compose")
+            .in_scope(|| ComposedFrame::compose(chrome, self.content.layer(), scene.viewport()));
+        match composed {
+            Ok(frame) => self.frame = Some(frame),
+            Err(error) => {
+                tracing::error!(%error, "the layers could not be composed");
+                return Presented::NotYet;
+            }
+        }
+        self.repaint(presenter)
     }
 }
