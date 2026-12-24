@@ -19,7 +19,9 @@ use std::time::{Duration, Instant};
 
 use css::domain::computed::logical::Direction;
 use css::domain::computed::text_advance::FontWeight;
-use css::domain::computed::variables::{CustomPropertiesMap, VariableError, VariableName};
+use css::domain::computed::variables::{
+    CustomPropertiesMap, VariableError, VariableName, VariableValue,
+};
 use css::infrastructure::cascade::variable_values::{
     MAX_SUBSTITUTED_BYTES, parse_custom_properties_block, resolve_variable, substitute_variables,
 };
@@ -594,4 +596,129 @@ fn the_legacy_gap_and_word_wrap_aliases_reach_the_cascade() {
         span.text_advance().overflow_wrap(),
         css::domain::computed::text_advance::OverflowWrap::BreakWord
     );
+}
+
+// ---- ASCII case-insensitive keywords and var() (CSS Values L4 §2) ----------
+
+/// The computed style of `<p>` under `p { {declarations} }`.
+fn paragraph_style(declarations: &str) -> ComputedStyle {
+    style_of(&format!("p {{ {declarations} }}"), "p")
+}
+
+/// Declarations to start from, then one declaration in lower case and the
+/// same one with its keywords or function name in another case.
+const CASES: &[(&str, &str, &str)] = &[
+    // border
+    ("", "border-style: solid", "border-style: SOLID"),
+    ("", "border-top-style: dashed", "border-top-style: DaShEd"),
+    ("", "border: 1px solid red", "border: 1px SOLID RED"),
+    (
+        "border-color: red",
+        "border-color: currentcolor",
+        "border-color: CurrentColor",
+    ),
+    ("", "border: thick solid", "border: THICK SOLID"),
+    // background
+    (
+        "",
+        "background-repeat: no-repeat",
+        "background-repeat: NO-REPEAT",
+    ),
+    (
+        "",
+        "background-repeat: repeat no-repeat",
+        "background-repeat: Repeat No-Repeat",
+    ),
+    (
+        "",
+        "background-repeat: no-repeat no-repeat",
+        "background-repeat: No-Repeat no-repeat",
+    ),
+    ("", "background-size: cover", "background-size: COVER"),
+    (
+        "background-image: url(a.png)",
+        "background-image: none",
+        "background-image: NONE",
+    ),
+    (
+        "",
+        "background-position: right bottom",
+        "background-position: RIGHT BOTTOM",
+    ),
+    // shadow
+    (
+        "",
+        "box-shadow: inset 1px 1px red",
+        "box-shadow: INSET 1px 1px RED",
+    ),
+    // text
+    ("", "text-align: center", "text-align: CENTER"),
+    ("", "text-transform: uppercase", "text-transform: UPPERCASE"),
+    // grid
+    ("", "grid-auto-flow: row dense", "grid-auto-flow: ROW DENSE"),
+    // logical
+    ("", "writing-mode: vertical-rl", "writing-mode: VERTICAL-RL"),
+    ("", "direction: rtl", "direction: RTL"),
+    // layout values
+    ("", "display: flex", "display: FLEX"),
+    ("width: 50px", "width: auto", "width: AUTO"),
+    // var()
+    ("--w: 7px", "width: var(--w)", "width: VAR(--w)"),
+    (
+        "--b: 7px; --a: var(--b)",
+        "width: var(--a)",
+        "width: Var(--a)",
+    ),
+    (
+        "--b: 7px",
+        "--a: var(--b); width: var(--a)",
+        "--a: VAR(--b); width: var(--a)",
+    ),
+    ("", "width: var(--none, 7px)", "width: VAR(--none, 7px)"),
+    (
+        "--w: 7px",
+        "width: var(--none, var(--w))",
+        "width: var(--none, VAR(--w))",
+    ),
+    (
+        "",
+        "border-style: var(--none, solid)",
+        "border-style: VAR(--none, SOLID)",
+    ),
+];
+
+#[test]
+fn keywords_and_var_cascade_identically_in_any_ascii_case() {
+    for (start, lower, mixed) in CASES {
+        let expected = paragraph_style(&format!("{start}; {lower}"));
+        assert_ne!(expected, paragraph_style(start), "`{lower}` has no effect");
+        assert_eq!(
+            paragraph_style(&format!("{start}; {mixed}")),
+            expected,
+            "{mixed}"
+        );
+    }
+}
+
+#[test]
+fn an_upper_case_var_still_names_its_property_case_sensitively() {
+    let style = paragraph_style("--w: 7px; width: 50px; width: VAR(--W, 9px)");
+    assert_eq!(style, paragraph_style("width: 9px"));
+}
+
+#[test]
+fn a_longer_function_name_ending_in_var_is_not_a_var_call() {
+    let map = parse_custom_properties_block("--w: 7px").unwrap();
+    for value in ["myvar(--w)", "-var(--w)", "_VAR(--w)"] {
+        assert_eq!(substitute_variables(value, &map).unwrap(), value);
+        assert!(!VariableValue::new(value).contains_var(), "{value}");
+    }
+}
+
+#[test]
+fn var_inside_a_string_is_not_a_var_call() {
+    assert!(!VariableValue::new(r#""var(--w)""#).contains_var());
+    assert!(!VariableValue::new("'VAR(--w)'").contains_var());
+    assert!(VariableValue::new(r#""it's" VAR(--w)"#).contains_var());
+    assert!(VariableValue::new("calc(VAR(--w))").contains_var());
 }

@@ -13,6 +13,7 @@
 //! the recovery is identical.
 
 use crate::domain::error::SourceSpan;
+use crate::domain::identifier::{is_identifier_char, is_identifier_start};
 use crate::infrastructure::parser::scanner::Scanner;
 use crate::infrastructure::parser::token::{SpannedToken, Token, TokenStream};
 
@@ -62,14 +63,6 @@ fn next_token(scanner: &mut Scanner) -> Option<Token> {
 
 const fn is_whitespace(character: char) -> bool {
     matches!(character, ' ' | '\t' | '\n')
-}
-
-fn is_identifier_start(character: char) -> bool {
-    character.is_alphabetic() || character == '_' || !character.is_ascii()
-}
-
-fn is_identifier_char(character: char) -> bool {
-    is_identifier_start(character) || character.is_ascii_digit() || character == '-'
 }
 
 /// Whether the cursor sits on something that can begin an identifier: a letter,

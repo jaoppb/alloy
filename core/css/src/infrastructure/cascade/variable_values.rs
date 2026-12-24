@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
+use crate::domain::computed::var_openings::{VAR_FUNCTION_OPENING, VarOpenings};
 use crate::domain::computed::variables::{
     CustomPropertiesMap, VariableError, VariableName, VariableValue,
 };
@@ -29,10 +30,6 @@ pub const MAX_SUBSTITUTED_BYTES: usize = 65_536;
 /// thousand properties aliasing one large value would still hold gigabytes.
 /// Literal and inherited values are not counted, as they copy no expansion.
 const MAX_ELEMENT_SUBSTITUTED_BYTES: usize = 4 * 1024 * 1024;
-
-/// The text that opens a `var()` reference in a declaration value, rebuilt
-/// from its tokens (`Token::Function("var")` prints as `var(`).
-const VAR_FUNCTION_OPENING: &str = "var(";
 
 /// Parses a single custom property name and value pair.
 ///
@@ -187,7 +184,7 @@ pub fn resolve_declaration_value(
 /// the element's custom properties are known (CSS Variables L1 §3).
 #[must_use]
 pub(crate) fn references_variables(value: &DeclarationValue) -> bool {
-    value.as_str().contains(VAR_FUNCTION_OPENING)
+    VarOpenings::new(value.as_str()).next().is_some()
 }
 
 /// A CSS-wide keyword as a custom property's whole value (CSS Cascade L4
@@ -337,15 +334,10 @@ fn substituted_value(
 /// order — the edges of the reference graph (CSS Variables L1 §2.3). A
 /// malformed call contributes nothing; substitution reports it.
 pub(super) fn referenced_variables(value: &str) -> impl Iterator<Item = VariableName> + '_ {
-    let mut scanner = VarCallScanner::new(value);
-    let mut cursor = 0;
-    core::iter::from_fn(move || {
-        let var_start = scanner.find_next_from(cursor)?;
+    VarOpenings::new(value).filter_map(|var_start| {
         let arguments_start = var_start.saturating_add(VAR_FUNCTION_OPENING.len());
-        cursor = arguments_start;
-        Some(variable_named_at(value, arguments_start))
+        variable_named_at(value, arguments_start)
     })
-    .flatten()
 }
 
 /// The variable a `var(` call whose arguments start at `arguments_start`
@@ -378,25 +370,25 @@ pub(super) struct VarCall<'a> {
 /// The `var()` calls of one value or fallback, outside its strings.
 pub(super) struct VarCallScanner<'a> {
     slice: &'a str,
+    openings: VarOpenings<'a>,
     /// Where the text not yet handed out starts.
     cursor: usize,
-    in_single_quote: bool,
-    in_double_quote: bool,
 }
 
 impl<'a> VarCallScanner<'a> {
-    pub(super) const fn new(slice: &'a str) -> Self {
+    pub(super) fn new(slice: &'a str) -> Self {
         Self {
             slice,
+            openings: VarOpenings::new(slice),
             cursor: 0,
-            in_single_quote: false,
-            in_double_quote: false,
         }
     }
 
     /// The next call, or `None` when only [`rest`](Self::rest) is left.
     pub(super) fn next_call(&mut self) -> Result<Option<VarCall<'a>>, VariableError> {
-        let Some(var_start) = self.find_next_from(self.cursor) else {
+        // Openings before the cursor are nested in a call already handed out.
+        let cursor = self.cursor;
+        let Some(var_start) = self.openings.find(|start| *start >= cursor) else {
             return Ok(None);
         };
         let arguments_start = var_start.saturating_add(VAR_FUNCTION_OPENING.len());
@@ -419,36 +411,6 @@ impl<'a> VarCallScanner<'a> {
     /// The text after the last call handed out.
     pub(super) fn rest(&self) -> &'a str {
         self.slice.get(self.cursor..).unwrap_or_default()
-    }
-
-    fn find_next_from(&mut self, start_from: usize) -> Option<usize> {
-        let mut cursor = start_from;
-        while cursor < self.slice.len() {
-            let remaining = self.slice.get(cursor..)?;
-            let character = remaining.chars().next()?;
-            if self.check_match(remaining) {
-                return Some(cursor);
-            }
-            self.advance_cursor(&mut cursor, character);
-        }
-        None
-    }
-
-    fn check_match(&self, remaining: &str) -> bool {
-        self.outside_quotes() && remaining.starts_with("var(")
-    }
-
-    const fn advance_cursor(&mut self, cursor: &mut usize, character: char) {
-        match character {
-            '\'' if !self.in_double_quote => self.in_single_quote = !self.in_single_quote,
-            '"' if !self.in_single_quote => self.in_double_quote = !self.in_double_quote,
-            _ => {}
-        }
-        *cursor = cursor.saturating_add(character.len_utf8());
-    }
-
-    const fn outside_quotes(&self) -> bool {
-        !self.in_single_quote && !self.in_double_quote
     }
 }
 

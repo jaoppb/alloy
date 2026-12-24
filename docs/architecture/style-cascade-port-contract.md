@@ -93,9 +93,10 @@ Each element's cascade-ordered declarations (matched rules sorted, then the `sty
    order (CSS Logical L1 §4); between a logical and a physical longhand of the same side, the later one in cascade order
    wins. `initial` / `inherit` reach every logical property; `inherit` reads the parent's value through the **parent's**
    context. Only the writing context inherits — flow-relative margins, paddings, borders, insets and sizes do not.
-3. **Everything else.** A value containing `var()` is substituted from the element's map (fallbacks, cycle detection,
-   memoization per substitution). Substitution fails on an undefined variable without a fallback, a cycle, a malformed
-   `var()`, or output past `MAX_SUBSTITUTED_BYTES` (64 KiB) — the cap that makes a chain of doubling references
+3. **Everything else.** A value containing `var()` (the name matched ASCII case-insensitively; `myvar(` and text inside
+   a string are not calls) is substituted from the element's map (fallbacks, cycle detection, memoization per
+   substitution). Substitution fails on an undefined variable without a fallback, a cycle, a malformed `var()`, or
+   output past `MAX_SUBSTITUTED_BYTES` (64 KiB) — the cap that makes a chain of doubling references
    (`--a: var(--b) var(--b)`, thirty deep) fail in microseconds instead of growing to `2^30` copies. A declaration whose
    substitution fails, or whose substituted value does not parse, is **invalid at computed-value time** (CSS Variables
    L1 §3) and computes to `unset`: the parent's value for an inherited property, `initial` otherwise — never the value a

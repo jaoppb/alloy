@@ -48,6 +48,17 @@ impl Identifier {
     }
 }
 
+/// Whether `character` can begin an identifier without an escape or a leading
+/// `-` (CSS Syntax L3 §4.2).
+pub(crate) fn is_identifier_start(character: char) -> bool {
+    character.is_alphabetic() || character == '_' || !character.is_ascii()
+}
+
+/// Whether `character` can continue an identifier.
+pub(crate) fn is_identifier_char(character: char) -> bool {
+    is_identifier_start(character) || character.is_ascii_digit() || character == '-'
+}
+
 /// Whether `character` can never be part of an identifier's resolved value.
 ///
 /// Control characters and the structural punctuation of the grammar; everything
