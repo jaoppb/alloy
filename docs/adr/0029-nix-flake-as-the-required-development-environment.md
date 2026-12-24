@@ -298,5 +298,5 @@ a per-job `jdx/mise-action` install. Issue #152 (epic #154) asks for one lockfil
 - Limits: warm is the best case for `target/` (same `Cargo.lock`, fresh entry), so partial hits can only weaken it. A
   registry-only cache was not measured in this run; #361 measured it for `noengine` (33% slower than its baseline).
 
-- This records the decision only. [#413](https://github.com/jaoppb/alloy/issues/413) applies the `ci.yml` change, in its
-  own pull request.
+- This records the decision only. [PR #415](https://github.com/jaoppb/alloy/pull/415)
+  ([#413](https://github.com/jaoppb/alloy/issues/413)) applied the `ci.yml` change, in its own pull request.

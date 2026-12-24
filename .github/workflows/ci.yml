@@ -157,14 +157,7 @@ jobs:
           shell: rust
           entry: toolchain
           save: 'false'
-      - uses: ./.github/actions/cargo-cache
-        with:
-          name: noengine
-          paths: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
+      # No cargo cache: restoring it does not pay off (ADR-0029, #408).
       - run: cargo build -p engine --all-features
       - run: cargo test -p dom --no-default-features
       - run: cargo test -p css --no-default-features
@@ -201,14 +194,7 @@ jobs:
           shell: rust
           entry: toolchain
           save: 'false'
-      - uses: ./.github/actions/cargo-cache
-        with:
-          name: cssconf
-          paths: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
+      # No cargo cache: restoring it does not pay off (ADR-0029, #408).
       # Three statements of the same cut — core/css/tests/data/MANIFEST.md, the
       # SUPPORTED_PROPERTIES / SUPPORTED_SELECTORS registries, and what the
       # parser really accepts — must agree in every direction. There is no bless
@@ -400,13 +386,7 @@ jobs:
           shell: coverage
           entry: toolchain
           save: 'false'
-      - uses: ./.github/actions/cargo-cache
-        with:
-          name: cov
-          paths: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            target/
+      # No cargo cache: restoring it does not pay off (ADR-0029, #408).
       # domain/ has no I/O and no excuse — roadmap §5 sets the v0.1 gate at 85%.
       - name: Coverage for engine domain/
         run: >

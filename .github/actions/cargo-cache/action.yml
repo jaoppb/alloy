@@ -3,7 +3,7 @@ description: >-
   Restore a job's cargo caches; only a run on `main` saves them (ADR-0029, #361).
 inputs:
   name:
-    description: Cache key segment that names the job (`test`, `cov`, ...).
+    description: Cache key segment that names the job (`test`, `fuzz`, ...).
     required: true
   paths:
     description: Newline-separated paths to cache (registry, git db and, where the build is long, `target/`).
