@@ -106,6 +106,18 @@ fn write_field(wire: &mut Vec<u8>, name: &HeaderName, value: &HeaderValue) {
     wire.extend_from_slice(b"\r\n");
 }
 
+/// A response up to its body: what the status line and the field section said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ResponseHead {
+    /// The version the peer answered with.
+    pub version: HttpVersion,
+    /// The status.
+    pub status: StatusCode,
+    /// The field section.
+    pub fields: HeaderMap,
+}
+
 /// Read a status line and the field section that follows it.
 ///
 /// A `1xx` interim response is consumed and the next status line read, as
@@ -121,12 +133,16 @@ pub fn read_head<R: BufRead>(
     reader: &mut R,
     limits: WireLimits,
     deadline: &Deadline,
-) -> Result<(StatusCode, HeaderMap), NetworkError> {
+) -> Result<ResponseHead, NetworkError> {
     loop {
-        let status = read_status_line(reader, limits, deadline)?;
+        let (version, status) = read_status_line(reader, limits, deadline)?;
         let fields = read_field_section(reader, limits, deadline)?;
         if !status.is_informational() {
-            return Ok((status, fields));
+            return Ok(ResponseHead {
+                version,
+                status,
+                fields,
+            });
         }
         if status == StatusCode::SWITCHING_PROTOCOLS {
             return Err(NetworkError::malformed(
@@ -141,7 +157,7 @@ fn read_status_line<R: BufRead>(
     reader: &mut R,
     limits: WireLimits,
     deadline: &Deadline,
-) -> Result<StatusCode, NetworkError> {
+) -> Result<(HttpVersion, StatusCode), NetworkError> {
     let line = read_line(
         reader,
         limits.status_line(),
@@ -191,20 +207,20 @@ fn read_field_section<R: BufRead>(
 ///
 /// [`NetworkError::Malformed`] when the version or the code is not one this
 /// parser accepts.
-pub fn parse_status_line(line: &[u8]) -> Result<StatusCode, NetworkError> {
+pub fn parse_status_line(line: &[u8]) -> Result<(HttpVersion, StatusCode), NetworkError> {
     let text = core::str::from_utf8(line).map_err(|_| {
         NetworkError::malformed(ProtocolPhase::Header, MalformedPart::StatusLineVersion)
     })?;
     let mut parts = text.split(' ');
     let version_text = parts.next().unwrap_or_default();
-    HttpVersion::parse(version_text).ok_or_else(|| {
+    let version = HttpVersion::parse(version_text).ok_or_else(|| {
         NetworkError::malformed(ProtocolPhase::Header, MalformedPart::StatusLineVersion)
     })?;
     let digits = parts.next().unwrap_or_default();
     let code = digits.parse::<u16>().map_err(|_| {
         NetworkError::malformed(ProtocolPhase::Header, MalformedPart::StatusLineCode)
     })?;
-    StatusCode::new(code)
+    Ok((version, StatusCode::new(code)?))
 }
 
 /// Parse one `name: value` field line.

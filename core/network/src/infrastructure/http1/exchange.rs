@@ -9,14 +9,24 @@
 use std::io::BufRead;
 
 use crate::domain::error::NetworkError;
-use crate::domain::header_map::{HeaderName, HeaderValue};
+use crate::domain::header_map::{HeaderMap, HeaderName};
 use crate::domain::method::Method;
 use crate::domain::response::HttpResponse;
+use crate::domain::version::HttpVersion;
 use crate::infrastructure::deadline::Deadline;
 use crate::infrastructure::decode::decode_payload;
-use crate::infrastructure::http1::framing::{framing_of, read_body};
-use crate::infrastructure::http1::message::read_head;
+use crate::infrastructure::http1::framing::{BodyFraming, framing_of, read_body};
+use crate::infrastructure::http1::message::{ResponseHead, read_head};
 use crate::infrastructure::limits::WireLimits;
+
+/// What one exchange leaves of its connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConnectionPersistence {
+    /// Another request may follow on it.
+    KeepAlive,
+    /// It is spent, or cannot be trusted to carry another exchange.
+    Close,
+}
 
 /// Read a status line, a field section and a body, and hand back a decoded
 /// response.
@@ -33,29 +43,69 @@ pub fn read_response<R: BufRead>(
     limits: WireLimits,
     deadline: &Deadline,
 ) -> Result<HttpResponse, NetworkError> {
-    let (status, fields) = read_head(reader, limits, deadline)?;
-    let framing = framing_of(status, method, &fields, limits)?;
-    let raw = read_body(reader, framing, limits, deadline)?;
-    let body = decode_payload(&fields, raw, limits)?;
-    Ok(HttpResponse::new(status, fields, body))
+    read_exchange(reader, method, limits, deadline).map(|(response, _)| response)
 }
 
-/// Whether the peer agreed to keep this connection open for another exchange.
+/// [`read_response`], also saying whether the connection may be used again.
 ///
-/// HTTP/1.1 defaults to keep-alive, so the question is only whether anyone
-/// said `close`.
-#[must_use]
-pub fn connection_is_reusable(response: &HttpResponse) -> bool {
-    let Some(value) = response.headers().get(&HeaderName::connection()) else {
-        return true;
-    };
-    !names_close(value)
+/// # Errors
+///
+/// As [`read_response`].
+pub fn read_exchange<R: BufRead>(
+    reader: &mut R,
+    method: Method,
+    limits: WireLimits,
+    deadline: &Deadline,
+) -> Result<(HttpResponse, ConnectionPersistence), NetworkError> {
+    let head = read_head(reader, limits, deadline)?;
+    let framing = framing_of(head.status, method, &head.fields, limits)?;
+    let persistence = persistence_of(&head, framing);
+    let raw = read_body(reader, framing, limits, deadline)?;
+    let body = decode_payload(&head.fields, raw, limits)?;
+    let response = HttpResponse::new(head.status, head.fields, body);
+    Ok((response, persistence))
 }
 
-fn names_close(value: &HeaderValue) -> bool {
-    let Some(text) = value.as_str() else {
-        return true;
+/// HTTP/1.1 stays open unless the peer says `close`; HTTP/1.0 closes unless it
+/// says `keep-alive` (RFC 9112 §9.3). A body that ran to the end of the stream
+/// has used the connection up.
+fn persistence_of(head: &ResponseHead, framing: BodyFraming) -> ConnectionPersistence {
+    let agreed = match head.version {
+        HttpVersion::Http11 => true,
+        HttpVersion::Http10 => names_option(&head.fields, "keep-alive"),
     };
-    text.split(',')
-        .any(|token| token.trim().eq_ignore_ascii_case("close"))
+    if !agreed
+        || asks_to_close(&head.fields)
+        || framing == BodyFraming::UntilClose
+        || is_ambiguously_framed(head)
+    {
+        return ConnectionPersistence::Close;
+    }
+    ConnectionPersistence::KeepAlive
+}
+
+/// `Transfer-Encoding` from an HTTP/1.0 peer, or beside a `Content-Length`: the
+/// two ends may disagree on where the body stopped (RFC 9112 §6.1, §6.3).
+fn is_ambiguously_framed(head: &ResponseHead) -> bool {
+    if head.fields.get(&HeaderName::transfer_encoding()).is_none() {
+        return false;
+    }
+    head.version == HttpVersion::Http10 || head.fields.get(&HeaderName::content_length()).is_some()
+}
+
+/// Whether a message's `Connection` field says `close`. A value that is not
+/// text is taken to say it.
+#[must_use]
+pub fn asks_to_close(fields: &HeaderMap) -> bool {
+    let unreadable = fields
+        .get(&HeaderName::connection())
+        .is_some_and(|value| value.as_str().is_none());
+    unreadable || names_option(fields, "close")
+}
+
+fn names_option(fields: &HeaderMap, option: &str) -> bool {
+    fields.text(&HeaderName::connection()).is_some_and(|text| {
+        text.split(',')
+            .any(|token| token.trim().eq_ignore_ascii_case(option))
+    })
 }
