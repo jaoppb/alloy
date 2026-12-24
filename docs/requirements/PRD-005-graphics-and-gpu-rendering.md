@@ -106,3 +106,7 @@ The port is frozen at `F4` (ADR-0011 item 3); each bump of `graphics::PORT_SCHEM
   bitmap `rasterize` would produce, or `None` when there is nothing to paint. It must never be smaller than that bitmap:
   the software backend rasterizes only the glyphs whose bounds survive the surface and the clip. Every implementer adds
   the method.
+- **5 → 6 (#55)**: `PushOpacity` / `PopOpacity` now mean group compositing (CSS Color 4 §3.3): a scope's draws are
+  composited together and the result is blended once. A backend may instead fade a scope that holds a single draw. The
+  software backend saves the pixels under each group within a `LayerBudget` (128 MiB by default); a group past it fades
+  each draw, which differs only where its draws overlap. No signature changes.
