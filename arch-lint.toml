@@ -366,8 +366,8 @@ message = "winit/softbuffer must stay confined to infrastructure/{winit_system,s
 # crate the fences cover, so none of them can list it there, but a cycle through `[dev-dependencies]` is accepted, so
 # a crate's tests could import `alloy` unseen without the fence (#380). The stub crates `js`, `devtools` and `extension`
 # have no crate fence yet: they are empty (no code, no dependencies), so a fence would check nothing; each gets one
-# when it gains code (#395), and `runtime-rhai-bindings-isolated` denies them meanwhile. The engine's edges to `rhai_runtime` and `rhai_bindings` are the
-# `engine-isolated` fence's.
+# when it gains code (#395), and the fences that list them deny them meanwhile. The engine's edges to `rhai_runtime`
+# and `rhai_bindings` are the `engine-isolated` fence's.
 #
 # The project-wide rules `[[independent]]` (ALD010), `[[acyclic]]` (ALD009) and `[[allow-dep]]` (ALD011) read the same
 # scope graph as `deny-scope-dep`, so they are blind across crates too (#336, probed on 0.11.0):
@@ -396,12 +396,13 @@ message = "core/dom must not import the engine, a script runtime, the bindings c
 
 # core/graphics is a pure rasterization domain: no DOM, no CSS, no engine, no runtime. Every script bridge lives in
 # core/runtime/rhai (v0.3 report decision 2.1), which is also why docs/architecture/overview.md no longer lists
-# `graphics -> engine`.
+# `graphics -> engine`. `network` and `platform` are left out of the list on purpose: the PNG decoder uses
+# `network::inflate`, and font locations come from `platform` (ADR-0022).
 [[restrict-use]]
 name = "graphics-isolated"
 scope = "graphics"
-deny = ["alloy::**", "engine::**", "dom::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**"]
-message = "core/graphics must not import the engine, DOM, alloy or a script runtime (PRD-005:62-63)."
+deny = ["alloy::**", "engine::**", "dom::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**", "css::**", "html::**", "window::**", "browser::**", "ui::**", "region::**", "js::**", "devtools::**", "extension::**"]
+message = "core/graphics must not import the engine, another subsystem, alloy or a script runtime — only network and platform are allowed (PRD-005:62-63, ADR-0022)."
 
 # core/css realises the cascade/layout ports without naming the engine or a script runtime — the scriptable adapter
 # lives in rhai-bindings (PRD-007:64-67). It MAY depend on core/dom and core/graphics (shared units, ADR-0016), so
@@ -417,8 +418,8 @@ message = "core/css must not import the engine, alloy or a script runtime — th
 [[restrict-use]]
 name = "html-isolated"
 scope = "html"
-deny = ["alloy::**", "engine::**", "dom::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**"]
-message = "core/html must not import the engine, dom, alloy or a script runtime (PRD-008, ADR-0024)."
+deny = ["alloy::**", "engine::**", "dom::**", "rhai::**", "rhai_runtime::**", "rhai_bindings::**", "css::**", "graphics::**", "network::**", "window::**", "platform::**", "browser::**", "ui::**", "region::**", "js::**", "devtools::**", "extension::**"]
+message = "core/html must not import the engine, another workspace crate, alloy or a script runtime — it is the leaf vocabulary crate (PRD-008, ADR-0024)."
 
 # core/network is a pure transport-and-policy domain: no engine, no runtime, no other subsystem. The scriptable
 # RequestPolicy of Phase M lives in rhai-bindings (PRD-009, ADR-0019).
