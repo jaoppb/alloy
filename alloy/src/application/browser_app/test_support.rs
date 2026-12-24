@@ -1,7 +1,7 @@
 //! Fixtures shared by the application test modules: a browser over a fake web, a
 //! loaded page, a headless window, and the pump.
 #![allow(clippy::unwrap_used)]
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
@@ -28,6 +28,7 @@ use crate::composition::initial_window_attributes;
 #[derive(Default)]
 pub struct FakeWeb {
     pages: HashMap<Url, &'static str>,
+    silent: HashSet<Url>,
 }
 
 impl FakeWeb {
@@ -37,6 +38,12 @@ impl FakeWeb {
 
     pub fn with_page(mut self, url: Url, markup: &'static str) -> Self {
         self.pages.insert(url, markup);
+        self
+    }
+
+    /// A host that accepts the request and never answers it.
+    pub fn with_silent_page(mut self, url: Url) -> Self {
+        self.silent.insert(url);
         self
     }
 
@@ -61,6 +68,11 @@ pub struct InlineFetchExecutor {
 
 impl FetchExecutor for InlineFetchExecutor {
     fn execute(&self, request: FetchRequest, navigation: NavigationId) {
+        if let FetchRequest::Document(document) = &request
+            && self.web.silent.contains(document.url())
+        {
+            return;
+        }
         let payload = match &request {
             FetchRequest::Document(document) => {
                 FetchPayload::Document(self.web.document(document.url()))

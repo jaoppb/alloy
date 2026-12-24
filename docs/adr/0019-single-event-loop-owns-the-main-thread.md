@@ -175,9 +175,9 @@ place that knows how a viewport divides into layers.
 `Session` held sixteen fields and ran every effect itself. It is gone. The pieces are:
 
 - **`event_loop/`** is only the loop: `pump_once` drains the window and the fetch inbox, `PumpEvents` folds one drain
-  (last resize wins, any number of redraws are one repaint, a click lands where the pointer was), and the result is
-  handed to `BrowserApp`. An `arch-lint` rule (`event-loop-pump-fold-dispatch-only`) keeps `css`, `dom`, `std::thread`
-  and the software backend out of it.
+  (last resize wins, any number of redraws are one repaint, a click lands where the pointer was; clicks, keys, commits
+  and the last resize keep arrival order, #318), and the result is handed to `BrowserApp`. An `arch-lint` rule
+  (`event-loop-pump-fold-dispatch-only`) keeps `css`, `dom`, `std::thread` and the software backend out of it.
 - **`BrowserApp`** (`application/browser_app/`) owns the browsing context, the chrome, the pending damage and the
   compositor, and is the entry point (`run`, `run_until`, `run_until_first_frame`; the free `run_browser*` functions
   were deleted, no alias).
@@ -198,7 +198,7 @@ place that knows how a viewport divides into layers.
 2026-11-08, epic #110 Definition-of-Done pass: the `impl BrowserApp` block that applies one cycle's folded window input
 (`apply_input`, over the `WindowInput` value `PumpEvents` yields) moved from `event_loop/dispatch.rs` to
 `browser_app/dispatch.rs`, where the type it extends lives; the fetch-inbox drain stayed in `pump_once`. `event_loop/`
-is only the loop and its fold (`run_loop`/`pump_once`, `Cycle`, `PumpEvents`, `KeyboardInput`), as #115's acceptance
+is only the loop and its fold (`run_loop`/`pump_once`, `Cycle`, `PumpEvents`, `WindowInput`), as #115's acceptance
 asked.
 
 ## Amendment — 2026-12-25: one failed frame never ends the session (#236)

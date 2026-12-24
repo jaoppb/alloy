@@ -15,13 +15,12 @@
 //!
 //! [`FetchExecutor`]: crate::application::ports::FetchExecutor
 
-mod keyboard_input;
 mod pump_events;
 #[cfg(test)]
 mod pump_events_tests;
+mod window_input;
 
-pub(crate) use self::keyboard_input::KeyboardInput;
-pub(crate) use self::pump_events::WindowInput;
+pub(crate) use self::window_input::{OrderedInput, WindowInput};
 
 use graphics::{FontProvider, RenderBackend};
 use tracing::trace_span;
