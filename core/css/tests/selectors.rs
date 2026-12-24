@@ -8,6 +8,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::time::{Duration, Instant};
+
 use css::{
     ComplexSelector, DomSnapshot, Origin, SelectorList, SnapshotId, Specificity, matches,
     parse_stylesheet, snapshot, strongest_match,
@@ -227,6 +229,63 @@ fn combinators_chain_right_to_left_across_three_compounds() {
     assert_eq!(selected("html > body p", &dom), vec![5, 7, 12]);
     assert_eq!(selected("body > div > span", &dom), vec![10]);
     assert_eq!(selected("html div span", &dom), vec![10]);
+}
+
+// ---- backtracking ---------------------------------------------------------
+
+/// Generous for a debug build on a loaded runner; a walk that tries every path
+/// does not finish at all.
+const HOSTILE_SELECTOR_BUDGET: Duration = Duration::from_secs(1);
+const HOSTILE_DEPTH: usize = 200;
+const HOSTILE_STEPS: usize = 50;
+
+/// `#document` then `HOSTILE_DEPTH` nested `<div>`s, or as many sibling ones.
+fn hostile_divs(nesting: Nesting) -> DomSnapshot {
+    let mut tree = dom::DomTree::new();
+    let root = tree.document();
+    let outermost = child(&mut tree, root, "div");
+    let mut parent = outermost;
+    for _ in 1..HOSTILE_DEPTH {
+        let added = child(&mut tree, parent, "div");
+        parent = match nesting {
+            Nesting::Nested => added,
+            Nesting::Flat => outermost,
+        };
+    }
+    snapshot(&tree, root)
+}
+
+#[derive(Clone, Copy)]
+enum Nesting {
+    Nested,
+    Flat,
+}
+
+/// `p div div …`: every step but the leftmost can be satisfied in countless
+/// ways, and no way satisfies the leftmost.
+fn assert_fails_quickly(combinator: &str, dom: &DomSnapshot) {
+    let source = format!("p{}", format!("{combinator}div").repeat(HOSTILE_STEPS - 1));
+    let list = selectors(&source);
+    let started = Instant::now();
+    let found = dom
+        .nodes_in_document_order()
+        .any(|id| node_is_selected(&list, id, dom));
+    assert!(!found);
+    assert!(
+        started.elapsed() < HOSTILE_SELECTOR_BUDGET,
+        "`{combinator}` took {:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn a_long_failing_descendant_selector_on_a_deep_chain_finishes_quickly() {
+    assert_fails_quickly(" ", &hostile_divs(Nesting::Nested));
+}
+
+#[test]
+fn a_long_failing_sibling_selector_on_a_long_run_finishes_quickly() {
+    assert_fails_quickly(" ~ ", &hostile_divs(Nesting::Flat));
 }
 
 // ---- pseudo-classes ------------------------------------------------------
