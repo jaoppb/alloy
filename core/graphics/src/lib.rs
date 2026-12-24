@@ -59,7 +59,9 @@ pub mod infrastructure;
 ///   `DrawImage` on the software backend.
 /// - `4`: #108 — [`RenderBackend::bind_images`], so a long-lived backend can follow the
 ///   current document's images (`PRD-005` §6).
-pub const PORT_SCHEMA_VERSION: u32 = 4;
+/// - `5`: #436 — [`FontProvider::glyph_bounds`], so a backend can skip hidden
+///   glyphs before rasterizing them (`PRD-005` §6).
+pub const PORT_SCHEMA_VERSION: u32 = 5;
 
 pub use application::conformance;
 pub use application::{DisplayListBuilder, FontProvider, ImageProvider, PxRect, RenderBackend};

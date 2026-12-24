@@ -101,3 +101,8 @@ The port is frozen at `F4` (ADR-0011 item 3); each bump of `graphics::PORT_SCHEM
   swappable after construction. Call it between frames; it takes effect from the next `begin_frame` (a mid-frame bind is
   unspecified). A backend that draws no images accepts and ignores it. Every implementer adds the method; fonts stay
   constructor-bound.
+- **4 → 5 (#436)**: `FontProvider::glyph_bounds(font, glyph) -> Result<Option<Rect>, GraphicsError>` added, required (no
+  default body, so a wrapping provider cannot silently lose it). It returns the rectangle, relative to the pen, of the
+  bitmap `rasterize` would produce, or `None` when there is nothing to paint. It must never be smaller than that bitmap:
+  the software backend rasterizes only the glyphs whose bounds survive the surface and the clip. Every implementer adds
+  the method.

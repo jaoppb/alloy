@@ -5,16 +5,23 @@
 //! again. When the next bitmap would not fit, the whole cache is emptied: a
 //! page of one script never gets near [`CAPACITY_BYTES`], so tracking what was
 //! used least recently would not pay for itself.
+//!
+//! Glyph bounds are memoized beside the bitmaps (#436): a backend asks for them
+//! for every glyph of a page, visible or not, and reading an outline each time
+//! costs far more than a lookup. They are a few bytes each and at most 65,536
+//! per face, so they do not count against the capacity.
 
 use std::collections::BTreeMap;
 
 use crate::domain::font::{FontId, GlyphBitmap, GlyphId};
+use crate::domain::geometry::Rect;
 
 /// How many coverage bytes are kept — about 20,000 glyphs at 16px.
 pub(super) const CAPACITY_BYTES: usize = 4 * 1024 * 1024;
 
 pub(super) struct GlyphCache {
     bitmaps: BTreeMap<(FontId, GlyphId), GlyphBitmap>,
+    bounds: BTreeMap<(FontId, GlyphId), Option<Rect>>,
     held_bytes: usize,
     capacity_bytes: usize,
     rasterized: u64,
@@ -30,6 +37,7 @@ impl GlyphCache {
     const fn with_capacity(capacity_bytes: usize) -> Self {
         Self {
             bitmaps: BTreeMap::new(),
+            bounds: BTreeMap::new(),
             held_bytes: 0,
             capacity_bytes,
             rasterized: 0,
@@ -59,7 +67,19 @@ impl GlyphCache {
             .saturating_add(bytes);
     }
 
+    /// The bounds of `glyph`, calling `measure` only the first time. `None` is
+    /// a glyph that paints nothing, and is remembered like any other answer.
+    pub(super) fn bounds_or_measure(
+        &mut self,
+        font: FontId,
+        glyph: GlyphId,
+        measure: impl FnOnce() -> Option<Rect>,
+    ) -> Option<Rect> {
+        *self.bounds.entry((font, glyph)).or_insert_with(measure)
+    }
+
     pub(super) fn clear(&mut self) {
+        self.bounds.clear();
         self.bitmaps.clear();
         self.held_bytes = 0;
     }

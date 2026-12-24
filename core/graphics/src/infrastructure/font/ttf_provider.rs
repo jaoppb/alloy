@@ -8,6 +8,7 @@
 //!
 //! Rasterized glyphs are memoized in a [`GlyphCache`] behind a `Mutex`, so
 //! every backend sharing one provider shares the bitmaps, frame after frame.
+//! Glyph bounds are memoized there too, since every draw asks for them.
 //!
 //! ## Determinism, and where floating point is allowed
 //!
@@ -30,7 +31,7 @@ use ttf_parser::{Face, GlyphId as TtfGlyphId, OutlineBuilder};
 use crate::application::FontProvider;
 use crate::domain::error::GraphicsError;
 use crate::domain::font::{FaceMetrics, FontId, GlyphBitmap, GlyphId};
-use crate::domain::geometry::Point;
+use crate::domain::geometry::{Point, Rect, Size};
 use crate::domain::unit::Au;
 use crate::infrastructure::font::glyph_cache::GlyphCache;
 
@@ -142,6 +143,13 @@ impl FontProvider for TtfParserProvider {
         Ok(bitmap)
     }
 
+    fn glyph_bounds(&self, font: FontId, glyph: GlyphId) -> Result<Option<Rect>, GraphicsError> {
+        let (face, size) = self.face_for(font)?;
+        Ok(self.cache().bounds_or_measure(font, glyph, || {
+            glyph_placement(face, glyph, size).and_then(Placement::bounds)
+        }))
+    }
+
     fn metrics(&self, font: FontId) -> Result<FaceMetrics, GraphicsError> {
         let (face, size) = self.face_for(font)?;
         Ok(face_metrics(face, size))
@@ -205,7 +213,60 @@ fn rasterize_glyph(face: &Face<'_>, glyph: GlyphId, size: Au) -> GlyphBitmap {
     if collector.contours.is_empty() {
         return GlyphBitmap::empty();
     }
-    fill_outline(&collector.contours, bbox, scale)
+    let Some(placement) = Placement::new(bbox, scale) else {
+        return GlyphBitmap::empty();
+    };
+    fill_outline(&collector.contours, placement, scale)
+}
+
+/// The same [`Placement`] [`rasterize_glyph`] fills, from the outline's bounding
+/// box alone.
+fn glyph_placement(face: &Face<'_>, glyph: GlyphId, size: Au) -> Option<Placement> {
+    let scale = units_per_em_scale(face, size)?;
+    let bbox = face.glyph_bounding_box(TtfGlyphId(glyph.get()))?;
+    Placement::new(bbox, scale)
+}
+
+/// Where a glyph's mask sits relative to the pen, and how many pixels it covers.
+#[derive(Clone, Copy)]
+struct Placement {
+    origin_x: f32,
+    origin_y: f32,
+    width: u32,
+    height: u32,
+}
+
+impl Placement {
+    /// `None` when the scaled box covers no whole pixel.
+    fn new(bbox: ttf_parser::Rect, scale: f32) -> Option<Self> {
+        let width_px = ((f32::from(bbox.x_max) - f32::from(bbox.x_min)) * scale).ceil();
+        let height_px = ((f32::from(bbox.y_max) - f32::from(bbox.y_min)) * scale).ceil();
+        let width = finite_extent(width_px);
+        let height = finite_extent(height_px);
+        if width == 0 || height == 0 {
+            return None;
+        }
+        Some(Self {
+            origin_x: f32::from(bbox.x_min) * scale,
+            origin_y: f32::from(bbox.y_max) * scale,
+            width,
+            height,
+        })
+    }
+
+    /// The offset from the pen to the mask's top-left corner.
+    fn bearing(self) -> Point {
+        Point::new(
+            Au::from_px(crate::domain::unit::Px::new(self.origin_x)).unwrap_or(Au::ZERO),
+            Au::from_px(crate::domain::unit::Px::new(-self.origin_y)).unwrap_or(Au::ZERO),
+        )
+    }
+
+    fn bounds(self) -> Option<Rect> {
+        let width = Au::from_surface_length(self.width)?;
+        let height = Au::from_surface_length(self.height)?;
+        Some(Rect::new(self.bearing(), Size::new(width, height)?))
+    }
 }
 
 /// A closed polygon in font-design units, flattened from the outline's
@@ -301,20 +362,17 @@ fn cubic_point(
     (x, y)
 }
 
-/// Rasterizes `contours` (font-design units) into a coverage mask sized to
-/// `bbox` scaled by `scale`, using `GLYPH_SAMPLES²` supersampling and the
-/// standard signed-crossing winding-number test (Sunday's algorithm) — the
-/// non-zero fill rule every outline font format assumes.
-fn fill_outline(contours: &[Contour], bbox: ttf_parser::Rect, scale: f32) -> GlyphBitmap {
-    let origin_x = f32::from(bbox.x_min) * scale;
-    let origin_y = f32::from(bbox.y_max) * scale;
-    let width_px = ((f32::from(bbox.x_max) - f32::from(bbox.x_min)) * scale).ceil();
-    let height_px = ((f32::from(bbox.y_max) - f32::from(bbox.y_min)) * scale).ceil();
-    let width = finite_extent(width_px);
-    let height = finite_extent(height_px);
-    if width == 0 || height == 0 {
-        return GlyphBitmap::empty();
-    }
+/// Rasterizes `contours` (font-design units) into the coverage mask
+/// `placement` describes, using `GLYPH_SAMPLES²` supersampling and the standard
+/// signed-crossing winding-number test (Sunday's algorithm) — the non-zero fill
+/// rule every outline font format assumes.
+fn fill_outline(contours: &[Contour], placement: Placement, scale: f32) -> GlyphBitmap {
+    let Placement {
+        origin_x,
+        origin_y,
+        width,
+        height,
+    } = placement;
     let scaled: Vec<Contour> = contours
         .iter()
         .map(|contour| {
@@ -338,11 +396,8 @@ fn fill_outline(contours: &[Contour], bbox: ttf_parser::Rect, scale: f32) -> Gly
             }
         }
     }
-    let bearing = Point::new(
-        Au::from_px(crate::domain::unit::Px::new(origin_x)).unwrap_or(Au::ZERO),
-        Au::from_px(crate::domain::unit::Px::new(-origin_y)).unwrap_or(Au::ZERO),
-    );
-    GlyphBitmap::new(width, height, coverage, bearing).unwrap_or_else(GlyphBitmap::empty)
+    GlyphBitmap::new(width, height, coverage, placement.bearing())
+        .unwrap_or_else(GlyphBitmap::empty)
 }
 
 fn finite_extent(value: f32) -> u32 {

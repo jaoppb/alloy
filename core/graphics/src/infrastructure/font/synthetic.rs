@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use crate::application::FontProvider;
 use crate::domain::error::GraphicsError;
 use crate::domain::font::{FaceMetrics, FontId, GlyphBitmap, GlyphId};
-use crate::domain::geometry::Point;
+use crate::domain::geometry::{Point, Rect, Size};
 use crate::domain::unit::{AU_PER_PX, Au};
 
 /// Numerator / denominator of the fixed glyph block width (`0.6`) — matches
@@ -59,29 +59,21 @@ impl SyntheticFontProvider {
 
 impl FontProvider for SyntheticFontProvider {
     fn rasterize(&self, font: FontId, glyph: GlyphId) -> Result<GlyphBitmap, GraphicsError> {
-        let size = self.size_of(font)?;
-        // `.notdef` is the one glyph index every face reserves, and this
-        // provider treats it as "nothing to draw" — the synthetic stand-in for
-        // whitespace, since a bare `GlyphId` carries no character information
-        // for this provider to test against.
-        if glyph == GlyphId::NOTDEF {
+        let Some(block) = block(self.size_of(font)?, glyph) else {
             return Ok(GlyphBitmap::empty());
-        }
-        let width = fraction_px(size, BLOCK_WIDTH_NUMERATOR, BLOCK_WIDTH_DENOMINATOR);
-        let height = fraction_px(size, BLOCK_HEIGHT_NUMERATOR, BLOCK_HEIGHT_DENOMINATOR);
-        if width == 0 || height == 0 {
-            return Ok(GlyphBitmap::empty());
-        }
-        let cell_count = usize::try_from(width)
+        };
+        let cell_count = usize::try_from(block.width)
             .ok()
-            .zip(usize::try_from(height).ok())
+            .zip(usize::try_from(block.height).ok())
             .and_then(|(width, height)| width.checked_mul(height))
             .unwrap_or(0);
         let coverage = vec![u8::MAX; cell_count];
-        let ascent = fraction_au(size, ASCENT_NUMERATOR, ASCENT_DENOMINATOR);
-        let bearing = Point::new(Au::ZERO, Au::ZERO.saturating_sub(ascent));
-        GlyphBitmap::new(width, height, coverage, bearing)
+        GlyphBitmap::new(block.width, block.height, coverage, block.bearing)
             .ok_or(GraphicsError::FontUnavailable { font })
+    }
+
+    fn glyph_bounds(&self, font: FontId, glyph: GlyphId) -> Result<Option<Rect>, GraphicsError> {
+        Ok(block(self.size_of(font)?, glyph).and_then(Block::bounds))
     }
 
     fn metrics(&self, font: FontId) -> Result<FaceMetrics, GraphicsError> {
@@ -110,6 +102,44 @@ impl FontProvider for SyntheticFontProvider {
             BLOCK_WIDTH_DENOMINATOR,
         ))
     }
+}
+
+/// Where the filled block of one glyph sits, and how many pixels it covers.
+#[derive(Clone, Copy)]
+struct Block {
+    width: u32,
+    height: u32,
+    bearing: Point,
+}
+
+impl Block {
+    fn bounds(self) -> Option<Rect> {
+        let width = Au::from_surface_length(self.width)?;
+        let height = Au::from_surface_length(self.height)?;
+        Some(Rect::new(self.bearing, Size::new(width, height)?))
+    }
+}
+
+/// The block `glyph` paints at `size`, or `None` when it paints nothing.
+///
+/// `.notdef` is the one glyph index every face reserves, and this provider
+/// treats it as "nothing to draw" — the synthetic stand-in for whitespace, since
+/// a bare `GlyphId` carries no character information to test against.
+fn block(size: Au, glyph: GlyphId) -> Option<Block> {
+    if glyph == GlyphId::NOTDEF {
+        return None;
+    }
+    let width = fraction_px(size, BLOCK_WIDTH_NUMERATOR, BLOCK_WIDTH_DENOMINATOR);
+    let height = fraction_px(size, BLOCK_HEIGHT_NUMERATOR, BLOCK_HEIGHT_DENOMINATOR);
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let ascent = fraction_au(size, ASCENT_NUMERATOR, ASCENT_DENOMINATOR);
+    Some(Block {
+        width,
+        height,
+        bearing: Point::new(Au::ZERO, Au::ZERO.saturating_sub(ascent)),
+    })
 }
 
 fn fraction_au(size: Au, numerator: i32, denominator: i32) -> Au {

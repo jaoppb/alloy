@@ -18,7 +18,9 @@
 //! The backend never touches a font file or a curve — it holds an `Arc<F>`
 //! bound to [`FontProvider`](crate::application::FontProvider) and blits the
 //! [`GlyphBitmap`](crate::domain::font::GlyphBitmap) each glyph resolves to,
-//! the same clip/opacity/blend pipeline `DrawRect` already uses. `F` defaults
+//! the same clip/opacity/blend pipeline `DrawRect` already uses. A glyph whose
+//! [`glyph_bounds`](crate::application::FontProvider::glyph_bounds) fall outside
+//! the surface or the clip is never rasterized (#436). `F` defaults
 //! to [`SyntheticFontProvider`] — deterministic, no filesystem — so every
 //! existing caller keeps working without naming a font provider or a type
 //! parameter; [`Self::with_font_provider`] swaps in a real one, monomorphized
@@ -47,7 +49,7 @@ use crate::domain::color::{Color, Opacity};
 use crate::domain::command::DisplayCommand;
 use crate::domain::display_list::DisplayList;
 use crate::domain::error::{FrameOperation, FrameState, GraphicsError};
-use crate::domain::font::{FontId, GlyphBitmap, GlyphRun};
+use crate::domain::font::{FontId, GlyphBitmap, GlyphId, GlyphRun};
 use crate::domain::framebuffer::Framebuffer;
 use crate::domain::geometry::{Point, Rect, Size, SurfaceSize};
 use crate::domain::image::ImageId;
@@ -212,6 +214,9 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
         font: FontId,
     ) -> Result<(), GraphicsError> {
         for instance in glyphs {
+            if !self.is_visible(font, instance.glyph(), instance.position())? {
+                continue;
+            }
             let bitmap = self.fonts.rasterize(font, instance.glyph())?;
             if bitmap.is_empty() {
                 continue;
@@ -219,6 +224,18 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
             self.blit_glyph(&bitmap, instance.position(), color)?;
         }
         Ok(())
+    }
+
+    /// Whether any of `glyph`, drawn at `pen`, survives the surface and the
+    /// clips — answered from its bounds, so a hidden glyph is never rasterized
+    /// (#436). The same intersection [`Self::blit_glyph`] applies, so skipping
+    /// changes no pixel.
+    fn is_visible(&self, font: FontId, glyph: GlyphId, pen: Point) -> Result<bool, GraphicsError> {
+        let Some(bounds) = self.fonts.glyph_bounds(font, glyph)? else {
+            return Ok(false);
+        };
+        let origin = pen.translated(bounds.min_x(), bounds.min_y());
+        Ok(self.clipped(Rect::new(origin, bounds.size())).is_some())
     }
 
     /// Blits one already-rasterized glyph at `pen` (its baseline position),
