@@ -3,7 +3,7 @@
 //! decided for it) and [`BlockResult`] / [`ContentFlow`] (what it answers).
 //!
 //! Grouping the inputs is not decoration: `layout_box` needs a containing
-//! block, an inherited font size, a recursion depth and — for a flex item — a
+//! block, an inherited font size and — for a flex item — a
 //! forced main size, and four positional arguments of the same type are four
 //! chances to swap two of them.
 
@@ -22,18 +22,11 @@ use crate::domain::text::{ComputedText, TextMetrics, TextRun};
 use crate::infrastructure::layout::fragment::Fragments;
 use crate::infrastructure::layout::margin_collapse::{CollapsedMargin, MarginFlow};
 
-/// How deeply boxes may nest before the input is refused.
-///
-/// A document nested past this is not a page, it is the hostile input the fuzz
-/// budget of the v0.5 report §2.11 exists for — the same judgement, and the
-/// same answer, as `MAX_NESTING_DEPTH` in the stylesheet parser.
-pub const MAX_LAYOUT_DEPTH: usize = 256;
-
 /// Everything a formatting context may read: the tree it is laying out, the
 /// text measurer and the replaced elements' resources behind their ports — plus
 /// the two memos layout keeps: the shrink-to-fit widths already measured (see
-/// `block::layout_inline_block`) and the flex items already laid out (see
-/// `flex`, issue #165).
+/// `block::layout_inline_block`) and the boxes already laid out for a
+/// flex container or a shrink-to-fit (see `engine`, issue #165).
 pub struct LayoutContext<'tree, M> {
     styled: &'tree StyledTree,
     measurer: &'tree M,
@@ -42,8 +35,7 @@ pub struct LayoutContext<'tree, M> {
     items: RefCell<BTreeMap<ItemKey, BlockResult>>,
 }
 
-/// Everything a flex item's layout depends on. The recursion depth is left out:
-/// a node sits at the same depth every time it is laid out.
+/// Everything a flex item's, or a shrink-to-fit box's, layout depends on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ItemKey {
     node: SnapshotId,
@@ -198,7 +190,6 @@ impl ContainingBlock {
 pub struct BlockInput {
     containing: ContainingBlock,
     parent_font_size: Au,
-    depth: usize,
     forced_content_height: Option<Au>,
     forced_content_width: Option<Au>,
 }
@@ -208,18 +199,6 @@ impl BlockInput {
         Self {
             containing,
             parent_font_size,
-            depth: 0,
-            forced_content_height: None,
-            forced_content_width: None,
-        }
-    }
-
-    /// The same input one level deeper, for a child of the box being laid out.
-    pub const fn nested(self, containing: ContainingBlock, parent_font_size: Au) -> Self {
-        Self {
-            containing,
-            parent_font_size,
-            depth: self.depth.saturating_add(1),
             forced_content_height: None,
             forced_content_width: None,
         }
@@ -272,24 +251,12 @@ impl BlockInput {
         self.parent_font_size
     }
 
-    pub const fn depth(self) -> usize {
-        self.depth
-    }
-
     pub const fn forced_content_height(self) -> Option<Au> {
         self.forced_content_height
     }
 
     pub const fn forced_content_width(self) -> Option<Au> {
         self.forced_content_width
-    }
-
-    /// The typed refusal for a document nested past [`MAX_LAYOUT_DEPTH`].
-    pub fn too_deep() -> CssError {
-        CssError::unsupported(
-            CssStage::Layout,
-            format!("box nesting deeper than {MAX_LAYOUT_DEPTH} is refused"),
-        )
     }
 }
 

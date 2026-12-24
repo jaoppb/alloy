@@ -122,20 +122,12 @@ pub fn block_descendants<M: TextMeasurer>(
     if styled.is_atomic_inline() {
         return Ok(ChildIds::from_ids(found));
     }
-    gather_children(context, node_id, &mut found)?;
-    Ok(ChildIds::from_ids(found))
-}
-
-fn gather_children<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node_id: SnapshotId,
-    found: &mut Vec<SnapshotId>,
-) -> Result<(), CssError> {
-    let styled = context.node(node_id)?;
-    for child in styled.children().iter() {
-        gather(context, child, found)?;
+    let mut pending = Vec::new();
+    push_reversed(&mut pending, styled.children().iter());
+    while let Some(id) = pending.pop() {
+        gather(context, id, &mut pending, &mut found)?;
     }
-    Ok(())
+    Ok(ChildIds::from_ids(found))
 }
 
 /// A block-level descendant is a split point and is not walked into; an
@@ -144,6 +136,7 @@ fn gather_children<M: TextMeasurer>(
 fn gather<M: TextMeasurer>(
     context: &LayoutContext<'_, M>,
     node_id: SnapshotId,
+    pending: &mut Vec<SnapshotId>,
     found: &mut Vec<SnapshotId>,
 ) -> Result<(), CssError> {
     let styled = context.node(node_id)?;
@@ -155,5 +148,16 @@ fn gather<M: TextMeasurer>(
         found.push(node_id);
         return Ok(());
     }
-    gather_children(context, node_id, found)
+    push_reversed(pending, styled.children().iter());
+    Ok(())
+}
+
+/// Pushes `items` so that the first of them is popped first: every walk here
+/// runs in document order off an explicit stack (issue #167).
+pub(super) fn push_reversed<T>(stack: &mut Vec<T>, items: impl Iterator<Item = T>) {
+    let start = stack.len();
+    stack.extend(items);
+    if let Some(added) = stack.get_mut(start..) {
+        added.reverse();
+    }
 }

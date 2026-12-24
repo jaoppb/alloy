@@ -103,7 +103,7 @@ hook-benchmark:
 # and cargo-fuzz — not part of `just gate`, CI-only otherwise).
 fuzz target="":
     @command -v cargo-fuzz >/dev/null || { echo "cargo-fuzz not found — run: nix develop .#fuzz"; exit 1; }
-    {{ if target == "" { "for t in inflate png_decode css_parse html_parse; do " + fuzz_env + " cargo fuzz run $t -- -max_total_time=600; done" } else { fuzz_env + " cargo fuzz run " + target + " -- -max_total_time=600" } }}
+    {{ if target == "" { "for t in inflate png_decode css_parse html_parse layout; do " + fuzz_env + " cargo fuzz run $t -- -max_total_time=600; done" } else { fuzz_env + " cargo fuzz run " + target + " -- -max_total_time=600" } }}
 
 # Prove the artifacts under a directory (default target/debug/deps) were linked by mold (#153).
 verify-mold *dirs:

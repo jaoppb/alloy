@@ -273,7 +273,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [inflate, png_decode, css_parse, html_parse]
+        target: [inflate, png_decode, css_parse, html_parse, layout]
     # The one RUSTFLAGS exception (#153): cargo-fuzz exports its sanitizer flags as `RUSTFLAGS`, which
     # replaces `target.*.rustflags` in .cargo/config.toml and would drop mold. Repeat the flag here;
     # cargo-fuzz appends its own to it. `ci/verify_mold.sh` below fails if it ever stops applying.
