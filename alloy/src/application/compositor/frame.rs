@@ -1,9 +1,11 @@
 //! The pixels of one layer, and the frame composed from the layers.
 
 use graphics::Framebuffer;
+use tracing::trace_span;
 use window::{FrameView, Presenter, SurfaceSize};
 
 use super::pixel::frame_pixels;
+use crate::application::phase::PHASE;
 use crate::error::AlloyError;
 
 /// One cached layer in the presenter's pixel format.
@@ -83,7 +85,7 @@ impl ComposedFrame {
     pub fn present<R: Presenter>(&self, presenter: &mut R) -> Result<(), AlloyError> {
         let view = FrameView::new(self.width, self.height, &self.pixels)
             .ok_or(AlloyError::InvalidDimensions)?;
-        presenter.present(view)?;
+        trace_span!(target: PHASE, "present").in_scope(|| presenter.present(view))?;
         Ok(())
     }
 }

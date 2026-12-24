@@ -24,11 +24,13 @@ pub(crate) use self::keyboard_input::KeyboardInput;
 pub(crate) use self::pump_events::WindowInput;
 
 use graphics::{FontProvider, RenderBackend};
+use tracing::trace_span;
 use window::{Presenter, PumpStatus, WindowSystem};
 
 use self::pump_events::PumpEvents;
 use crate::application::browser_app::BrowserApp;
 use crate::application::loop_stats::LoopStats;
+use crate::application::phase::PHASE;
 use crate::application::ports::{FetchExecutor, IdlePause};
 use crate::error::AlloyError;
 
@@ -86,14 +88,17 @@ where
     B: RenderBackend,
 {
     let mut events = PumpEvents::starting_at(app.pointer_position());
-    let window_status = system.pump_events(&mut |event| events.observe(&event))?;
+    let window_status = trace_span!(target: PHASE, "pump")
+        .in_scope(|| system.pump_events(&mut |event| events.observe(&event)))?;
     app.track_pointer(events.pointer_position());
 
-    app.apply_input(events.take_input());
-    while let Some(result) = app.next_ready_fetch() {
-        events.observe_fetch();
-        app.complete_fetch(result);
-    }
+    trace_span!(target: PHASE, "input").in_scope(|| app.apply_input(events.take_input()));
+    trace_span!(target: PHASE, "fetch").in_scope(|| {
+        while let Some(result) = app.next_ready_fetch() {
+            events.observe_fetch();
+            app.complete_fetch(result);
+        }
+    });
     if let Some(title) = app.take_title() {
         system.set_title(title);
     }

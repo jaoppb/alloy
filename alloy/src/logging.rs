@@ -9,10 +9,13 @@
 //! bytes), each parse (rules kept vs. `ParseNote`s dropped), the subresource
 //! count per navigation, and the final `css cascade input` (surviving rules
 //! vs. total drops). Add `alloy=trace` for the reason behind every drop.
+//!
+//! `ALLOY_LOG=info,alloy::phase=trace` times each phase of a pump cycle.
 
 use std::io;
 
 use tracing_subscriber::EnvFilter;
+use tracing_subscriber::fmt::format::FmtSpan;
 
 /// Install the global subscriber. Call once, first thing in `main`.
 pub fn init() {
@@ -21,6 +24,9 @@ pub fn init() {
 
     let builder = tracing_subscriber::fmt()
         .with_env_filter(filter)
+        // A span reports its busy time when it closes: how the phase split
+        // shows up without an external profiler.
+        .with_span_events(FmtSpan::CLOSE)
         .with_writer(io::stderr);
 
     if json_requested() {

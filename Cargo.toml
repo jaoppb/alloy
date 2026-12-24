@@ -103,3 +103,9 @@ panic_in_result_fn = "deny"
 panic = "deny"
 exit = "deny"
 as_conversions = "deny"
+
+# `cargo build --profile profiling`: release code with the symbols a sampling profiler needs
+# (`docs/reports/SPIKE-391-EVENT-LOOP.md`).
+[profile.profiling]
+inherits = "release"
+debug = true
