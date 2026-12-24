@@ -799,7 +799,7 @@ fn rects(style: &str, body: &str, ids: &[&str]) -> Vec<(i32, i32, i32, i32)> {
     let boxes = BlockLayout::monospace()
         .layout(&styled, &ViewportConstraints::new(au(800), au(600)))
         .expect("layout succeeds");
-    let pixels = |value: Au| value.raw() / au(1).raw();
+    let pixels = |value: Au| value.raw().checked_div(au(1).raw()).unwrap();
     ids.iter()
         .map(|id| {
             let rect = box_of(&boxes, &dom, id).border_box();
@@ -914,4 +914,49 @@ fn a_reversed_column_keeps_each_margin_on_its_own_side() {
         rects(style, TWO, &["c", "a", "b"]),
         [(0, 0, 800, 70), (0, 20, 800, 20), (0, 0, 800, 20)]
     );
+}
+
+// ---- gap -----------------------------------------------------------------
+
+#[test]
+fn gap_separates_the_items_of_a_row_before_they_flex() {
+    let fixed = "#c{display:flex;gap:80px} #c>div{width:10px;height:10px}";
+    assert_eq!(rects(fixed, TWO, &["b"]), [(90, 0, 10, 10)]);
+    let flexing = "#c{display:flex;width:300px;column-gap:100px} #c>div{flex-grow:1;height:10px}";
+    assert_eq!(
+        rects(flexing, TWO, &["a", "b"]),
+        [(0, 0, 100, 10), (200, 0, 100, 10)]
+    );
+}
+
+#[test]
+fn gap_separates_the_items_of_a_column_and_counts_in_its_height() {
+    let style = "#c{display:flex;flex-direction:column;row-gap:30px} #c>div{height:20px}";
+    assert_eq!(
+        rects(style, TWO, &["c", "b"]),
+        [(0, 0, 800, 70), (0, 50, 800, 20)]
+    );
+}
+
+#[test]
+fn gap_separates_wrapped_lines_and_decides_where_they_break() {
+    let style = "#c{display:flex;flex-wrap:wrap;width:100px;gap:5px 20px} \
+                 #c>div{width:45px;height:10px}";
+    assert_eq!(
+        rects(style, TWO, &["c", "b"]),
+        [(0, 0, 100, 25), (0, 15, 45, 10)]
+    );
+}
+
+#[test]
+fn a_percentage_column_gap_resolves_against_the_container_width() {
+    let style = "#c{display:flex;width:200px;column-gap:25%} #c>div{width:10px;height:10px}";
+    assert_eq!(rects(style, TWO, &["b"]), [(60, 0, 10, 10)]);
+}
+
+#[test]
+fn a_shrink_to_fit_flex_container_includes_its_gaps() {
+    let style = "#s{display:inline-block} #c{display:flex;gap:40px} #c>div{width:10px}";
+    let body = format!("<span id=s>{TWO}</span>");
+    assert_eq!(rects(style, &body, &["s"])[0].2, 60);
 }

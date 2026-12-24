@@ -51,8 +51,10 @@ use crate::infrastructure::layout::fragment::Fragments;
 use crate::infrastructure::layout::inline::TextSequence;
 use crate::infrastructure::layout::margin_collapse::{CollapsedMargin, MarginFlow};
 
+mod gaps;
 mod items;
 
+use gaps::{Gaps, between};
 use items::{ItemContent, ItemSizing, ResolvedItem, column_input};
 
 /// A `display: flex` container laying its in-flow children out inside its
@@ -79,7 +81,16 @@ impl<'tree, M: TextMeasurer> FlexFrame<'tree, M> {
         let axis = Axis::new(flex.direction());
         let (main_available, cross_available) = container_axes(axis, inner);
 
+        let gaps = Gaps::of(
+            style,
+            context.fonts(font_size),
+            axis.is_row(),
+            Some(inner.width()),
+            inner.height(),
+        );
+
         let flex_ctx = FlexContext {
+            gaps,
             context,
             font_size,
             inner,
@@ -137,7 +148,12 @@ pub struct Sizing<'tree, M> {
 
 impl<'tree, M> Sizing<'tree, M> {
     fn measuring(&self, items: &[ResolvedItem]) -> Measuring<'tree, M> {
-        let lines = pack_lines(items, self.flex_ctx.main_available, self.flex.wrap());
+        let lines = pack_lines(
+            items,
+            self.flex_ctx.main_available,
+            self.flex.wrap(),
+            self.flex_ctx.gaps.main,
+        );
         Measuring {
             flex_ctx: self.flex_ctx,
             flex: self.flex,
@@ -263,6 +279,7 @@ struct FlexContext<'tree, M> {
     justify: JustifyContent,
     align_items: AlignItems,
     main_available: Option<Au>,
+    gaps: Gaps,
     /// The container's `text-align`, which its anonymous text items inherit.
     text_align: TextAlign,
 }
@@ -308,6 +325,7 @@ fn pack_lines(
     items: &[ResolvedItem],
     main_available: Option<Au>,
     wrap: FlexWrap,
+    gap: Au,
 ) -> Vec<Vec<ResolvedItem>> {
     let limit = main_available.filter(|_| wrap.wraps());
     let Some(limit) = limit else {
@@ -317,9 +335,15 @@ fn pack_lines(
     let mut current: Vec<ResolvedItem> = Vec::new();
     let mut current_main = Au::ZERO;
     for item in items {
-        if !current.is_empty() && current_main.saturating_add(item.outer_hypothetical()) > limit {
+        let added = current_main
+            .saturating_add(gap)
+            .saturating_add(item.outer_hypothetical());
+        if !current.is_empty() && added > limit {
             lines.push(core::mem::take(&mut current));
             current_main = Au::ZERO;
+        }
+        if !current.is_empty() {
+            current_main = current_main.saturating_add(gap);
         }
         current_main = current_main.saturating_add(item.outer_hypothetical());
         current.push(item.clone());
@@ -348,9 +372,10 @@ struct LineLayout {
 }
 
 impl LineLayout {
-    /// The main size the line's items take before any of them flexes.
-    fn hypothetical_extent(&self) -> Au {
-        self.entries.iter().fold(Au::ZERO, |sum, entry| {
+    /// The main size the line's items and gaps take before any item flexes.
+    fn hypothetical_extent(&self, gap: Au) -> Au {
+        let gaps = between(gap, self.entries.len());
+        self.entries.iter().fold(gaps, |sum, entry| {
             sum.saturating_add(entry.item.outer_hypothetical())
         })
     }
@@ -374,13 +399,19 @@ struct LineRun {
 
 impl LineRun {
     fn new<M: TextMeasurer>(flex_ctx: FlexContext<'_, M>, line: &[ResolvedItem]) -> Self {
-        let (resolved_mains, leftover) = resolve_main_sizes(line, flex_ctx.main_available);
+        let gap = flex_ctx.gaps.main;
+        // The gaps are spoken for before the items flex into what is left.
+        let available = flex_ctx
+            .main_available
+            .map(|size| size.saturating_sub(between(gap, line.len())));
+        let (resolved_mains, leftover) = resolve_main_sizes(line, available);
         let positions = abstract_positions(
             line,
             &resolved_mains,
             flex_ctx.axis,
             flex_ctx.justify,
             leftover,
+            gap,
         );
         let sized: Vec<Sized> = line
             .iter()
@@ -533,9 +564,10 @@ impl<'tree, M: TextMeasurer> Measuring<'tree, M> {
         }
 
         let natural_cross: Vec<Au> = lines.iter().map(|line| line.cross_size).collect();
+        let gap_total = between(flex_ctx.gaps.cross, lines.len());
         let natural_cross_total = natural_cross
             .iter()
-            .fold(Au::ZERO, |sum, size| sum.saturating_add(*size));
+            .fold(gap_total, |sum, size| sum.saturating_add(*size));
         let resolved_cross_total = self.cross_available.unwrap_or(natural_cross_total);
         // CSS Flexbox L1 §9.4: a single-line container's one line is always
         // exactly the container's own cross size — `align-content` only
@@ -543,11 +575,14 @@ impl<'tree, M: TextMeasurer> Measuring<'tree, M> {
         let (cross_start, cross_sizes, cross_gaps) = if lines.len() <= 1 {
             (Au::ZERO, vec![resolved_cross_total], Vec::new())
         } else {
-            distribute_align_content(
+            let (start, sizes, spaces) = distribute_align_content(
                 self.flex.align_content(),
-                resolved_cross_total,
+                resolved_cross_total.saturating_sub(gap_total),
                 &natural_cross,
-            )
+            );
+            let gap = flex_ctx.gaps.cross;
+            let spaces = spaces.iter().map(|space| space.saturating_add(gap));
+            (start, sizes, spaces.collect())
         };
         let main_extent = flex_ctx.main_available.unwrap_or_else(|| {
             lines
@@ -561,9 +596,9 @@ impl<'tree, M: TextMeasurer> Measuring<'tree, M> {
         } else if flex_ctx.main_available.is_none() {
             main_extent
         } else {
-            lines
-                .iter()
-                .fold(Au::ZERO, |acc, line| acc.larger(line.hypothetical_extent()))
+            lines.iter().fold(Au::ZERO, |acc, line| {
+                acc.larger(line.hypothetical_extent(flex_ctx.gaps.main))
+            })
         };
 
         Placing {
@@ -756,6 +791,7 @@ fn abstract_positions(
     axis: Axis,
     justify: JustifyContent,
     leftover: Au,
+    gap: Au,
 ) -> Vec<(Au, Au)> {
     let count = line.len();
     let (start, gaps) = justify_offsets(justify, leftover, count);
@@ -769,8 +805,8 @@ fn abstract_positions(
         placed.push((border_origin, border_main));
         let outer = leading.saturating_add(border_main).saturating_add(trailing);
         cursor = cursor.saturating_add(outer);
-        if let Some(gap) = gap_iter.next() {
-            cursor = cursor.saturating_add(gap);
+        if let Some(space) = gap_iter.next() {
+            cursor = cursor.saturating_add(space).saturating_add(gap);
         }
     }
     placed

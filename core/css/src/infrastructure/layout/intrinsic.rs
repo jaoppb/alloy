@@ -140,6 +140,10 @@ struct FlexWork {
     children: std::vec::IntoIter<FlexChild>,
     asked: Option<SnapshotId>,
     combine: Combine,
+    /// The space between two items side by side.
+    gap: Au,
+    /// Whether an item was added, so that the next one is set a gap apart.
+    measured: bool,
 }
 
 /// How a flex container's items add up to its own widths (CSS Flexbox L1
@@ -215,6 +219,8 @@ impl WidthsFrame {
                 children: flex_children(context, node)?.into_iter(),
                 asked: None,
                 combine: combine_of(style),
+                gap: column_gap(style, context.fonts(self.font_size)),
+                measured: false,
             })
         } else {
             Work::Block {
@@ -333,8 +339,10 @@ impl FlexWork {
         }
     }
 
-    fn add(&self, widest: &mut Span, item: Span) {
-        let side_by_side = |total: Au, width: Au| total.saturating_add(width);
+    fn add(&mut self, widest: &mut Span, item: Span) {
+        let gap = if self.measured { self.gap } else { Au::ZERO };
+        self.measured = true;
+        let side_by_side = |total: Au, width: Au| total.saturating_add(gap).saturating_add(width);
         match self.combine {
             Combine::Row => {
                 widest.min = side_by_side(widest.min, item.min);
@@ -408,6 +416,17 @@ fn definite_width(style: &ComputedStyle, metrics: BoxMetrics) -> Option<Au> {
 
 const fn is_percentage(sizing: Sizing) -> bool {
     matches!(sizing, Sizing::Fixed(length) if length.is_percentage())
+}
+
+/// A percentage gap cannot resolve against a width being computed.
+fn column_gap(style: &ComputedStyle, fonts: FontContext) -> Au {
+    let gap = style.grid().column_gap();
+    if gap.is_percentage() {
+        return Au::ZERO;
+    }
+    gap.resolve_to_au(fonts, Au::ZERO)
+        .unwrap_or(Au::ZERO)
+        .larger(Au::ZERO)
 }
 
 fn combine_of(style: &ComputedStyle) -> Combine {
