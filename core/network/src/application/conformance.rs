@@ -12,6 +12,9 @@
 //! }
 //! ```
 //!
+//! An adapter with a server to talk to also calls [`run_transport_suite_at`],
+//! so the rules meet answers that arrive and not only typed failures.
+//!
 //! ## What it pins, and what it deliberately does not
 //!
 //! It pins the **port contract**: totality (an answer is a response or a typed
@@ -65,13 +68,39 @@ const VERDICT_BUDGET: Duration = Duration::from_secs(5);
 ///
 /// Panics on the first violation, naming the rule that was broken.
 pub fn run_transport_suite(transport: &dyn HttpTransport) {
+    run_transport_rules(transport, &probes());
+}
+
+/// [`run_transport_suite`] with the served probes aimed at `origin`, so an
+/// adapter that opens sockets is held to the rules on answers that arrive.
+///
+/// `origin` should answer `GET` and `HEAD` for `/probe`. The unreachable probe
+/// stays in the reserved `.invalid` TLD.
+///
+/// # Panics
+///
+/// On the first violation, naming the rule that was broken.
+pub fn run_transport_suite_at(transport: &dyn HttpTransport, origin: &Url) {
+    let url = origin
+        .join("/probe")
+        .expect("an absolute path resolves against any origin");
+    let probes = [
+        HttpRequest::get(url.clone()),
+        HttpRequest::new(Method::Head, url),
+        unreachable_probe_request(),
+    ];
+    run_transport_rules(transport, &probes);
+}
+
+fn run_transport_rules(transport: &dyn HttpTransport, probes: &[HttpRequest; 3]) {
+    let [get, head, unreachable] = probes;
     check_a_request_cannot_exist_without_an_authority();
-    check_every_probe_is_answered_typed(transport);
-    check_an_answer_is_self_consistent(transport);
-    check_execute_is_re_entrant(transport);
-    check_an_answer_arrives_within_the_budget(transport);
-    check_a_pre_response_failure_names_a_pre_response_phase(transport);
-    check_a_head_answer_carries_no_body(transport);
+    check_every_probe_is_answered_typed(transport, probes);
+    check_an_answer_is_self_consistent(transport, probes);
+    check_execute_is_re_entrant(transport, get);
+    check_an_answer_arrives_within_the_budget(transport, probes);
+    check_a_pre_response_failure_names_a_pre_response_phase(transport, unreachable);
+    check_a_head_answer_carries_no_body(transport, head);
 }
 
 /// Runs every rule a [`RequestPolicy`] must obey.
@@ -145,9 +174,9 @@ fn check_a_request_cannot_exist_without_an_authority() {
 
 /// Totality: every probe produces a response or a typed error, and the error
 /// names the phase it failed in.
-fn check_every_probe_is_answered_typed(transport: &dyn HttpTransport) {
-    for probe in probes() {
-        let Err(error) = transport.execute(&probe) else {
+fn check_every_probe_is_answered_typed(transport: &dyn HttpTransport, probes: &[HttpRequest]) {
+    for probe in probes {
+        let Err(error) = transport.execute(probe) else {
             continue;
         };
         let rendered = format!("{error}");
@@ -160,9 +189,9 @@ fn check_every_probe_is_answered_typed(transport: &dyn HttpTransport) {
 
 /// A response agrees with itself: the resolved media type is exactly what
 /// re-parsing its own `Content-Type` gives.
-fn check_an_answer_is_self_consistent(transport: &dyn HttpTransport) {
-    for probe in probes() {
-        let Ok(response) = transport.execute(&probe) else {
+fn check_an_answer_is_self_consistent(transport: &dyn HttpTransport, probes: &[HttpRequest]) {
+    for probe in probes {
+        let Ok(response) = transport.execute(probe) else {
             continue;
         };
         assert_media_type_matches_headers(&response);
@@ -184,10 +213,9 @@ fn assert_media_type_matches_headers(response: &HttpResponse) {
 /// Re-entrancy: `execute` takes `&self`, so the same request twice must give
 /// the same answer. A connection pool may hand out a different socket; the
 /// answer must not notice.
-fn check_execute_is_re_entrant(transport: &dyn HttpTransport) {
-    let probe = probe_request();
-    let first = transport.execute(&probe);
-    let second = transport.execute(&probe);
+fn check_execute_is_re_entrant(transport: &dyn HttpTransport, probe: &HttpRequest) {
+    let first = transport.execute(probe);
+    let second = transport.execute(probe);
     assert_eq!(
         first.is_ok(),
         second.is_ok(),
@@ -213,10 +241,13 @@ fn assert_answers_agree(
 /// Boundedness. A hostile peer must not be able to make `execute` never
 /// return; a *true* hang is caught by the test harness, and this rule catches
 /// the far commoner "eventually returned, after minutes".
-fn check_an_answer_arrives_within_the_budget(transport: &dyn HttpTransport) {
-    for probe in probes() {
+fn check_an_answer_arrives_within_the_budget(
+    transport: &dyn HttpTransport,
+    probes: &[HttpRequest],
+) {
+    for probe in probes {
         let started = Instant::now();
-        drop(transport.execute(&probe));
+        drop(transport.execute(probe));
         let elapsed = started.elapsed();
         assert!(
             elapsed <= ANSWER_BUDGET,
@@ -227,8 +258,11 @@ fn check_an_answer_arrives_within_the_budget(transport: &dyn HttpTransport) {
 
 /// A failure before any response byte arrived must not claim to be a body or
 /// decode failure — the phase is the diagnosis, so it has to be true.
-fn check_a_pre_response_failure_names_a_pre_response_phase(transport: &dyn HttpTransport) {
-    let Err(error) = transport.execute(&unreachable_probe_request()) else {
+fn check_a_pre_response_failure_names_a_pre_response_phase(
+    transport: &dyn HttpTransport,
+    probe: &HttpRequest,
+) {
+    let Err(error) = transport.execute(probe) else {
         return;
     };
     assert!(
@@ -246,8 +280,8 @@ fn check_a_pre_response_failure_names_a_pre_response_phase(transport: &dyn HttpT
 }
 
 /// RFC 9112 §6.3: a response to `HEAD` carries no body, however it is framed.
-fn check_a_head_answer_carries_no_body(transport: &dyn HttpTransport) {
-    let Ok(response) = transport.execute(&head_probe_request()) else {
+fn check_a_head_answer_carries_no_body(transport: &dyn HttpTransport, probe: &HttpRequest) {
+    let Ok(response) = transport.execute(probe) else {
         return;
     };
     assert!(
