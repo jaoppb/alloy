@@ -405,6 +405,19 @@ fn the_manifest_and_the_support_registries_name_the_same_cut() {
     );
 }
 
+#[test]
+fn every_computed_only_property_is_a_supported_one() {
+    let computed_only = parse_section(&read_manifest(), "Computed-only properties");
+    let supported = names(css::SUPPORTED_PROPERTIES);
+    let unknown: Vec<&String> = computed_only.difference(&supported).collect();
+
+    assert!(!computed_only.is_empty(), "the table is missing or empty");
+    assert!(
+        unknown.is_empty(),
+        "MANIFEST.md lists computed-only properties that are not supported: {unknown:?}"
+    );
+}
+
 // ---- 2. registry ⇄ probe table -------------------------------------------
 
 #[test]
