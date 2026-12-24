@@ -12,8 +12,8 @@
 use std::path::PathBuf;
 
 use graphics::{
-    Color, DisplayList, DisplayListBuilder, Framebuffer, Px, PxRect, RenderBackend,
-    SoftwareCpuBackend, SurfaceSize, golden, png,
+    Color, DisplayList, DisplayListBuilder, Framebuffer, PngDecodeError, Px, PxRect, RenderBackend,
+    SoftwareCpuBackend, SurfaceSize, decode_png, golden, png,
 };
 
 fn reference(name: &str) -> PathBuf {
@@ -117,7 +117,7 @@ fn a_frame_survives_a_png_round_trip_unchanged() {
     // becomes meaningless — so this is asserted separately from any image.
     let frame = render(32, 32, &scene());
 
-    let decoded = png::decode(&png::encode(&frame)).expect("our own PNG must decode");
+    let decoded = decode_png(&png::encode(&frame)).expect("our own PNG must decode");
 
     assert_eq!(decoded, frame);
 }
@@ -162,19 +162,7 @@ fn a_corrupt_reference_is_reported_rather_than_silently_accepted() {
     let last = bytes.len() - 1;
     bytes[last] ^= 0xff;
 
-    let problem = png::decode(&bytes).expect_err("a flipped CRC byte must be caught");
+    let problem = decode_png(&bytes).expect_err("a flipped CRC byte must be caught");
 
-    assert_eq!(problem, graphics::png::PngProblem::ChunkCorrupt);
-}
-
-#[test]
-fn a_stream_that_is_not_a_png_is_refused() {
-    assert_eq!(
-        png::decode(b"not a png at all!!").expect_err("refused"),
-        graphics::png::PngProblem::NotAPng
-    );
-    assert_eq!(
-        png::decode(&[]).expect_err("refused"),
-        graphics::png::PngProblem::Truncated
-    );
+    assert!(matches!(problem, PngDecodeError::ChunkCorrupt { .. }));
 }

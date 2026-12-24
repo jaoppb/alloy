@@ -6,6 +6,9 @@ use crate::infrastructure::png_decode::error::PngDecodeError;
 /// Maximum allowed dimension on either axis to prevent memory exhaustion.
 pub(super) const MAXIMUM_IMAGE_DIMENSION: u32 = 16_384;
 
+/// Largest RGBA8 framebuffer a single decoded image may occupy (64 MiB).
+const MAXIMUM_FRAMEBUFFER_BYTES: u64 = 64 * 1024 * 1024;
+
 /// Color type 2: Truecolor with RGB (3 bytes per pixel).
 pub(super) const COLOR_TYPE_RGB: u8 = 2;
 
@@ -44,6 +47,13 @@ pub(super) fn parse_ihdr(payload: &[u8]) -> Result<ImageHeader, PngDecodeError> 
         || width > MAXIMUM_IMAGE_DIMENSION
         || height > MAXIMUM_IMAGE_DIMENSION
     {
+        return Err(PngDecodeError::InvalidDimensions { width, height });
+    }
+    // Both axes are capped above, so this product cannot overflow a `u64`.
+    let framebuffer_bytes = u64::from(width)
+        .saturating_mul(u64::from(height))
+        .saturating_mul(4);
+    if framebuffer_bytes > MAXIMUM_FRAMEBUFFER_BYTES {
         return Err(PngDecodeError::InvalidDimensions { width, height });
     }
     if bit_depth != BIT_DEPTH_8 || (color_type != COLOR_TYPE_RGB && color_type != COLOR_TYPE_RGBA) {
