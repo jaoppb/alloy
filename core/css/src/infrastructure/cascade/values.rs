@@ -17,6 +17,7 @@
 
 use crate::domain::computed::edges::LengthEdges;
 use crate::domain::computed::line_width::LineWidth;
+use crate::domain::computed::sizing::Sizing;
 use crate::domain::computed::style::ComputedStyle;
 use crate::domain::computed::text_advance::FontWeight;
 use crate::domain::computed::visual::{BorderColorEdges, BorderStyleEdges};
@@ -29,8 +30,8 @@ use crate::infrastructure::cascade::{
 use crate::infrastructure::parser::token::Token;
 use crate::infrastructure::parser::values::{
     parse_background_shorthand, parse_box_sizing, parse_color, parse_display, parse_length,
-    parse_length_edges, parse_line_width, parse_line_width_edges, parse_sizing, parse_text_align,
-    parse_visibility, parse_white_space, value_tokens,
+    parse_length_edges, parse_line_width, parse_line_width_edges, parse_margin_edges, parse_sizing,
+    parse_text_align, parse_visibility, parse_white_space, value_tokens,
 };
 
 /// Which box property a `-top` / `-right` / `-bottom` / `-left` longhand edits.
@@ -138,7 +139,7 @@ fn apply_property_value(
         "background" => parse_background_shorthand(tokens)
             .map(|value| style.clone().with_background_color(value)),
         "font-size" => parse_length(tokens).map(|value| style.clone().with_font_size(value)),
-        "margin" => parse_length_edges(tokens).map(|value| style.clone().with_margin(value)),
+        "margin" => parse_margin_edges(tokens).map(|value| style.clone().with_margin(value)),
         "border-width" => {
             parse_line_width_edges(tokens).map(|value| style.clone().with_border(value))
         }
@@ -234,6 +235,10 @@ fn apply_edge_longhand(
     tokens: &[Token],
 ) -> Option<ComputedStyle> {
     let (box_property, side) = split_edge_property(property)?;
+    if matches!(box_property, BoxProperty::Margin) {
+        let margin = edge_with(style.margin(), side, parse_sizing(tokens)?);
+        return Some(style.clone().with_margin(margin));
+    }
     let length = match box_property {
         BoxProperty::Border => parse_line_width(tokens),
         BoxProperty::Margin | BoxProperty::Padding => parse_length(tokens),
@@ -281,7 +286,7 @@ fn set_edge(
 ) -> ComputedStyle {
     match box_property {
         BoxProperty::Margin => {
-            let margin = edge_with(style.margin(), side, length);
+            let margin = edge_with(style.margin(), side, Sizing::Fixed(length));
             style.with_margin(margin)
         }
         BoxProperty::Border => {
@@ -295,7 +300,7 @@ fn set_edge(
     }
 }
 
-const fn edge_with(edges: LengthEdges, side: BoxSide, length: Length) -> LengthEdges {
+const fn edge_with<T: Copy>(edges: LengthEdges<T>, side: BoxSide, length: T) -> LengthEdges<T> {
     match side {
         BoxSide::Top => edges.with_top(length),
         BoxSide::Right => edges.with_right(length),
@@ -304,7 +309,7 @@ const fn edge_with(edges: LengthEdges, side: BoxSide, length: Length) -> LengthE
     }
 }
 
-const fn edge_value(edges: LengthEdges, side: BoxSide) -> Length {
+const fn edge_value<T: Copy>(edges: LengthEdges<T>, side: BoxSide) -> T {
     match side {
         BoxSide::Top => edges.top(),
         BoxSide::Right => edges.right(),
@@ -498,7 +503,11 @@ fn copy_edge_longhand(
 ) -> Option<ComputedStyle> {
     let (box_property, side) = split_edge_property(property)?;
     let parent_edges = match box_property {
-        BoxProperty::Margin => parent.margin(),
+        BoxProperty::Margin => {
+            let value = edge_value(parent.margin(), side);
+            let margin = edge_with(style.margin(), side, value);
+            return Some(style.clone().with_margin(margin));
+        }
         BoxProperty::Border => parent.border(),
         BoxProperty::Padding => parent.padding(),
     };

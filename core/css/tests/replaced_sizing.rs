@@ -702,3 +702,16 @@ fn the_axis_following_a_declared_one_follows_its_clamped_size() {
         (100, 30)
     );
 }
+
+#[test]
+fn auto_margins_centre_a_block_image_but_not_an_inline_one() {
+    let left = |style: &str| {
+        let laid = Laid::with_resources(
+            &format!("<img style='{style}'>"),
+            Resources::default().with("img", loaded(400, 200)),
+        );
+        whole_px(laid.box_of("img").content().min_x())
+    };
+    assert_eq!(left("display:block;margin:0 auto"), 200);
+    assert_eq!(left("margin:0 auto"), 0);
+}

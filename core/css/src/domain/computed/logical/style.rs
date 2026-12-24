@@ -7,6 +7,7 @@ use super::mapping::WritingContext;
 use super::sizing::LogicalSizing;
 use super::writing_mode::WritingMode;
 use crate::domain::computed::line_width::LineWidth;
+use crate::domain::computed::sizing::Sizing;
 
 /// The complete set of flow-relative computed properties for an element.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -14,7 +15,7 @@ use crate::domain::computed::line_width::LineWidth;
 pub struct LogicalStyle {
     context: WritingContext,
     sizing: LogicalSizing,
-    margin: LogicalEdges,
+    margin: LogicalEdges<Sizing>,
     padding: LogicalEdges,
     border: LogicalEdges,
     insets: LogicalInsets,
@@ -27,7 +28,7 @@ impl LogicalStyle {
         Self {
             context: WritingContext::new(WritingMode::HorizontalTb, Direction::Ltr),
             sizing: LogicalSizing::initial(),
-            margin: LogicalEdges::ZERO,
+            margin: LogicalEdges::NO_MARGIN,
             padding: LogicalEdges::ZERO,
             border: LogicalEdges::uniform(LineWidth::Medium.length()),
             insets: LogicalInsets::AUTO,
@@ -45,7 +46,7 @@ impl LogicalStyle {
     }
 
     #[must_use]
-    pub const fn margin(self) -> LogicalEdges {
+    pub const fn margin(self) -> LogicalEdges<Sizing> {
         self.margin
     }
 
@@ -75,7 +76,7 @@ impl LogicalStyle {
     }
 
     #[must_use]
-    pub const fn with_margin(self, margin: LogicalEdges) -> Self {
+    pub const fn with_margin(self, margin: LogicalEdges<Sizing>) -> Self {
         Self { margin, ..self }
     }
 

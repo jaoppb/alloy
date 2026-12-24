@@ -175,7 +175,8 @@ fn column_item<M: TextMeasurer>(
         .flex()
         .align_self()
         .resolve(flex_ctx.align_items);
-    let stretches = matches!(align, AlignItems::Stretch);
+    let stretches = matches!(align, AlignItems::Stretch)
+        && !flex_ctx.axis.has_auto_cross_margin(element.metrics);
     // A replaced box ignores the width around it, so it is the one item that
     // has to be told to stretch and the one never told to shrink-wrap.
     let fitted = element.metrics.width().is_none() && stretches == element.node.is_replaced();

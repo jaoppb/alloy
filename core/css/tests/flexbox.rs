@@ -960,3 +960,48 @@ fn a_shrink_to_fit_flex_container_includes_its_gaps() {
     let body = format!("<span id=s>{TWO}</span>");
     assert_eq!(rects(style, &body, &["s"])[0].2, 60);
 }
+
+// ---- auto margins (CSS Flexbox L1 §8.1) ----------------------------------
+
+#[test]
+fn an_auto_main_margin_takes_the_free_space_before_justify_content() {
+    let style = "#c{display:flex;width:300px;justify-content:center} \
+                 #c>div{width:50px;height:10px} #b{margin-left:auto}";
+    assert_eq!(
+        rects(style, TWO, &["a", "b"]),
+        [(0, 0, 50, 10), (250, 0, 50, 10)]
+    );
+}
+
+#[test]
+fn auto_main_margins_share_the_free_space_equally() {
+    let style = "#c{display:flex;width:300px} #c>div{width:50px;height:10px;margin:0 auto}";
+    assert_eq!(
+        rects(style, TWO, &["a", "b"]),
+        [(50, 0, 50, 10), (200, 0, 50, 10)]
+    );
+}
+
+#[test]
+fn auto_cross_margins_centre_an_item_instead_of_stretching_it() {
+    let row = "#c{display:flex;height:100px} #a{width:10px;height:20px;margin:auto 0} \
+               #b{width:10px;margin-top:auto}";
+    assert_eq!(
+        rects(row, TWO, &["a", "b"]),
+        [(0, 40, 10, 20), (10, 100, 10, 0)]
+    );
+    let column = "#c{display:flex;flex-direction:column;width:300px} \
+                  #a{width:100px;height:10px;margin:0 auto} #b{margin:0 auto;height:10px}";
+    assert_eq!(
+        rects(column, TWO, &["a", "b"]),
+        [(100, 0, 100, 10), (150, 10, 0, 10)]
+    );
+}
+
+#[test]
+fn an_item_centres_in_a_column_with_a_min_height() {
+    let style = "#c{display:flex;flex-direction:column;min-height:100px} \
+                 #a{height:20px;margin:auto}";
+    let body = "<div id=c><div id=a></div></div>";
+    assert_eq!(rects(style, body, &["a"])[0].1, 40);
+}

@@ -24,7 +24,7 @@ use graphics::Au;
 
 use crate::domain::color::CssColor;
 use crate::domain::computed::display::Display;
-use crate::domain::computed::edges::LengthEdges;
+use crate::domain::computed::edges::{LengthEdges, MarginEdges};
 use crate::domain::computed::flex::FlexStyle;
 use crate::domain::computed::font::FontFamilyList;
 use crate::domain::computed::grid::GridStyle;
@@ -65,7 +65,7 @@ pub struct ComputedStyle {
     display: Display,
     color: CssColor,
     background_color: CssColor,
-    margin: LengthEdges,
+    margin: MarginEdges,
     border: LengthEdges,
     padding: LengthEdges,
     font_size: Length,
@@ -100,7 +100,7 @@ impl ComputedStyle {
             display: Display::Inline,
             color: CssColor::BLACK,
             background_color: CssColor::TRANSPARENT,
-            margin: LengthEdges::ZERO,
+            margin: LengthEdges::NO_MARGIN,
             border: LengthEdges::uniform(LineWidth::Medium.length()),
             padding: LengthEdges::ZERO,
             font_size: Length::Pixels(INITIAL_FONT_SIZE_PX),
@@ -168,7 +168,7 @@ impl ComputedStyle {
     }
 
     #[must_use]
-    pub fn with_margin(self, margin: LengthEdges) -> Self {
+    pub fn with_margin(self, margin: MarginEdges) -> Self {
         Self { margin, ..self }
     }
 
@@ -301,7 +301,7 @@ impl ComputedStyle {
     }
 
     #[must_use]
-    pub const fn margin(&self) -> LengthEdges {
+    pub const fn margin(&self) -> MarginEdges {
         self.margin
     }
 

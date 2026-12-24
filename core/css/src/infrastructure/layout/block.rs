@@ -199,6 +199,11 @@ impl<'tree, M: TextMeasurer> BoxFrame<'tree, M> {
             .forced_content_width()
             .or_else(|| replaced.map(ReplacedBox::width))
             .unwrap_or_else(|| metrics.content_width_within(input.containing_width()));
+        let metrics = if is_block_level_in_flow(context, node)? {
+            metrics.with_auto_margins_filled(input.containing_width(), content_width)
+        } else {
+            metrics
+        };
         let inner = ContainingBlock::new(content_width, definite_content_height(metrics, input));
         let formatting = match replaced {
             Some(_) => Content::Replaced,
@@ -292,6 +297,21 @@ impl<'tree, M: TextMeasurer> Content<'tree, M> {
         let flowing = Flowing::new(inner, font_size, align);
         Ok(Self::Block(Box::new(BlockFrame::new(segments, flowing))))
     }
+}
+
+/// Whether `node` is a block-level box in normal flow — neither an atomic
+/// inline nor a flex item, which place their `auto` margins differently.
+fn is_block_level_in_flow<M: TextMeasurer>(
+    context: &LayoutContext<'_, M>,
+    node: &StyledNode,
+) -> Result<bool, CssError> {
+    if node.is_atomic_inline() {
+        return Ok(false);
+    }
+    let Some(parent) = node.parent() else {
+        return Ok(true);
+    };
+    Ok(context.node(parent)?.style().display() != Display::Flex)
 }
 
 /// The content height this box's children may resolve percentages against: a

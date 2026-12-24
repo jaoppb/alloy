@@ -179,7 +179,16 @@ pub mod infrastructure;
 /// [`FontContext`] instead of a bare size, and
 /// [`StyledTree::root_font_size`] is new.
 /// `PRD-007` §6 carries the migration note.
-pub const PORT_SCHEMA_VERSION: u32 = 23;
+///
+/// [`StyledTree::root_font_size`] is new. `19` belongs to issue #65, on
+/// another branch. `PRD-007` §6 carries the migration note.
+///
+/// `24` changes signatures and layout behaviour (issue #54): margins can be
+/// `auto`, so `ComputedStyle::margin` / `with_margin` and the logical margin
+/// accessors carry [`Sizing`] sides ([`MarginEdges`]); [`LengthEdges`] is
+/// generic over its side's value. Layout applies `min-*` / `max-*`, flex
+/// `gap` and `auto` margins. `PRD-007` §6 carries the migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 24;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///
@@ -389,8 +398,8 @@ pub use domain::computed::outline::ParseOutlineStyleError;
 pub use domain::computed::style::INITIAL_FONT_SIZE;
 pub use domain::computed::{
     ComputedStyle, Display, FamilyName, FontFamily, FontFamilyList, GenericFamily, IntrinsicSize,
-    LengthEdges, Outline, OutlineStyle, Overflow, OverflowStyle, PositionStyle, PositionType,
-    Sizing, SizingConstraints, Visibility, ZIndex,
+    LengthEdges, MarginEdges, Outline, OutlineStyle, Overflow, OverflowStyle, PositionStyle,
+    PositionType, Sizing, SizingConstraints, Visibility, ZIndex,
 };
 pub use domain::declaration::{Declaration, DeclarationBlock, DeclarationValue, Importance};
 pub use domain::dom_snapshot::{

@@ -352,3 +352,15 @@ makes the root element's `font-size` absolute against the initial `16px` for eve
 every `rem` against that size, where it used the element's own. `rem` in the root element's `font-size` and `rem` / `em`
 in a media query keep resolving against `16px` (CSS Values L4 §6.1.1, Media Queries 4 §1.3). A caller builds the context
 from the sizes it already holds; a replacement layout adapter reads the root size from the `StyledTree`.
+
+### `23 → 24` — Issue #54: `auto` margins, min/max sizes and flex gap
+
+**Not additive.** `ComputedStyle::margin` / `with_margin` carry `MarginEdges` (`LengthEdges<Sizing>`) and the logical
+margin accessors `LogicalEdges<Sizing>`, because a margin may be `auto`; `LengthEdges` and `LogicalEdges` are generic
+over a side's value, `Length` by default. A caller reading a margin matches on `Sizing`; the initial value is
+`MarginEdges::NO_MARGIN`, not `Default`, which is `auto`. `BlockLayout` also changes where boxes land: used widths and
+heights follow `min-*` / `max-*` (CSS 2.2 §10.4, §10.7, replaced boxes keeping their ratio), flex items resolve through
+the min/max violation loop of CSS Flexbox L1 §9.7, a flex container clamped by `min-height` / `max-height` lays its
+items out against that height, `row-gap` / `column-gap` apply to flex containers, `auto` margins centre blocks and take
+free space around flex items, and an auto-height column counts its last item's trailing margin. A replacement layout
+adapter has to do the same.

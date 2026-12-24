@@ -8,13 +8,14 @@
 
 use graphics::Au;
 
-use crate::domain::computed::edges::LengthEdges;
+use crate::domain::computed::edges::{LengthEdges, MarginEdges};
 use crate::domain::computed::sizing::{BoxSizing, Sizing};
 use crate::domain::computed::style::ComputedStyle;
 use crate::domain::computed::visual::{BorderStyle, BorderStyleEdges};
 use crate::domain::error::{CssError, CssStage};
 use crate::domain::font_context::FontContext;
 use crate::domain::layout_box_tree::{BoxEdges, EdgeSizes};
+use crate::domain::length::Length;
 use crate::domain::limits::{Limits, SizeLimits};
 
 /// The CSS `initial` computed `font-size`, `16px`, as an [`Au`].
@@ -30,6 +31,9 @@ pub struct BoxMetrics {
     width: Option<Au>,
     height: Option<Au>,
     limits: SizeLimits,
+    /// The sides whose margin is `auto`; `edges` has those at zero until a
+    /// formatting context gives them their share.
+    auto_margins: LengthEdges<bool>,
 }
 
 impl BoxMetrics {
@@ -56,6 +60,38 @@ impl BoxMetrics {
     /// The declared content height, clamped by `min-height` / `max-height`.
     pub fn used_height(self) -> Option<Au> {
         self.height.map(|height| self.limits.height.clamp(height))
+    }
+
+    /// Which margins are `auto`.
+    pub const fn auto_margins(self) -> LengthEdges<bool> {
+        self.auto_margins
+    }
+
+    /// A block-level box in normal flow, `content_width` wide inside a
+    /// containing block `available` wide: its `auto` side margins share the
+    /// space left over, centring it when both are (CSS 2.2 §10.3.3). Vertical
+    /// `auto` margins stay zero (§10.6.3).
+    pub fn with_auto_margins_filled(self, available: Au, content_width: Au) -> Self {
+        let margin = self.edges.margin();
+        let free = available
+            .saturating_sub(self.border_box_width(content_width))
+            .saturating_sub(margin.horizontal())
+            .larger(Au::ZERO);
+        let auto = self.auto_margins();
+        let (left, right) = match (auto.left(), auto.right()) {
+            (false, false) => return self,
+            (true, false) => (free, margin.right()),
+            (false, true) => (margin.left(), free),
+            (true, true) => {
+                let half = Au::from_raw(free.raw().checked_div(2).unwrap_or(0));
+                (half, free.saturating_sub(half))
+            }
+        };
+        let used = EdgeSizes::new(margin.top(), right, margin.bottom(), left);
+        Self {
+            edges: BoxEdges::new(used, self.edges.border(), self.edges.padding()),
+            ..self
+        }
     }
 
     /// Border plus padding on the horizontal axis — the difference between a
@@ -116,7 +152,8 @@ pub fn resolve(
     fonts: FontContext,
     container_width: Au,
 ) -> Result<BoxMetrics, CssError> {
-    let margin = edges_of(style.margin(), fonts, container_width, "margin")?;
+    let margins = style.margin();
+    let margin = edges_of(without_auto(margins), fonts, container_width, "margin")?;
     let raw_border = edges_of(style.border(), fonts, container_width, "border-width")?;
     let border = apply_border_styles(raw_border, style.visual().border_styles());
     let padding = edges_of(style.padding(), fonts, container_width, "padding")?;
@@ -132,7 +169,29 @@ pub fn resolve(
         width: declared_width.map(|width| content_from(style, width, edges, Axis::Horizontal)),
         height: declared_height.map(|height| content_from(style, height, edges, Axis::Vertical)),
         limits,
+        auto_margins: LengthEdges::new(
+            margins.top().is_auto(),
+            margins.right().is_auto(),
+            margins.bottom().is_auto(),
+            margins.left().is_auto(),
+        ),
     })
+}
+
+/// The margins with `auto` as zero.
+const fn without_auto(margins: MarginEdges) -> LengthEdges {
+    const fn length(margin: Sizing) -> Length {
+        match margin {
+            Sizing::Fixed(length) => length,
+            _ => Length::ZERO,
+        }
+    }
+    LengthEdges::new(
+        length(margins.top()),
+        length(margins.right()),
+        length(margins.bottom()),
+        length(margins.left()),
+    )
 }
 
 /// `min-width` / `max-width` as content sizes. A percentage resolves against

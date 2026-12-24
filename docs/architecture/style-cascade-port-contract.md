@@ -71,6 +71,7 @@ not (its row); `14` is additive; `15` is not (its row); `19` is not (`PRD-007` �
 | `21`    | `BlockLayout`, `NodeRole` | Issue #234. `NodeRole::Text` marks a text node. A flex container wraps each contiguous run of text in one anonymous item sized by its content, and renders nothing for a run of only white space. See `PRD-007` §6. |
 | `22`    | `BlockLayout` | Issue #441. No signature changes. Flex items are sized from their content and keep their automatic minimum (CSS Flexbox L1 §4.5); shrink-to-fit reads min- and max-content widths. See `PRD-007` §6. |
 | `23` | `FontContext`, `ElementFontSize`, `RootFontSize`, `StyledTree` | Issue #221. **Not additive.** Every length resolution takes a `FontContext` instead of a bare size, so `rem` reads the root element's `font-size`; `StyledTree::root_font_size` is new. See `PRD-007` §6. |
+| `24` | `MarginEdges`, `LengthEdges<T>`, `LogicalEdges<T>` | Issue #54. **Not additive.** A margin may be `auto`, so the margin accessors carry `Sizing` sides. `BlockLayout` applies `min-*` / `max-*`, flex `gap` and `auto` margins. `PRD-007` §6 carries the migration note. |
 
 The full normative inventory of all 490 W3C/MDN CSS properties and the multi-agent parallel implementation roadmap is
 recorded in [`css-properties-complete-inventory.md`](./css-properties-complete-inventory.md).

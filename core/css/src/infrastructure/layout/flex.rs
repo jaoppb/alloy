@@ -232,6 +232,36 @@ impl Axis {
         (first, last)
     }
 
+    /// Which of an item's main-axis margins are `auto`, in the order of
+    /// [`Self::main_margins`].
+    const fn auto_main_margins(self, metrics: BoxMetrics) -> (bool, bool) {
+        let auto = metrics.auto_margins();
+        let (first, last) = if self.is_row() {
+            (auto.left(), auto.right())
+        } else {
+            (auto.top(), auto.bottom())
+        };
+        if self.is_reversed() {
+            return (last, first);
+        }
+        (first, last)
+    }
+
+    /// Which of an item's cross-axis margins are `auto`, cross-start first.
+    const fn auto_cross_margins(self, metrics: BoxMetrics) -> (bool, bool) {
+        let auto = metrics.auto_margins();
+        if self.is_row() {
+            (auto.top(), auto.bottom())
+        } else {
+            (auto.left(), auto.right())
+        }
+    }
+
+    const fn has_auto_cross_margin(self, metrics: BoxMetrics) -> bool {
+        let (start, end) = self.auto_cross_margins(metrics);
+        start || end
+    }
+
     const fn margin_main(self, margin: EdgeSizes) -> Au {
         if self.is_row() {
             margin.horizontal()
@@ -405,12 +435,13 @@ impl LineRun {
             .main_available
             .map(|size| size.saturating_sub(between(gap, line.len())));
         let (resolved_mains, leftover) = resolve_main_sizes(line, available);
+        let (margins, leftover) = main_margins_of(line, flex_ctx.axis, leftover);
         let positions = abstract_positions(
             line,
             &resolved_mains,
             flex_ctx.axis,
-            flex_ctx.justify,
-            leftover,
+            &margins,
+            justify_offsets(flex_ctx.justify, leftover, line.len()),
             gap,
         );
         let sized: Vec<Sized> = line
@@ -781,6 +812,35 @@ fn factor_weight_raw(factor: FlexFactor) -> i64 {
 
 // ---- justify-content: main-axis placement within a line (CSS Flexbox L1 §9.4) --
 
+/// Every item's main-axis margins, and the free space left for
+/// `justify-content`: `auto` margins take the positive free space in equal
+/// shares before it does (CSS Flexbox L1 §8.1).
+fn main_margins_of(line: &[ResolvedItem], axis: Axis, leftover: Au) -> (Vec<(Au, Au)>, Au) {
+    let mut weights = Vec::with_capacity(line.len().saturating_mul(2));
+    for item in line {
+        let (leading, trailing) = axis.auto_main_margins(item.metrics);
+        weights.push(i64::from(leading));
+        weights.push(i64::from(trailing));
+    }
+    let takers = weights.iter().any(|weight| *weight > 0);
+    let shares = distribute(leftover.larger(Au::ZERO), &weights);
+    let mut shares = shares.into_iter();
+    let margins = line.iter().map(|item| {
+        let (leading, trailing) = axis.main_margins(item.metrics.edges().margin());
+        let added_before = shares.next().unwrap_or(Au::ZERO);
+        let added_after = shares.next().unwrap_or(Au::ZERO);
+        (
+            leading.saturating_add(added_before),
+            trailing.saturating_add(added_after),
+        )
+    });
+    let margins = margins.collect();
+    if takers && leftover > Au::ZERO {
+        return (margins, Au::ZERO);
+    }
+    (margins, leftover)
+}
+
 /// Where every item's border box starts along the main axis, in **abstract**
 /// start-to-end coordinates (main-start is always `0`, regardless of
 /// direction) — [`mirror_main_origin`] flips this into physical space for a
@@ -789,17 +849,15 @@ fn abstract_positions(
     line: &[ResolvedItem],
     resolved_mains: &[Au],
     axis: Axis,
-    justify: JustifyContent,
-    leftover: Au,
+    margins: &[(Au, Au)],
+    (start, gaps): (Au, Vec<Au>),
     gap: Au,
 ) -> Vec<(Au, Au)> {
     let count = line.len();
-    let (start, gaps) = justify_offsets(justify, leftover, count);
     let mut cursor = start;
     let mut gap_iter = gaps.into_iter();
     let mut placed = Vec::with_capacity(count);
-    for (item, &main_size) in line.iter().zip(resolved_mains) {
-        let (leading, trailing) = axis.main_margins(item.metrics.edges().margin());
+    for ((item, &main_size), &(leading, trailing)) in line.iter().zip(resolved_mains).zip(margins) {
         let border_origin = cursor.saturating_add(leading);
         let border_main = main_size.saturating_add(axis.inner_main(item.metrics));
         placed.push((border_origin, border_main));
@@ -947,7 +1005,8 @@ impl<M: TextMeasurer> Placing<'_, M> {
             ItemContent::Box(id)
                 if axis.is_row()
                     && matches!(effective_align, AlignItems::Stretch)
-                    && entry.item.metrics.height().is_none() =>
+                    && entry.item.metrics.height().is_none()
+                    && !axis.has_auto_cross_margin(entry.item.metrics) =>
             {
                 Some(id)
             }
@@ -961,7 +1020,11 @@ impl<M: TextMeasurer> Placing<'_, M> {
             let free_cross = self
                 .cross_size
                 .saturating_sub(axis.outer_cross(&entry.result));
-            cross_offset(effective_align, free_cross)
+            if axis.has_auto_cross_margin(entry.item.metrics) {
+                auto_margin_offset(axis.auto_cross_margins(entry.item.metrics), free_cross)
+            } else {
+                cross_offset(effective_align, free_cross)
+            }
         };
         let cross_origin = self
             .cross_start
@@ -1051,6 +1114,17 @@ fn cross_offset(align: AlignItems, free_cross: Au) -> Au {
         AlignItems::FlexEnd => free_cross,
         AlignItems::Center => halve(free_cross),
         AlignItems::FlexStart | AlignItems::Stretch | AlignItems::Baseline => Au::ZERO,
+    }
+}
+
+/// Where `auto` cross margins put an item, which `align-self` then does not
+/// (CSS Flexbox L1 §8.1); an item larger than its line stays at the start.
+fn auto_margin_offset((start, end): (bool, bool), free_cross: Au) -> Au {
+    let free = free_cross.larger(Au::ZERO);
+    match (start, end) {
+        (true, true) => halve(free),
+        (true, false) => free,
+        _ => Au::ZERO,
     }
 }
 
