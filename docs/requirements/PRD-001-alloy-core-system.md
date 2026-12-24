@@ -102,7 +102,8 @@ Subsystems expose standard lifecycle hooks invoked through the engine trait:
   font parsing) and for convenience (SIMD, custom allocators); **permitted, nominally enumerated** for the trusted
   muscle script's binding dispatch and for platform FFI with no alternative (window/surface/event-loop). Enforced by the
   blocking CI job `unsafe-audit` against the reviewed `unsafe-allowlist.toml`. See `ADR-0018` for the full rationale and
-  the RustCrypto carve-out for the v0.5 TLS provider.
+  the RustCrypto carve-out for the v0.5 TLS provider, and its 2026-12-24 amendment for the second temporary exception
+  (`owned_ttf_parser`, locally installed fonts only).
 - **Reliability**: 100% crash isolation between independent subsystem scripts.
 - **Testability**: Every domain crate must be testable with and without script engines attached.
 - **SPDD Compliance**: All functional increments must have corresponding SPDD Prompts (`spdd/prompt/*.md`).

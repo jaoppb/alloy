@@ -173,6 +173,10 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo fmt --all
 ```
 
+**Git LFS (#235):** the fonts under `core/graphics/tests/data/fonts/` are LFS objects. Tests do not read them (they
+build a face in memory), so `just gate` passes without them; `cargo bench -p graphics --bench draw_text` does, and says
+so and measures nothing until `git lfs pull` has run.
+
 Git hooks are managed by **Lefthook** (`lefthook.yml`): pre-commit runs `cargo fmt`, clippy, `arch-lint` and `rumdl`
 (auto-staging fixes); pre-push runs `cargo test --workspace` and `cargo check --workspace --all-targets`. Clippy
 warnings are errors — never leave one behind. The strict lint set lives in `[workspace.lints.clippy]` (root

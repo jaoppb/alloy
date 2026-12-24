@@ -55,6 +55,21 @@ To be recorded in full in PRD-009 §threat-model (Phase P). `aws-lc-rs` is the o
 pre-authorised option (heavier 3-OS build, no `unsafe` advantage over `ring`).
 """
 
+# --- glyph caching (#235) ----------------------------------------------------
+[[allow]]
+crate = "owned_ttf_parser"
+row = 1
+reason = """
+row 1 EXCEPTION. `owned_ttf_parser =0.25.3` keeps a parsed `ttf-parser` face
+together with the bytes it borrows, so `TtfParserProvider` parses each face
+once. Its `unsafe` is that self-reference (a `'static` slice over its own pinned
+`Vec`), on the font-parsing surface ADR-0018 row 1 forbids for third parties.
+The parsing itself stays in `ttf-parser`, which has no `unsafe`.
+
+Time-limited: valid while only locally installed fonts are loaded. Revisit
+before any web font (`@font-face`) support — see ADR-0018's 2026-12-24 amendment.
+"""
+
 # --- v0.5 window track (Phase C2) -------------------------------------------
 [[allow]]
 crate = "winit"

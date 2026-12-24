@@ -89,3 +89,19 @@ byte-decrypt surface, accepted knowingly and temporarily, revisited when a RustC
   `unsafe` criterion is the strict one (row 1).
 - **Negative**: an allowlist to maintain, and a `cargo-geiger` toolchain-compat risk (spiked in Phase 0). N-02 must be
   rewritten in the same delivery — a half-changed requirement is worse than either state.
+
+## Amendment — 2026-12-24: `owned_ttf_parser` for locally installed fonts (#235)
+
+`TtfParserProvider` parsed its face again on every port call. `ttf-parser`'s `Face` borrows the font bytes, and the
+workspace's `#![forbid(unsafe_code)]` rules out writing the self-reference here. `owned_ttf_parser` provides it, with
+`unsafe`, on the font-parsing surface of row 1.
+
+It is accepted as a second row-1 exception, next to `ring`, recorded in `unsafe-allowlist.toml`:
+
+- The `unsafe` only keeps the bytes and the parsed face together. Every byte is still read by `ttf-parser`, which has no
+  `unsafe`.
+- The only fonts loaded today are ones installed on the host, not bytes a page chooses.
+
+Loading web fonts (`@font-face`) puts attacker-chosen bytes on this path, so the exception must be revisited before that
+lands. Rejected: leaking the bytes with `Box::leak` (safe, but font memory could never be freed), and caching derived
+values while still re-parsing on each miss.

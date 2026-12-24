@@ -267,6 +267,12 @@ impl GlyphBitmap {
         self.width == 0 || self.height == 0
     }
 
+    /// How many coverage bytes the mask holds.
+    #[must_use]
+    pub const fn byte_len(&self) -> usize {
+        self.coverage.len()
+    }
+
     /// The coverage at `(column, row)`, `0` outside the mask — never a panic on
     /// an out-of-range query.
     #[must_use]

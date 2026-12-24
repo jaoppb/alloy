@@ -217,6 +217,8 @@
             packages = [
               rustStable
               pkgs.lefthook
+              # Fetches the binary test fonts (`git lfs pull`, #235); lefthook's hooks call it when present.
+              pkgs.git-lfs
               pkgs.cargo-deny
               pkgs.cargo-llvm-cov
               pkgs.cargo-geiger

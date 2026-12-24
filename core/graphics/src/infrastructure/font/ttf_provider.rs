@@ -1,10 +1,13 @@
 //! [`TtfParserProvider`] — a [`FontProvider`] backed by real font files, parsed
 //! by `ttf-parser` (`unsafe`-free, `ADR-0018` row 1 — see `Cargo.toml`).
 //!
-//! Registration is a consuming builder (`with_face`), so the provider is
-//! immutable once built: no lock is needed to satisfy `FontProvider: Send +
-//! Sync`, and a bad registration is refused at build time rather than
-//! discovered mid-render.
+//! Registration is a consuming builder (`with_face`), so the set of faces is
+//! immutable once built, and a bad registration is refused at build time rather
+//! than discovered mid-render. Each face is parsed there, once, and kept as an
+//! [`OwnedFace`].
+//!
+//! Rasterized glyphs are memoized in a [`GlyphCache`] behind a `Mutex`, so
+//! every backend sharing one provider shares the bitmaps, frame after frame.
 //!
 //! ## Determinism, and where floating point is allowed
 //!
@@ -19,7 +22,9 @@
 
 use core::fmt;
 use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use owned_ttf_parser::{AsFaceRef, OwnedFace};
 use ttf_parser::{Face, GlyphId as TtfGlyphId, OutlineBuilder};
 
 use crate::application::FontProvider;
@@ -27,6 +32,7 @@ use crate::domain::error::GraphicsError;
 use crate::domain::font::{FaceMetrics, FontId, GlyphBitmap, GlyphId};
 use crate::domain::geometry::Point;
 use crate::domain::unit::Au;
+use crate::infrastructure::font::glyph_cache::GlyphCache;
 
 /// How many straight segments a curve is flattened into. Fixed, so the answer
 /// is a pure function of the outline — the same reasoning `raster.rs`'s
@@ -62,11 +68,9 @@ const fn f32_to_pixels(value: f32) -> u32 {
     value as u32
 }
 
-/// One registered face: its bytes (owned, so `Face::parse` is cheap to redo per
-/// call rather than fighting a self-referential struct) and the size it was
-/// registered at.
+/// One registered face, parsed, and the size it was registered at.
 struct RegisteredFace {
-    data: Vec<u8>,
+    face: OwnedFace,
     size: Au,
 }
 
@@ -74,6 +78,7 @@ struct RegisteredFace {
 #[derive(Default)]
 pub struct TtfParserProvider {
     faces: BTreeMap<FontId, RegisteredFace>,
+    glyphs: Mutex<GlyphCache>,
 }
 
 impl fmt::Debug for TtfParserProvider {
@@ -81,7 +86,7 @@ impl fmt::Debug for TtfParserProvider {
         formatter
             .debug_struct("TtfParserProvider")
             .field("registered", &self.faces.len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -95,32 +100,51 @@ impl TtfParserProvider {
     /// rasterized at `size`. Refuses `data` `ttf-parser` cannot parse, rather
     /// than deferring the failure to the first `rasterize` call.
     pub fn with_face(mut self, id: FontId, data: Vec<u8>, size: Au) -> Result<Self, GraphicsError> {
-        Face::parse(&data, 0)
+        let face = OwnedFace::from_vec(data, 0)
             .map_err(|_parse_error| GraphicsError::FontUnavailable { font: id })?;
-        self.faces.insert(id, RegisteredFace { data, size });
+        self.faces.insert(id, RegisteredFace { face, size });
+        // `id` may have named another face, whose bitmaps must not survive it.
+        self.cache().clear();
         Ok(self)
     }
 
-    fn face_for(&self, id: FontId) -> Result<(Face<'_>, Au), GraphicsError> {
+    /// How many glyph outlines have been rasterized so far; a cached glyph
+    /// does not count again.
+    #[must_use]
+    pub fn rasterized_glyphs(&self) -> u64 {
+        self.cache().rasterized()
+    }
+
+    fn face_for(&self, id: FontId) -> Result<(&Face<'_>, Au), GraphicsError> {
         let registered = self
             .faces
             .get(&id)
             .ok_or(GraphicsError::FontUnavailable { font: id })?;
-        let face = Face::parse(&registered.data, 0)
-            .map_err(|_parse_error| GraphicsError::FontUnavailable { font: id })?;
-        Ok((face, registered.size))
+        Ok((registered.face.as_face_ref(), registered.size))
+    }
+
+    /// The glyph cache. A panic elsewhere cannot leave it wrong enough to
+    /// matter — it only memoizes — so a poisoned lock is still used.
+    fn cache(&self) -> MutexGuard<'_, GlyphCache> {
+        self.glyphs.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 impl FontProvider for TtfParserProvider {
     fn rasterize(&self, font: FontId, glyph: GlyphId) -> Result<GlyphBitmap, GraphicsError> {
+        let cached = self.cache().get(font, glyph);
+        if let Some(bitmap) = cached {
+            return Ok(bitmap);
+        }
         let (face, size) = self.face_for(font)?;
-        Ok(rasterize_glyph(&face, glyph, size))
+        let bitmap = rasterize_glyph(face, glyph, size);
+        self.cache().insert(font, glyph, &bitmap);
+        Ok(bitmap)
     }
 
     fn metrics(&self, font: FontId) -> Result<FaceMetrics, GraphicsError> {
         let (face, size) = self.face_for(font)?;
-        Ok(face_metrics(&face, size))
+        Ok(face_metrics(face, size))
     }
 
     fn glyph_for_char(&self, font: FontId, character: char) -> Result<GlyphId, GraphicsError> {
@@ -133,7 +157,7 @@ impl FontProvider for TtfParserProvider {
 
     fn advance(&self, font: FontId, glyph: GlyphId) -> Result<Au, GraphicsError> {
         let (face, size) = self.face_for(font)?;
-        let Some(scale) = units_per_em_scale(&face, size) else {
+        let Some(scale) = units_per_em_scale(face, size) else {
             return Ok(Au::ZERO);
         };
         let ttf_id = TtfGlyphId(glyph.get());

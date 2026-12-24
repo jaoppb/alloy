@@ -772,7 +772,9 @@ dependencies = [
 name = "graphics"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "network",
+ "owned_ttf_parser",
  "platform",
  "thiserror 2.0.17",
  "ttf-parser",
