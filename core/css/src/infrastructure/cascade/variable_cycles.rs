@@ -36,12 +36,32 @@ impl CyclicVariables {
         finder.cyclic
     }
 
-    /// The cycle `name` belongs to, as the names it runs through, or `None`
-    /// when `name` is on no cycle.
-    pub(super) fn cycle_through(&self, name: &VariableName) -> Option<Vec<String>> {
-        let component = self.components.get(*self.component_of.get(name)?)?;
-        let members = component.iter().map(|member| member.as_str().to_owned());
-        Some(members.chain([name.as_str().to_owned()]).collect())
+    /// Whether `name` is on a cycle.
+    pub(super) fn contains(&self, name: &VariableName) -> bool {
+        self.component_of.contains_key(name)
+    }
+
+    /// The cycle `name` belongs to, as the names it runs through from `name`
+    /// back to itself; empty when `name` is on no cycle.
+    pub(super) fn cycle_through(&self, name: &VariableName) -> Vec<String> {
+        let Some(component) = self.component_of.get(name) else {
+            return Vec::new();
+        };
+        let members = self
+            .components
+            .get(*component)
+            .map_or(&[][..], Vec::as_slice);
+        let start = members
+            .iter()
+            .position(|member| member == name)
+            .unwrap_or(0);
+        let (before, from_name) = members.split_at(start);
+        from_name
+            .iter()
+            .chain(before)
+            .chain([name])
+            .map(|member| member.as_str().to_owned())
+            .collect()
     }
 
     fn record(&mut self, component: Vec<VariableName>) {

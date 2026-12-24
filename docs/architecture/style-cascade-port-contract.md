@@ -79,7 +79,11 @@ Each element's cascade-ordered declarations (matched rules sorted, then the `sty
    inherit — overlaid in cascade order (`!important` and `style=` precedence apply as for any declaration); `initial`
    removes the property (the guaranteed-invalid value), `inherit` / `unset` take the parent's value. A locally declared
    value's own `var()` references are substituted **where it is declared**, so descendants inherit the substituted text.
-   A value whose substitution fails is removed. Every property on a reference cycle is invalid — a `var()` inside a
+   A value whose substitution fails is removed. Neither a chain of references nor nested fallbacks recurse: variables
+   are resolved in dependency order from an explicit stack, so no chain length can overflow the native one and none is
+   refused for being long (#168). The text an element substitutes into its own custom properties is capped at 4 MiB
+   together; past it every `var()`-bearing custom property the element declares is invalid, whichever way the names sort
+   (literal and inherited values are not counted). Every property on a reference cycle is invalid — a `var()` inside a
    fallback counts as a reference, and the cycle's members are found up front (strongly connected components), so a
    fallback cannot hide one and the outcome never depends on how the names sort (CSS Variables L1 §2.3). The map lives
    in a per-node side table (`Rc`-shared with the parent when an element declares none; otherwise a copy whose names and
