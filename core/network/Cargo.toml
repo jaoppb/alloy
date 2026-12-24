@@ -26,7 +26,7 @@ description = "Hand-written HTTP/1.1 over TLS and the replaceable HttpTransport 
 # transform is not.
 [features]
 default = ["real-transport"]
-real-transport = ["dep:rustls", "dep:webpki-roots", "dep:ring"]
+real-transport = ["dep:rustls", "dep:webpki-roots", "dep:ring", "dep:tracing"]
 
 [dependencies]
 thiserror = { workspace = true }
@@ -39,6 +39,9 @@ webpki-roots = { workspace = true, optional = true }
 # in `cargo tree -p network`, not buried as a `rustls` feature. Used through
 # `rustls::crypto::ring::default_provider()` in `infrastructure/tls.rs`.
 ring = { workspace = true, optional = true }
+# The stale pooled-socket retry is logged (ADR-0014); only the socket build
+# has a pool.
+tracing = { workspace = true, optional = true }
 
 [lints]
 workspace = true
