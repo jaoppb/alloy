@@ -216,7 +216,7 @@ fn content_height<M: TextMeasurer>(
     let width = cross_width.or_else(|| element.metrics.width());
     let natural = DeclaredSize::new(width, None);
     OwnBox::of(flex_ctx.context, element.node)
-        .replaced_box(natural, natural)
+        .replaced_box(natural, natural, element.metrics.limits())
         .map_or_else(|| measured.natural_height(), ReplacedBox::height)
 }
 

@@ -35,6 +35,7 @@ use crate::domain::error::CssError;
 use crate::domain::font_context::FontContext;
 use crate::domain::layout_box_tree::{LayoutBoxTree, LayoutBoxTreeBuilder};
 use crate::domain::length::Length;
+use crate::domain::limits::{Limits, SizeLimits};
 use crate::domain::replaced::DeclaredSize;
 use crate::domain::styled_tree::{StyledNode, StyledTree};
 use crate::domain::viewport::ViewportConstraints;
@@ -188,7 +189,12 @@ impl<'tree, M: TextMeasurer> BoxFrame<'tree, M> {
             input.forced_content_width().or_else(|| metrics.width()),
             input.forced_content_height().or_else(|| metrics.height()),
         );
-        let replaced = OwnBox::of(context, node).replaced_box(forced, authored);
+        // A forced size is already the used one: its axis takes no boundary.
+        let limits = SizeLimits {
+            width: unforced(input.forced_content_width(), metrics.limits().width),
+            height: unforced(input.forced_content_height(), metrics.limits().height),
+        };
+        let replaced = OwnBox::of(context, node).replaced_box(forced, authored, limits);
         let content_width = input
             .forced_content_width()
             .or_else(|| replaced.map(ReplacedBox::width))
@@ -260,7 +266,17 @@ impl<'tree, M: TextMeasurer> Content<'tree, M> {
 /// forced height (a flex item) or a declared one, never the height its
 /// content will produce (CSS 2.1 §10.5).
 fn definite_content_height(metrics: BoxMetrics, input: BlockInput) -> Option<Au> {
-    input.forced_content_height().or_else(|| metrics.height())
+    input
+        .forced_content_height()
+        .or_else(|| metrics.used_height())
+}
+
+/// The boundaries of an axis, or none when its size is forced.
+const fn unforced(forced: Option<Au>, limits: Limits) -> Limits {
+    match forced {
+        Some(_) => Limits::NONE,
+        None => limits,
+    }
 }
 
 /// The `direction` of `node`'s containing block — its parent's — which decides
@@ -456,7 +472,9 @@ fn assemble<M: TextMeasurer>(
         children.leading_margin(),
     );
     let (bottom_margin, trailing_extra) = bottom_arrangement(
-        collapses_at_bottom(edges, metrics.height()) && child_margins.adjoin_own(),
+        collapses_at_bottom(edges, metrics.height())
+            && metrics.limits().height.min().is_zero()
+            && child_margins.adjoin_own(),
         CollapsedMargin::from_length(margin.bottom()),
         children.trailing_margin(),
     );
@@ -466,7 +484,11 @@ fn assemble<M: TextMeasurer>(
             .saturating_add(children_offset)
             .saturating_add(trailing_extra)
     });
-    let content_height = definite_content_height(metrics, input).unwrap_or(natural_height);
+    let content_height = match resolved.replaced_height() {
+        Some(height) => input.forced_content_height().unwrap_or(height),
+        None => definite_content_height(metrics, input)
+            .unwrap_or_else(|| metrics.limits().height.clamp(natural_height)),
+    };
     let flow = flow_of(&children, metrics, content_height, input, child_margins);
     let fragments = assemble_fragments(
         context,

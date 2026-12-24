@@ -20,6 +20,7 @@ use crate::domain::computed::style::ComputedStyle;
 use crate::domain::dom_snapshot::SnapshotId;
 use crate::domain::error::CssError;
 use crate::domain::font_context::{ElementFontSize, FontContext};
+use crate::domain::limits::{Limits, SizeLimits};
 use crate::domain::replaced::DeclaredSize;
 use crate::domain::styled_tree::StyledNode;
 use crate::infrastructure::layout::block::{Segment, segments_of};
@@ -41,6 +42,7 @@ pub struct Widths {
     /// of a container being sized (CSS Sizing 3 §5.2.1), and still is as wide
     /// as its resource.
     cyclic: bool,
+    limits: Limits,
 }
 
 /// A min-content and a max-content width.
@@ -65,6 +67,13 @@ impl Span {
         }
     }
 
+    const fn clamped(self, limits: Limits) -> Self {
+        Self {
+            min: limits.clamp(self.min),
+            max: limits.clamp(self.max),
+        }
+    }
+
     const fn plus(self, width: Au) -> Self {
         Self {
             min: self.min.saturating_add(width),
@@ -79,9 +88,10 @@ impl Widths {
         self.content
     }
 
-    /// The margin-box widths this box asks of its container.
+    /// The margin-box widths this box asks of its container, under its
+    /// `min-width` / `max-width`.
     pub fn outer(self) -> Span {
-        self.asked().plus(self.around)
+        self.asked().clamped(self.limits).plus(self.around)
     }
 
     /// The content widths the box asks of a container that is being sized.
@@ -108,6 +118,7 @@ pub struct WidthsFrame {
     font_size: Au,
     around: Au,
     declared: Option<Au>,
+    limits: Limits,
     content: Span,
     cyclic: bool,
     work: Work,
@@ -161,6 +172,7 @@ impl WidthsFrame {
                 .horizontal()
                 .saturating_add(metrics.inner_horizontal()),
             declared: definite_width(style, metrics),
+            limits: box_model::width_limits(style, context.fonts(font_size), metrics.edges(), None),
             content: Span::default(),
             cyclic: false,
             work: Work::Nothing,
@@ -179,6 +191,7 @@ impl WidthsFrame {
         if style.display().is_none() || node.is_foreign_descendant() {
             self.around = Au::ZERO;
             self.declared = None;
+            self.limits = Limits::NONE;
             return Ok(());
         }
         let authored = DeclaredSize::new(self.declared, metrics.height());
@@ -186,9 +199,15 @@ impl WidthsFrame {
         // the declared width stays apart, so an automatic minimum is the
         // smaller of the two (CSS Flexbox L1 §4.5).
         let natural = DeclaredSize::new(None, metrics.height());
-        if let Some(replaced) = OwnBox::of(context, node).replaced_box(natural, authored) {
+        let limits = SizeLimits {
+            width: self.limits,
+            height: metrics.limits().height,
+        };
+        let own = OwnBox::of(context, node);
+        if let Some(replaced) = own.replaced_box(natural, authored, limits) {
             self.content = Span::exactly(replaced.width());
-            self.cyclic = self.declared.is_none() && !style.width().is_auto();
+            self.cyclic = (self.declared.is_none() && !style.width().is_auto())
+                || is_percentage(style.constraints().max_width());
             return Ok(());
         }
         self.work = if style.display() == Display::Flex {
@@ -238,6 +257,7 @@ impl WidthsFrame {
                 around: self.around,
                 declared: self.declared,
                 cyclic: self.cyclic,
+                limits: self.limits,
             },
         );
         Ok(Step::Done(()))
@@ -330,8 +350,8 @@ impl FlexWork {
 }
 
 /// What one item asks of its flex container. In a row, a definite `flex-basis`
-/// caps an item that cannot grow and holds up one that cannot shrink, and a
-/// declared `min-width` is a floor.
+/// caps an item that cannot grow and holds up one that cannot shrink, and
+/// `min-width` / `max-width` clamp the result.
 fn contribution(
     combine: Combine,
     style: &ComputedStyle,
@@ -354,11 +374,7 @@ fn contribution(
             inner.max = inner.max.smaller(basis.larger(inner.min));
         }
     }
-    let floor = definite_length(style.constraints().min_width(), style, metrics, fonts);
-    if let Some(floor) = floor {
-        inner = inner.larger(Span::exactly(floor));
-    }
-    Ok(inner.plus(widths.around))
+    Ok(inner.clamped(widths.limits).plus(widths.around))
 }
 
 /// A non-percentage horizontal size as a content width.
@@ -387,8 +403,11 @@ fn definite_length(
 
 /// The declared content width, unless it is a percentage.
 fn definite_width(style: &ComputedStyle, metrics: BoxMetrics) -> Option<Au> {
-    let percentage = matches!(style.width(), Sizing::Fixed(length) if length.is_percentage());
-    metrics.width().filter(|_| !percentage)
+    metrics.width().filter(|_| !is_percentage(style.width()))
+}
+
+fn is_percentage(sizing: Sizing) -> bool {
+    matches!(sizing, Sizing::Fixed(length) if length.is_percentage())
 }
 
 fn combine_of(style: &ComputedStyle) -> Combine {

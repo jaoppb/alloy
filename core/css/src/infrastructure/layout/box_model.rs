@@ -15,6 +15,7 @@ use crate::domain::computed::visual::{BorderStyle, BorderStyleEdges};
 use crate::domain::error::{CssError, CssStage};
 use crate::domain::font_context::FontContext;
 use crate::domain::layout_box_tree::{BoxEdges, EdgeSizes};
+use crate::domain::limits::{Limits, SizeLimits};
 
 /// The CSS `initial` computed `font-size`, `16px`, as an [`Au`].
 pub const DEFAULT_FONT_SIZE: Au = match Au::from_whole_px(16) {
@@ -28,6 +29,7 @@ pub struct BoxMetrics {
     edges: BoxEdges,
     width: Option<Au>,
     height: Option<Au>,
+    limits: SizeLimits,
 }
 
 impl BoxMetrics {
@@ -46,6 +48,16 @@ impl BoxMetrics {
         self.height
     }
 
+    /// The used `min-*` / `max-*` boundaries of the content box.
+    pub const fn limits(self) -> SizeLimits {
+        self.limits
+    }
+
+    /// The declared content height, clamped by `min-height` / `max-height`.
+    pub fn used_height(self) -> Option<Au> {
+        self.height.map(|height| self.limits.height.clamp(height))
+    }
+
     /// Border plus padding on the horizontal axis — the difference between a
     /// content box and a border box.
     pub const fn inner_horizontal(self) -> Au {
@@ -62,9 +74,16 @@ impl BoxMetrics {
     }
 
     /// The content width this box uses inside a containing block `available`
-    /// wide: the declared width when there is one, otherwise everything left
-    /// after the three edges.
+    /// wide: [`Self::unclamped_width_within`] under `min-width` / `max-width`.
     pub const fn content_width_within(self, available: Au) -> Au {
+        self.limits
+            .width
+            .clamp(self.unclamped_width_within(available))
+    }
+
+    /// The declared width when there is one, otherwise everything left after
+    /// the three edges.
+    pub const fn unclamped_width_within(self, available: Au) -> Au {
         let Some(declared) = self.width else {
             return available
                 .saturating_sub(self.edges.horizontal())
@@ -104,11 +123,63 @@ pub fn resolve(
     let edges = BoxEdges::new(margin, border, padding);
     let declared_width = style.width().resolve(fonts, container_width);
     let declared_height = definite_height(style, fonts);
+    let limits = SizeLimits {
+        width: width_limits(style, fonts, edges, Some(container_width)),
+        height: height_limits(style, fonts, edges),
+    };
     Ok(BoxMetrics {
         edges,
         width: declared_width.map(|width| content_from(style, width, edges, Axis::Horizontal)),
         height: declared_height.map(|height| content_from(style, height, edges, Axis::Vertical)),
+        limits,
     })
+}
+
+/// `min-width` / `max-width` as content sizes. A percentage resolves against
+/// `basis`, and behaves as no boundary when there is none — while intrinsic
+/// widths are being computed.
+pub fn width_limits(
+    style: &ComputedStyle,
+    fonts: FontContext,
+    edges: BoxEdges,
+    basis: Option<Au>,
+) -> Limits {
+    let constraints = style.constraints();
+    let resolve = |sizing| {
+        boundary(sizing, fonts, basis)
+            .map(|length| content_from(style, length, edges, Axis::Horizontal))
+    };
+    Limits::new(
+        resolve(constraints.min_width()).unwrap_or(Au::ZERO),
+        resolve(constraints.max_width()),
+    )
+}
+
+/// `min-height` / `max-height` as content sizes. A percentage behaves as no
+/// boundary: no containing block height is definite here (CSS 2.2 §10.7).
+fn height_limits(style: &ComputedStyle, fonts: FontContext, edges: BoxEdges) -> Limits {
+    let constraints = style.constraints();
+    let resolve = |sizing| {
+        boundary(sizing, fonts, None)
+            .map(|length| content_from(style, length, edges, Axis::Vertical))
+    };
+    Limits::new(
+        resolve(constraints.min_height()).unwrap_or(Au::ZERO),
+        resolve(constraints.max_height()),
+    )
+}
+
+/// A `min-*` / `max-*` value as a length; `None` for `auto` / `none`.
+fn boundary(sizing: Sizing, fonts: FontContext, basis: Option<Au>) -> Option<Au> {
+    let Sizing::Fixed(length) = sizing else {
+        return None;
+    };
+    let reference = if length.is_percentage() {
+        basis?
+    } else {
+        Au::ZERO
+    };
+    length.resolve_to_au(fonts, reference)
 }
 
 const fn used_border_width(width: Au, style: BorderStyle) -> Au {
