@@ -4,7 +4,7 @@
 //! `cold` starts every iteration with a fresh provider (nothing rasterized
 //! yet); `warm` reuses one that has already drawn the page once. The face is
 //! `tests/data/fonts/DejaVuSans.ttf`, stored in Git LFS: without
-//! `git lfs pull` the benchmark says so and measures nothing.
+//! `git lfs install` and `git lfs pull` the benchmark says so and measures nothing.
 
 #![allow(
     clippy::unwrap_used,
@@ -84,7 +84,7 @@ fn bench_draw_text(c: &mut Criterion) {
     let Some(data) = font_bytes() else {
         eprintln!(
             "draw_text: SKIPPED, core/graphics/tests/data/fonts/DejaVuSans.ttf is missing \
-             (a Git LFS pointer or no file). Run `git lfs pull` and try again."
+             (a Git LFS pointer or no file). Run `git lfs install` once, then `git lfs pull`."
         );
         return;
     };

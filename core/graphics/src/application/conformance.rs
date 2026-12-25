@@ -31,14 +31,17 @@
 use std::sync::Arc;
 
 use crate::application::builder::{DisplayListBuilder, PxRect};
+use crate::application::font_provider::FontProvider;
 use crate::application::image_provider::ImageProvider;
 use crate::application::ports::RenderBackend;
 use crate::domain::color::Color;
 use crate::domain::display_list::DisplayList;
 use crate::domain::error::GraphicsError;
+use crate::domain::font::{FontId, GlyphBitmap, GlyphId};
 use crate::domain::framebuffer::Framebuffer;
-use crate::domain::geometry::SurfaceSize;
+use crate::domain::geometry::{Rect, Size, SurfaceSize};
 use crate::domain::image::ImageId;
+use crate::domain::unit::Au;
 
 /// Runs every rule a [`RenderBackend`] must obey.
 ///
@@ -162,6 +165,59 @@ fn check_a_second_begin_frame_is_refused(backend: &mut dyn RenderBackend) {
 
     assert_out_of_order(&error, "begin_frame");
     backend.end_frame().expect("the frame still closes cleanly");
+}
+
+/// Checks that [`FontProvider::glyph_bounds`] never hides ink.
+///
+/// For each of `glyphs` it covers the rectangle of the [`FontProvider::rasterize`] bitmap,
+/// and is `None` only when that bitmap is empty. Larger bounds are allowed.
+///
+/// # Panics
+///
+/// On the first violation, and when no glyph in `glyphs` has ink, since that run
+/// would have checked nothing.
+pub fn run_glyph_bounds_check(fonts: &dyn FontProvider, font: FontId, glyphs: &[GlyphId]) {
+    let mut inked = false;
+    for &glyph in glyphs {
+        inked |= check_bounds_cover_the_bitmap(fonts, font, glyph);
+    }
+    assert!(inked, "no glyph of {glyphs:?} has ink: nothing was checked");
+}
+
+/// Returns whether `glyph` had ink to cover.
+fn check_bounds_cover_the_bitmap(fonts: &dyn FontProvider, font: FontId, glyph: GlyphId) -> bool {
+    let bitmap = fonts
+        .rasterize(font, glyph)
+        .unwrap_or_else(|error| panic!("rasterize {glyph:?} must succeed: {error}"));
+    let bounds = fonts
+        .glyph_bounds(font, glyph)
+        .unwrap_or_else(|error| panic!("glyph_bounds {glyph:?} must succeed: {error}"));
+    if bitmap.is_empty() {
+        return false;
+    }
+    let ink = bitmap_rect(&bitmap);
+    let Some(bounds) = bounds else {
+        panic!("glyph_bounds {glyph:?} is None but its bitmap covers {ink}");
+    };
+    assert!(
+        covers(bounds, ink),
+        "glyph_bounds {glyph:?} is {bounds}, smaller than its bitmap at {ink}"
+    );
+    true
+}
+
+fn bitmap_rect(bitmap: &GlyphBitmap) -> Rect {
+    let width = Au::from_surface_length(bitmap.width()).expect("a glyph width fits in Au");
+    let height = Au::from_surface_length(bitmap.height()).expect("a glyph height fits in Au");
+    let size = Size::new(width, height).expect("a bitmap size is not negative");
+    Rect::new(bitmap.bearing(), size)
+}
+
+fn covers(outer: Rect, inner: Rect) -> bool {
+    outer.min_x() <= inner.min_x()
+        && outer.min_y() <= inner.min_y()
+        && outer.max_x() >= inner.max_x()
+        && outer.max_y() >= inner.max_y()
 }
 
 /// Leaves the backend idle, whatever state the previous check left it in.

@@ -290,6 +290,37 @@ fn ignores_bytes_after_iend() {
     assert_eq!(decoded.pixel(0, 0), Some(Color::rgba(255, 0, 0, 255)));
 }
 
+/// A 1x1 RGBA PNG whose one `IDAT` chunk holds `zlib_data`.
+fn pixel_png(zlib_data: &[u8]) -> Vec<u8> {
+    let mut png = SIGNATURE.to_vec();
+    append_chunk(&mut png, *b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+    append_chunk(&mut png, *b"IDAT", zlib_data);
+    append_chunk(&mut png, *b"IEND", &[]);
+    png
+}
+
+#[test]
+fn ignores_bytes_after_the_zlib_stream_in_idat() {
+    let mut zlib_data = wrap_zlib_stored(&[0, 12, 34, 56, 78]);
+    zlib_data.extend_from_slice(&[0; 4]);
+
+    let decoded = decode_png(&pixel_png(&zlib_data)).expect("unused IDAT bytes are ignored");
+
+    assert_eq!(decoded.pixel(0, 0), Some(Color::rgba(12, 34, 56, 78)));
+}
+
+#[test]
+fn refuses_a_wrong_checksum_before_unused_idat_bytes() {
+    let mut zlib_data = wrap_zlib_stored(&[0, 12, 34, 56, 78]);
+    *zlib_data.last_mut().unwrap() ^= 1;
+    zlib_data.extend_from_slice(&[0; 4]);
+
+    assert!(matches!(
+        decode_png(&pixel_png(&zlib_data)),
+        Err(PngDecodeError::DecompressionFailed(_))
+    ));
+}
+
 #[test]
 fn the_memory_budget_counts_framebuffer_bytes_not_filter_bytes() {
     // 4096x4096 is exactly 64 MiB of RGBA: it must get past `IHDR` and fail only
