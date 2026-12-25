@@ -17,6 +17,7 @@
 //! (`display: grid` is rejected) inline in the hot aggregate.
 
 use super::line_width::LineWidth;
+use crate::domain::font_context::FontContext;
 use std::sync::Arc;
 
 use graphics::Au;
@@ -401,24 +402,24 @@ impl ComputedStyle {
         self.logical
     }
 
-    /// The computed `font-size` in [`Au`], resolved against the parent's
-    /// computed size, or [`INITIAL_FONT_SIZE`] when the author wrote a
+    /// The computed `font-size` in [`Au`], resolved against `inherited` — the
+    /// parent's computed size and the root's — or [`INITIAL_FONT_SIZE`] when the author wrote a
     /// magnitude with no correct reading — the same rule layout applies
     /// (`layout::box_model::font_size_of`), so the cascade absolutizes
     /// font-relative lengths against exactly the size layout will use.
     #[must_use]
-    pub fn computed_font_size(&self, parent_font_size: Au) -> Au {
-        self.font_size_au(parent_font_size)
-            .unwrap_or(INITIAL_FONT_SIZE)
+    pub fn computed_font_size(&self, inherited: FontContext) -> Au {
+        self.font_size_au(inherited).unwrap_or(INITIAL_FONT_SIZE)
     }
 
     /// The computed `font-size` resolved to a computed length, for layout and
-    /// text measurement. `em`/`%` in `font-size` itself resolve against
-    /// `parent_font_size` (the CSS rule for the property).
+    /// text measurement. `em`/`%` in `font-size` itself resolve against the
+    /// parent's size, `inherited`'s element size (the CSS rule for the
+    /// property).
     #[must_use]
-    pub fn font_size_au(&self, parent_font_size: Au) -> Option<Au> {
+    pub fn font_size_au(&self, inherited: FontContext) -> Option<Au> {
         self.font_size
-            .resolve_to_au(parent_font_size, parent_font_size)
+            .resolve_to_au(inherited, inherited.element().get())
     }
 }
 

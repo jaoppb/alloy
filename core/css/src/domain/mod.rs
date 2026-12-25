@@ -7,6 +7,7 @@ pub mod declaration;
 pub mod dimension_value;
 pub mod dom_snapshot;
 pub mod error;
+pub mod font_context;
 pub mod identifier;
 pub mod input_type;
 pub mod layout_box_tree;

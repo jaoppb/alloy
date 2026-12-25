@@ -747,3 +747,18 @@ fn a_flex_menu_of_plain_links_matches_golden_reference() {
     let frame = decode_png(&png_bytes).expect("output must be a valid PNG");
     assert_matches_golden(&frame, &golden_path("flex_menu.png"));
 }
+
+#[test]
+fn a_rem_outline_reads_the_root_font_size() {
+    let page = |outline: &str| {
+        format!(
+            "<!doctype html><html><head><style>html{{font-size:20px}}body{{margin:0;background:#fff}}\
+             #box{{margin:30px;width:50px;height:50px;font-size:10px;outline:{outline} solid #f00}}\
+             </style></head><body><div id=\"box\"></div></body></html>"
+        )
+    };
+    let options = RenderOptions::new(160, 160);
+    let render = |outline| render_html_to_png(&page(outline), &options).expect("render succeeds");
+
+    assert_eq!(render("0.5rem"), render("10px"));
+}

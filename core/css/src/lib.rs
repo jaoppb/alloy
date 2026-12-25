@@ -172,7 +172,14 @@ pub mod infrastructure;
 /// its automatic minimum unless `min-width` / `min-height` or `overflow` says
 /// so, and shrink-to-fit reads intrinsic widths. `PRD-007` §6 carries the
 /// migration note.
-pub const PORT_SCHEMA_VERSION: u32 = 22;
+///
+/// `23` changes signatures and layout behaviour (issue #221): `rem` resolves
+/// against the root element's `font-size`. Every `resolve_to_au`,
+/// `Sizing::resolve`, `font_size_au` and `computed_font_size` takes a
+/// [`FontContext`] instead of a bare size, and
+/// [`StyledTree::root_font_size`] is new.
+/// `PRD-007` §6 carries the migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 23;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///
@@ -391,6 +398,7 @@ pub use domain::dom_snapshot::{
     SnapshotNodeKind,
 };
 pub use domain::error::{CssError, CssStage, SourceSpan};
+pub use domain::font_context::{ElementFontSize, FontContext, RootFontSize};
 pub use domain::identifier::Identifier;
 pub use domain::input_type::InputType;
 pub use domain::layout_box_tree::{EdgeSizes, FragmentText, LayoutBox, LayoutBoxTree};

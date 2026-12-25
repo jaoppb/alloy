@@ -13,6 +13,7 @@ use crate::domain::computed::sizing::{BoxSizing, Sizing};
 use crate::domain::computed::style::ComputedStyle;
 use crate::domain::computed::visual::{BorderStyle, BorderStyleEdges};
 use crate::domain::error::{CssError, CssStage};
+use crate::domain::font_context::FontContext;
 use crate::domain::layout_box_tree::{BoxEdges, EdgeSizes};
 
 /// The CSS `initial` computed `font-size`, `16px`, as an [`Au`].
@@ -85,26 +86,24 @@ impl BoxMetrics {
 
 /// The computed `font-size` of `style` in [`Au`], falling back to the initial
 /// `16px` when the author wrote a magnitude with no correct reading.
-pub fn font_size_of(style: &ComputedStyle, parent_font_size: Au) -> Au {
-    style
-        .font_size_au(parent_font_size)
-        .unwrap_or(DEFAULT_FONT_SIZE)
+pub fn font_size_of(style: &ComputedStyle, inherited: FontContext) -> Au {
+    style.font_size_au(inherited).unwrap_or(DEFAULT_FONT_SIZE)
 }
 
 /// Resolves every box property of `style` against a containing block
 /// `container_width` wide.
 pub fn resolve(
     style: &ComputedStyle,
-    font_size: Au,
+    fonts: FontContext,
     container_width: Au,
 ) -> Result<BoxMetrics, CssError> {
-    let margin = edges_of(style.margin(), font_size, container_width, "margin")?;
-    let raw_border = edges_of(style.border(), font_size, container_width, "border-width")?;
+    let margin = edges_of(style.margin(), fonts, container_width, "margin")?;
+    let raw_border = edges_of(style.border(), fonts, container_width, "border-width")?;
     let border = apply_border_styles(raw_border, style.visual().border_styles());
-    let padding = edges_of(style.padding(), font_size, container_width, "padding")?;
+    let padding = edges_of(style.padding(), fonts, container_width, "padding")?;
     let edges = BoxEdges::new(margin, border, padding);
-    let declared_width = style.width().resolve(font_size, container_width);
-    let declared_height = definite_height(style, font_size);
+    let declared_width = style.width().resolve(fonts, container_width);
+    let declared_height = definite_height(style, fonts);
     Ok(BoxMetrics {
         edges,
         width: declared_width.map(|width| content_from(style, width, edges, Axis::Horizontal)),
@@ -158,31 +157,31 @@ const fn inner_of(edges: BoxEdges, axis: Axis) -> Au {
 /// A `height` that layout can use: a percentage resolves against the containing
 /// block's height, and this engine never has a definite one to offer, so CSS
 /// 2.1 §10.5's rule applies and the percentage computes to `auto`.
-fn definite_height(style: &ComputedStyle, font_size: Au) -> Option<Au> {
+fn definite_height(style: &ComputedStyle, fonts: FontContext) -> Option<Au> {
     let Sizing::Fixed(length) = style.height() else {
         return None;
     };
     if length.is_percentage() {
         return None;
     }
-    length.resolve_to_au(font_size, Au::ZERO)
+    length.resolve_to_au(fonts, Au::ZERO)
 }
 
 fn edges_of(
     edges: LengthEdges,
-    font_size: Au,
+    fonts: FontContext,
     container: Au,
     property: &'static str,
 ) -> Result<EdgeSizes, CssError> {
-    resolved_edges(edges, font_size, container).ok_or_else(|| non_finite(property))
+    resolved_edges(edges, fonts, container).ok_or_else(|| non_finite(property))
 }
 
-fn resolved_edges(edges: LengthEdges, font_size: Au, container: Au) -> Option<EdgeSizes> {
+fn resolved_edges(edges: LengthEdges, fonts: FontContext, container: Au) -> Option<EdgeSizes> {
     Some(EdgeSizes::new(
-        edges.top().resolve_to_au(font_size, container)?,
-        edges.right().resolve_to_au(font_size, container)?,
-        edges.bottom().resolve_to_au(font_size, container)?,
-        edges.left().resolve_to_au(font_size, container)?,
+        edges.top().resolve_to_au(fonts, container)?,
+        edges.right().resolve_to_au(fonts, container)?,
+        edges.bottom().resolve_to_au(fonts, container)?,
+        edges.left().resolve_to_au(fonts, container)?,
     ))
 }
 

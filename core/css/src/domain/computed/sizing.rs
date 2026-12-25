@@ -5,6 +5,7 @@
 //! instruction "let the formatting context decide". [`Sizing`] is that sum, so
 //! the layout engine never has to read a sentinel magnitude out of an `f32`.
 
+use crate::domain::font_context::FontContext;
 use core::fmt;
 
 use graphics::Au;
@@ -34,10 +35,10 @@ impl Sizing {
     /// `auto` and for a non-finite magnitude (the rule of
     /// [`Length::resolve_to_au`]).
     #[must_use]
-    pub fn resolve(self, font_size: Au, container: Au) -> Option<Au> {
+    pub fn resolve(self, fonts: FontContext, container: Au) -> Option<Au> {
         match self {
             Self::Auto => None,
-            Self::Fixed(length) => length.resolve_to_au(font_size, container),
+            Self::Fixed(length) => length.resolve_to_au(fonts, container),
         }
     }
 }
@@ -89,7 +90,7 @@ mod tests {
         assert_eq!(Sizing::default(), Sizing::Auto);
         assert!(Sizing::Auto.is_auto());
         assert_eq!(
-            Sizing::Auto.resolve(Au::from_raw(16 * 64), Au::from_raw(100 * 64)),
+            Sizing::Auto.resolve(FontContext::INITIAL, Au::from_raw(100 * 64)),
             None
         );
         assert_eq!(Sizing::Auto.to_string(), "auto");
@@ -100,8 +101,8 @@ mod tests {
         let sizing = Sizing::Fixed(Length::pixels(10.0));
         assert!(!sizing.is_auto());
         assert_eq!(
-            sizing.resolve(Au::from_raw(16 * 64), Au::from_raw(100 * 64)),
-            Length::pixels(10.0).resolve_to_au(Au::from_raw(16 * 64), Au::from_raw(100 * 64))
+            sizing.resolve(FontContext::INITIAL, Au::from_raw(100 * 64)),
+            Length::pixels(10.0).resolve_to_au(FontContext::INITIAL, Au::from_raw(100 * 64))
         );
         assert_eq!(sizing.to_string(), Length::pixels(10.0).to_string());
     }

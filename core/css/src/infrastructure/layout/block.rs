@@ -32,6 +32,7 @@ use crate::domain::computed::sizing::Sizing;
 use crate::domain::computed::style::ComputedStyle;
 use crate::domain::dom_snapshot::{ChildIds, SnapshotId};
 use crate::domain::error::CssError;
+use crate::domain::font_context::FontContext;
 use crate::domain::layout_box_tree::{LayoutBoxTree, LayoutBoxTreeBuilder};
 use crate::domain::length::Length;
 use crate::domain::replaced::DeclaredSize;
@@ -178,8 +179,9 @@ impl<'tree, M: TextMeasurer> BoxFrame<'tree, M> {
     ) -> Result<Self, CssError> {
         let node = context.node(node_id)?;
         let style = node.style();
-        let font_size = box_model::font_size_of(style, input.parent_font_size());
-        let metrics = box_model::resolve(style, font_size, input.containing_width())?;
+        let font_size = box_model::font_size_of(style, context.fonts(input.parent_font_size()));
+        let metrics =
+            box_model::resolve(style, context.fonts(font_size), input.containing_width())?;
         let authored = DeclaredSize::new(metrics.width(), metrics.height());
         // A size forced on a replaced box carries its ratio to the other axis.
         let forced = DeclaredSize::new(
@@ -230,7 +232,7 @@ impl<'tree, M: TextMeasurer> BoxFrame<'tree, M> {
         let direction = containing_direction(context, self.node);
         Ok(apply_relative_insets(
             self.node.style(),
-            RelativeFrame::new(self.font_size, direction, self.input),
+            RelativeFrame::new(context.fonts(self.font_size), direction, self.input),
             result,
         ))
     }
@@ -275,19 +277,19 @@ fn containing_direction<M: TextMeasurer>(
     parent_style.logical().context().direction()
 }
 
-/// What a relative offset is measured against: the box's font size (for
-/// `em`), its containing block's direction and its containing block's size.
+/// What a relative offset is measured against: the box's font sizes (for
+/// `em` and `rem`), its containing block's direction and its containing block's size.
 #[derive(Clone, Copy)]
 struct RelativeFrame {
-    font_size: Au,
+    fonts: FontContext,
     direction: Direction,
     input: BlockInput,
 }
 
 impl RelativeFrame {
-    const fn new(font_size: Au, direction: Direction, input: BlockInput) -> Self {
+    const fn new(fonts: FontContext, direction: Direction, input: BlockInput) -> Self {
         Self {
-            font_size,
+            fonts,
             direction,
             input,
         }
@@ -322,14 +324,14 @@ fn apply_relative_insets(
     let dx = relative_offset(
         horizontal,
         frame.horizontal_precedence(),
-        frame.font_size,
+        frame.fonts,
         Some(frame.input.containing_width()),
     );
     let vertical = Opposed::new(position.top(), position.bottom());
     let dy = relative_offset(
         vertical,
         InsetPrecedence::StartWins,
-        frame.font_size,
+        frame.fonts,
         frame.input.containing_height(),
     );
     result.with_relative_offset(dx, dy)
@@ -364,12 +366,11 @@ enum InsetPrecedence {
 fn relative_offset(
     insets: Opposed,
     precedence: InsetPrecedence,
-    font_size: Au,
+    fonts: FontContext,
     basis: Option<Au>,
 ) -> Au {
-    let start = resolve_inset(insets.start, font_size, basis);
-    let end =
-        resolve_inset(insets.end, font_size, basis).map(|offset| Au::ZERO.saturating_sub(offset));
+    let start = resolve_inset(insets.start, fonts, basis);
+    let end = resolve_inset(insets.end, fonts, basis).map(|offset| Au::ZERO.saturating_sub(offset));
     let offset = match precedence {
         InsetPrecedence::StartWins => start.or(end),
         InsetPrecedence::EndWins => end.or(start),
@@ -382,12 +383,12 @@ fn relative_offset(
 /// A percentage resolves against `basis` — the containing block's width for
 /// `left` / `right`, its height for `top` / `bottom` (CSS 2.1 §9.3.2) — and
 /// against an indefinite height it computes to `auto`.
-fn resolve_inset(sizing: Sizing, font_size: Au, basis: Option<Au>) -> Option<Au> {
+fn resolve_inset(sizing: Sizing, fonts: FontContext, basis: Option<Au>) -> Option<Au> {
     let Sizing::Fixed(length) = sizing else {
         return None;
     };
     let reference = percentage_basis(length, basis)?;
-    length.resolve_to_au(font_size, reference)
+    length.resolve_to_au(fonts, reference)
 }
 
 /// What a length's percentage is measured against: `basis` itself, which a

@@ -12,6 +12,8 @@ use core::fmt;
 
 use graphics::{Au, Px};
 
+use crate::domain::font_context::FontContext;
+
 /// CSS pixels per CSS point: `96 / 72`, expressed as a fraction to keep the
 /// conversion exact rather than a rounded constant.
 const PX_PER_POINT_NUMERATOR: f32 = 96.0;
@@ -27,9 +29,7 @@ pub enum Length {
     Pixels(f32),
     /// A multiple of the element's own computed `font-size`.
     Em(f32),
-    /// A multiple of the root element's computed `font-size`. B0 has no root
-    /// font-size channel yet, so this resolves against the element's own
-    /// `font-size` — B2 threads the real root value.
+    /// A multiple of the root element's computed `font-size`.
     Rem(f32),
     /// A percentage of a reference length (the containing block's width, here).
     Percent(f32),
@@ -74,14 +74,15 @@ impl Length {
     /// non-finite (`NaN` / `±inf` has no correct reading — same rule as
     /// [`graphics::Au::from_px`]).
     ///
-    /// `font_size` resolves `em` / `rem`; `container` resolves `%`. Both are
+    /// `fonts` resolves `em` and `rem`; `container` resolves `%`. All are
     /// already-computed lengths, so the arithmetic is a single `f32` scale
     /// followed by the one author-input crossing.
     #[must_use]
-    pub fn resolve_to_au(self, font_size: Au, container: Au) -> Option<Au> {
+    pub fn resolve_to_au(self, fonts: FontContext, container: Au) -> Option<Au> {
         let pixels = match self {
             Self::Pixels(value) => value,
-            Self::Em(factor) | Self::Rem(factor) => factor * font_size.to_px().get(),
+            Self::Em(factor) => factor * fonts.element().get().to_px().get(),
+            Self::Rem(factor) => factor * fonts.root().get().to_px().get(),
             Self::Percent(percent) => percent / PERCENT_DIVISOR * container.to_px().get(),
             Self::Points(points) => points * PX_PER_POINT_NUMERATOR / PX_PER_POINT_DENOMINATOR,
         };

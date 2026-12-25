@@ -13,7 +13,9 @@ use html::TagName;
 use crate::domain::computed::display::Display;
 use crate::domain::computed::style::ComputedStyle;
 use crate::domain::dom_snapshot::{ChildIds, DomSnapshot, NodeRef, SnapshotId, SnapshotNodeKind};
+use crate::domain::font_context::{FontContext, RootFontSize};
 use crate::domain::input_type::InputType;
+use crate::domain::length::Length;
 use crate::domain::node_role::NodeRole;
 use crate::domain::replaced::ReplacedElement;
 use crate::domain::text::TextRun;
@@ -118,6 +120,7 @@ impl StyledNode {
 pub struct StyledTree {
     nodes: Vec<StyledNode>,
     root: SnapshotId,
+    root_font_size: RootFontSize,
 }
 
 impl StyledTree {
@@ -125,6 +128,13 @@ impl StyledTree {
     #[must_use]
     pub const fn root(&self) -> SnapshotId {
         self.root
+    }
+
+    /// The root element's computed `font-size`, what `rem` resolves against;
+    /// the initial `16px` for a tree with no root element.
+    #[must_use]
+    pub const fn root_font_size(&self) -> RootFontSize {
+        self.root_font_size
     }
 
     /// The styled node for `id`, or `None`.
@@ -154,13 +164,18 @@ impl StyledTree {
     /// finished before the child is visited. A `<br>`'s `display` is then made
     /// `inline` unless it is `none` (issue #82), and the root element's is
     /// blockified last (CSS Display L3 §2.7), whatever `compute` returned — so
-    /// even a `<br>` root is never inline-level.
+    /// even a `<br>` root is never inline-level. The root element's
+    /// `font-size` is made absolute against the initial `16px` too, so its own
+    /// `rem` is never resolved against itself (CSS Values L4 §6.1.1).
     #[must_use]
     pub fn recompute_in_document_order(
         snapshot: &DomSnapshot,
         mut compute: impl FnMut(NodeRef<'_>, Option<&ComputedStyle>) -> ComputedStyle,
     ) -> Self {
         let mut nodes: Vec<StyledNode> = Vec::with_capacity(snapshot.len());
+        // The first element under the document: a later sibling, which only a
+        // tree built outside the parser holds, never resizes the page.
+        let mut first_root = None;
         for id in snapshot.nodes_in_document_order() {
             let Some(node_ref) = snapshot.node(id) else {
                 continue;
@@ -168,7 +183,12 @@ impl StyledTree {
             let computed = compute(node_ref, parent_style_of(&nodes, node_ref));
             let role = NodeRole::for_node(node_ref.kind(), node_ref.tag());
             let is_foreign_descendant = inside_foreign_content(snapshot, &nodes, node_ref);
-            let style = blockified_at_root(inline_when_line_break(computed, role), node_ref);
+            let mut style = blockified_at_root(inline_when_line_break(computed, role), node_ref);
+            if node_ref.is_root_element() {
+                let size = style.computed_font_size(FontContext::INITIAL);
+                first_root.get_or_insert_with(|| RootFontSize::new(size));
+                style = style.with_font_size(Length::Pixels(size.to_px().get()));
+            }
             nodes.push(StyledNode {
                 node: id,
                 parent: node_ref.parent(),
@@ -184,6 +204,7 @@ impl StyledTree {
         Self {
             nodes,
             root: snapshot.root(),
+            root_font_size: first_root.unwrap_or(RootFontSize::INITIAL),
         }
     }
 }

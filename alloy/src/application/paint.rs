@@ -8,8 +8,8 @@ use browser::image_id_of;
 use css::domain::color::CssColor;
 use css::domain::computed::visual::{BorderColorEdges, BorderStyle, BorderStyleEdges};
 use css::{
-    EdgeSizes, INITIAL_FONT_SIZE, IntrinsicSize, LayoutBox, LayoutBoxTree, NaturalSize, StyledNode,
-    StyledTree,
+    EdgeSizes, ElementFontSize, FontContext, IntrinsicSize, LayoutBox, LayoutBoxTree, NaturalSize,
+    RootFontSize, StyledNode, StyledTree,
 };
 use graphics::{
     Au, Color, DisplayListBuilder, FontId, FontProvider, GlyphId, GlyphInstance, GlyphRun,
@@ -56,7 +56,7 @@ fn paint_single_box<F: FontProvider>(
 
     paint_background(laid_out, styled_node, builder)?;
     paint_borders(laid_out, styled_node, builder)?;
-    paint_outline(laid_out, styled_node, builder)?;
+    paint_outline(laid_out, styled_node, styled_tree.root_font_size(), builder)?;
     paint_image(laid_out, builder)
 }
 
@@ -100,6 +100,7 @@ fn paint_borders(
 fn paint_outline(
     laid_out: &LayoutBox,
     styled_node: &StyledNode,
+    root_font_size: RootFontSize,
     builder: &mut DisplayListBuilder,
 ) -> Result<(), GraphicsError> {
     let outline = styled_node.style().outline();
@@ -117,17 +118,19 @@ fn paint_outline(
         return Ok(());
     }
 
-    let font_size = styled_node.style().computed_font_size(INITIAL_FONT_SIZE);
+    let inherited = FontContext::new(ElementFontSize::INITIAL, root_font_size);
+    let font_size = styled_node.style().computed_font_size(inherited);
+    let fonts = FontContext::new(ElementFontSize::new(font_size), root_font_size);
     let container_width = laid_out.content().size().width();
 
-    let Some(stroke_width) = outline.width().resolve_to_au(font_size, container_width) else {
+    let Some(stroke_width) = outline.width().resolve_to_au(fonts, container_width) else {
         return Ok(());
     };
     if stroke_width.is_zero() || stroke_width.is_negative() {
         return Ok(());
     }
 
-    let Some(outline_offset) = outline.offset().resolve_to_au(font_size, container_width) else {
+    let Some(outline_offset) = outline.offset().resolve_to_au(fonts, container_width) else {
         return Ok(());
     };
 
