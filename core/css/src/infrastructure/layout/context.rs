@@ -2,10 +2,10 @@
 //! [`LayoutContext`] (what it may read), [`BlockInput`] (what its caller
 //! decided for it) and [`BlockResult`] / [`ContentFlow`] (what it answers).
 //!
-//! Grouping the inputs is not decoration: `layout_box` needs a containing
-//! block, an inherited font size and — for a flex item — a
-//! forced main size, and four positional arguments of the same type are four
-//! chances to swap two of them.
+//! Grouping the inputs is not decoration: a formatting context needs a
+//! containing block, an inherited font size and — for a flex item — a forced
+//! main size, and four positional arguments of the same type are four chances
+//! to swap two of them.
 
 use core::cell::RefCell;
 use std::collections::BTreeMap;
@@ -25,8 +25,8 @@ use crate::infrastructure::layout::margin_collapse::{CollapsedMargin, MarginFlow
 /// Everything a formatting context may read: the tree it is laying out, the
 /// text measurer and the replaced elements' resources behind their ports — plus
 /// the two memos layout keeps: the shrink-to-fit widths already measured (see
-/// `block::layout_inline_block`) and the boxes already laid out for a
-/// flex container or a shrink-to-fit (see `engine`, issue #165).
+/// `driver::open_inline_block`) and the boxes already laid out for a
+/// flex container or a shrink-to-fit (see `driver`, issue #165).
 pub struct LayoutContext<'tree, M> {
     styled: &'tree StyledTree,
     measurer: &'tree M,
@@ -272,7 +272,7 @@ pub struct BlockResult {
     fragments: Fragments,
 }
 
-/// A border-box extent — the pair every caller of `layout_box` reads back.
+/// A border-box extent — the pair every formatting context reads back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BorderBoxSize {
     width: Au,

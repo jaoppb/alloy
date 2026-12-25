@@ -316,6 +316,9 @@ resolver has to reproduce:
 
 ### `19 → 20` — Issue #167: layout has no nesting ceiling
 
-No signature changes. `BlockLayout` used to refuse a box tree nested past 256 levels with `CssError::Unsupported`; it
-now runs every formatting context from an explicit stack and lays out any depth. A consumer drops nothing; a replacement
-adapter has to lay out arbitrarily deep trees without recursing on their depth.
+No `BlockLayout` signature changes. `BlockLayout` used to refuse a box tree nested past 256 levels with
+`CssError::Unsupported`; it now runs every formatting context from an explicit stack and lays out any depth. A consumer
+drops nothing; a replacement adapter has to lay out arbitrarily deep trees without recursing on their depth.
+
+`NodeRef::is_foreign_descendant` is removed (issue #249): it walked every ancestor of every node. A consumer reads
+`StyledNode::is_foreign_descendant`, which the styled tree derives from the parent.

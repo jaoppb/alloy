@@ -158,6 +158,8 @@ pub mod infrastructure;
 /// `20` changes behaviour, not signatures (issue #167): [`BlockLayout`] no
 /// longer refuses a box tree nested past 256 levels with
 /// [`CssError::Unsupported`]; it lays out any depth, from an explicit stack.
+/// `NodeRef::is_foreign_descendant` is removed (issue #249):
+/// [`StyledNode::is_foreign_descendant`] answers it without an ancestor walk.
 /// `PRD-007` §6 carries the migration note.
 pub const PORT_SCHEMA_VERSION: u32 = 20;
 

@@ -188,7 +188,7 @@ impl StyledTree {
     }
 }
 
-/// [`NodeRef::is_foreign_descendant`] from what the parent already knows:
+/// Whether an ancestor is foreign content, from what the parent already knows:
 /// walking the ancestors of every node is quadratic in the depth (issue #167).
 fn inside_foreign_content(
     snapshot: &DomSnapshot,

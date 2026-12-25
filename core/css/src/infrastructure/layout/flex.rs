@@ -130,7 +130,7 @@ impl<'tree, M: TextMeasurer> FlexFrame<'tree, M> {
 /// the definite content width this engine already resolved; the other axis
 /// is definite only when a height was declared or forced (a flex item being
 /// stretched by an ancestor flex container) — exactly the containing-block
-/// height `block::layout_box` hands its content.
+/// height a box hands its content.
 const fn container_axes(axis: Axis, inner: ContainingBlock) -> (Option<Au>, Option<Au>) {
     let width = Some(inner.width());
     if axis.is_row() {

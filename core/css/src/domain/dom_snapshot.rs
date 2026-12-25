@@ -337,22 +337,6 @@ impl<'snapshot> NodeRef<'snapshot> {
         self.namespace().is_some_and(Namespace::is_foreign)
     }
 
-    /// Whether this node is inside a foreign content container (<svg>, <math>).
-    #[must_use]
-    pub fn is_foreign_descendant(self) -> bool {
-        let mut current = self.parent();
-        while let Some(parent_id) = current {
-            let Some(parent_ref) = self.snapshot.node(parent_id) else {
-                return false;
-            };
-            if parent_ref.is_foreign() {
-                return true;
-            }
-            current = parent_ref.parent();
-        }
-        false
-    }
-
     /// Whether this is the root `<html>` element's first `<body>` child — the
     /// element whose `overflow` CSS Overflow L3 §3.3 gives to the viewport.
     #[must_use]
