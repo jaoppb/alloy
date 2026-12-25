@@ -38,4 +38,10 @@ path = "fuzz_targets/html_parse.rs"
 test = false
 doc = false
 
+[[bin]]
+name = "layout"
+path = "fuzz_targets/layout.rs"
+test = false
+doc = false
+
 [workspace]

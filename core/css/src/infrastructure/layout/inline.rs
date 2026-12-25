@@ -8,8 +8,8 @@
 //!
 //! An `inline-block` descendant, or a replaced element with `display: inline`
 //! (CSS 2.1 §9.2.2, issue #83), is an **atomic inline** (CSS 2.1 §9.2.4): it is
-//! laid out as its own block container through
-//! [`block::layout_inline_block`], then sits on a line as one unbreakable piece
+//! laid out as its own block container by the
+//! [`driver`](super::driver), then sits on a line as one unbreakable piece
 //! the size of its margin box, its baseline on its bottom margin edge (the
 //! CSS 2.1 §10.8.1 rule for an inline-block without in-flow line boxes, applied
 //! to every inline-block here). A `display: none` descendant contributes
@@ -31,9 +31,9 @@ use crate::domain::dom_snapshot::SnapshotId;
 use crate::domain::error::CssError;
 use crate::domain::styled_tree::StyledNode;
 use crate::domain::text::TextMetrics;
-use crate::infrastructure::layout::block;
 use crate::infrastructure::layout::box_model;
 use crate::infrastructure::layout::context::{BlockInput, BlockResult, ContentFlow, LayoutContext};
+use crate::infrastructure::layout::driver::{Request, Step};
 use crate::infrastructure::layout::fragment::rect_at;
 
 /// The one space a collapsed run of white space becomes.
@@ -129,32 +129,84 @@ impl Line {
     }
 }
 
-/// Lays a run of inline-level nodes out inside the containing block `input`
-/// describes — the content box of the block container the run belongs to.
-/// `input` is what a child of that container is laid out with: an atomic
-/// inline in the run is laid out against it, one level deeper than the
-/// container, so `MAX_LAYOUT_DEPTH` still bounds the recursion.
+/// A run of inline-level nodes being laid out inside the containing block
+/// `input` describes — the content box of the block container the run belongs
+/// to. `input` is what a child of that container is laid out with: an atomic
+/// inline in the run is laid out against it.
 ///
 /// An item split by block-level descendants contributes only its stretch
 /// between them (CSS 2.1 §9.2.1.1, `inline/split.rs`); its inline boxes then get
 /// fragments only on the lines that stretch fills.
-pub fn layout<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    items: &[InlineItem],
+pub struct InlineFlow {
+    items: Vec<InlineItem>,
+    started: usize,
+    /// The nodes of the current item still to walk, the next one last.
+    pending: Vec<(SnapshotId, BlockInput)>,
     input: BlockInput,
     align: TextAlign,
-) -> Result<ContentFlow, CssError> {
-    let mut run = Run::new();
-    for item in items {
-        run.walk = item.walk();
-        collect(context, item.node(), input, &mut run)?;
+    run: Run,
+    /// The atomic inline asked for and not yet answered.
+    asked: Option<SnapshotId>,
+}
+
+impl InlineFlow {
+    pub const fn new(items: Vec<InlineItem>, input: BlockInput, align: TextAlign) -> Self {
+        Self {
+            items,
+            started: 0,
+            pending: Vec::new(),
+            input,
+            align,
+            run: Run::new(),
+            asked: None,
+        }
     }
-    let placements = place_run(&run.pieces, input.containing_width(), align);
-    let mut emitter = Emitter::new(context, &placements, run.atoms);
-    for item in items {
-        emitter.emit_node(item.node())?;
+
+    /// Walks the run until it meets an atomic inline to be laid out, or ends.
+    pub fn resume<M: TextMeasurer>(
+        &mut self,
+        context: &LayoutContext<'_, M>,
+        answer: Option<BlockResult>,
+    ) -> Result<Step<ContentFlow>, CssError> {
+        if let (Some(node_id), Some(result)) = (self.asked.take(), answer) {
+            push_atom(context.node(node_id)?, result, &mut self.run);
+        }
+        loop {
+            let Some((node_id, input)) = self.pending.pop() else {
+                if self.start_next_item() {
+                    continue;
+                }
+                return self.finish(context).map(Step::Done);
+            };
+            if let Some(input) = collect(context, node_id, input, self)? {
+                self.asked = Some(node_id);
+                return Ok(Step::Need(Request::InlineBlock(node_id, input)));
+            }
+        }
     }
-    Ok(ContentFlow::new(placements.height, emitter.finish()))
+
+    fn start_next_item(&mut self) -> bool {
+        let Some(item) = self.items.get(self.started).copied() else {
+            return false;
+        };
+        self.started = self.started.saturating_add(1);
+        self.run.walk = item.walk();
+        self.pending.push((item.node(), self.input));
+        true
+    }
+
+    fn finish<M: TextMeasurer>(
+        &mut self,
+        context: &LayoutContext<'_, M>,
+    ) -> Result<ContentFlow, CssError> {
+        let run = core::mem::replace(&mut self.run, Run::new());
+        let placements = place_run(&run.pieces, self.input.containing_width(), self.align);
+        let mut emitter = Emitter::new(context, &placements, run.atoms);
+        for item in &self.items {
+            emitter.emit_node(item.node())?;
+        }
+        Ok(ContentFlow::new(placements.height, emitter.finish()))
+    }
 }
 
 /// Lays the text a childless node carries itself (a text node blockified by a
@@ -225,72 +277,60 @@ impl Atoms {
     }
 }
 
-/// Walks one inline-level node, appending its measured pieces in document
-/// order. An inline box contributes nothing itself; its descendants do. An
-/// atomic inline contributes one piece for its whole box, and a `display:
-/// none` node contributes nothing at all. A block-level descendant is never
-/// walked into: it only moves the walk across the item's stretch, and only
-/// content inside that stretch is kept.
+/// Visits one inline-level node, appending its measured pieces; its children
+/// are queued, so the run is walked in document order. An inline box
+/// contributes nothing itself; its descendants do. An atomic inline
+/// contributes one piece for its whole box — its input is returned, for the
+/// caller to have it laid out — and a `display: none` node contributes nothing
+/// at all. A block-level descendant is never walked into: it only moves the
+/// walk across the item's stretch, and only content inside that stretch is
+/// kept.
 fn collect<M: TextMeasurer>(
     context: &LayoutContext<'_, M>,
     node_id: SnapshotId,
     input: BlockInput,
-    run: &mut Run,
-) -> Result<(), CssError> {
+    flow: &mut InlineFlow,
+) -> Result<Option<BlockInput>, CssError> {
+    let run = &mut flow.run;
     let styled = context.node(node_id)?;
     if styled.is_foreign_descendant() || run.walk.is_done() {
-        return Ok(());
+        return Ok(None);
     }
     let style = styled.style();
     let display = style.display();
     if display.is_none() {
-        return Ok(());
+        return Ok(None);
     }
     if !display.is_inline_level() {
         run.walk.cross(node_id);
-        return Ok(());
+        return Ok(None);
     }
     if styled.is_atomic_inline() {
-        return collect_atom(context, styled, input, run);
+        return Ok(run.walk.takes_content().then_some(input));
     }
     let font_size = box_model::font_size_of(style, input.parent_font_size());
     if styled.role().is_line_break() {
-        return collect_line_break(context, styled, font_size, run);
+        return collect_line_break(context, styled, font_size, run).map(|()| None);
     }
     if styled.text().is_none() {
-        return collect_children(context, styled, input.with_parent_font_size(font_size), run);
+        queue_children(styled, input.with_parent_font_size(font_size), flow);
+        return Ok(None);
     }
     if !run.walk.takes_content() {
-        return Ok(());
+        return Ok(None);
     }
-    collect_text(context, styled, font_size, &mut run.pieces)
+    collect_text(context, styled, font_size, &mut run.pieces).map(|()| None)
 }
 
-fn collect_children<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    styled: &StyledNode,
-    input: BlockInput,
-    run: &mut Run,
-) -> Result<(), CssError> {
-    for child in styled.children().iter() {
-        collect(context, child, input, run)?;
-    }
-    Ok(())
+fn queue_children(styled: &StyledNode, input: BlockInput, flow: &mut InlineFlow) {
+    let children = styled.children().iter().map(|child| (child, input));
+    push_reversed(&mut flow.pending, children);
 }
 
-/// Lays an atomic inline out as a block container and keeps it as one piece
-/// its margin box wide and tall, with its baseline on its bottom margin edge.
-fn collect_atom<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    styled: &StyledNode,
-    input: BlockInput,
-    run: &mut Run,
-) -> Result<(), CssError> {
-    if !run.walk.takes_content() {
-        return Ok(());
-    }
+/// Keeps a laid-out atomic inline as one piece its margin box wide and tall,
+/// with its baseline on its bottom margin edge.
+fn push_atom(styled: &StyledNode, result: BlockResult, run: &mut Run) {
     let node_id = styled.node();
-    let result = block::layout_inline_block(context, node_id, input)?;
     let metrics = TextMetrics::new(result.outer_width(), result.outer_height());
     let style = styled.style();
     run.pieces.push(Piece {
@@ -301,7 +341,6 @@ fn collect_atom<M: TextMeasurer>(
         text: None,
     });
     run.atoms.insert(node_id, result);
-    Ok(())
 }
 
 /// A `<br>` ends its line like a `\n` under `white-space: pre`, its strut set
@@ -838,5 +877,5 @@ mod emit;
 mod split;
 
 use emit::Emitter;
-use split::Walk;
 pub use split::{InlineItem, block_descendants};
+use split::{Walk, push_reversed};

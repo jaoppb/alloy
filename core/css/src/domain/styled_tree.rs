@@ -167,15 +167,16 @@ impl StyledTree {
             };
             let computed = compute(node_ref, parent_style_of(&nodes, node_ref));
             let role = NodeRole::for_tag(node_ref.tag());
+            let is_foreign_descendant = inside_foreign_content(snapshot, &nodes, node_ref);
             let style = blockified_at_root(inline_when_line_break(computed, role), node_ref);
             nodes.push(StyledNode {
                 node: id,
                 parent: node_ref.parent(),
                 children: ChildIds::from_ids(node_ref.children()),
                 style,
-                text: character_data_of(node_ref),
+                text: character_data_of(node_ref, is_foreign_descendant),
                 replaced: ReplacedElement::for_node(node_ref),
-                is_foreign_descendant: node_ref.is_foreign_descendant(),
+                is_foreign_descendant,
                 is_body_of_root: node_ref.is_body_of_root(),
                 role,
             });
@@ -185,6 +186,23 @@ impl StyledTree {
             root: snapshot.root(),
         }
     }
+}
+
+/// Whether an ancestor is foreign content, from what the parent already knows:
+/// walking the ancestors of every node is quadratic in the depth (issue #167).
+fn inside_foreign_content(
+    snapshot: &DomSnapshot,
+    nodes: &[StyledNode],
+    node_ref: NodeRef<'_>,
+) -> bool {
+    let Some(parent_id) = node_ref.parent() else {
+        return false;
+    };
+    let foreign_parent = snapshot.node(parent_id).is_some_and(NodeRef::is_foreign);
+    let foreign_above = nodes
+        .get(parent_id.index())
+        .is_some_and(StyledNode::is_foreign_descendant);
+    foreign_parent || foreign_above
 }
 
 /// The root element's `display` is blockified (CSS Display L3 §2.7): with
@@ -221,9 +239,9 @@ fn inline_when_line_break(style: ComputedStyle, role: NodeRole) -> ComputedStyle
 /// the controls have no direct text children in the page flow, but layout needs
 /// a label/value to paint (issue #87). An `<img>` carries its `alt`, which layout
 /// shows only when the image is unavailable (WHATWG HTML §15.4.2, issue #83).
-fn character_data_of(node_ref: NodeRef<'_>) -> Option<TextRun> {
+fn character_data_of(node_ref: NodeRef<'_>, is_foreign_descendant: bool) -> Option<TextRun> {
     if node_ref.kind() == SnapshotNodeKind::Text {
-        if node_ref.is_foreign_descendant() {
+        if is_foreign_descendant {
             return None;
         }
         return node_ref.text().map(TextRun::new);

@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 
 use graphics::{Point, Rect};
 
-use super::{Atoms, Placements};
+use super::split::push_reversed;
+use super::{Atoms, Placed, Placements};
 use crate::application::ports::TextMeasurer;
 use crate::domain::computed::intrinsic::IntrinsicSize;
 use crate::domain::dom_snapshot::{ChildIds, SnapshotId};
@@ -25,20 +26,20 @@ use crate::infrastructure::layout::fragment::{Fragment, Fragments, rect_at};
 /// fragments (one per line, top to bottom) first, then the boxes it contains.
 pub(super) struct Emitter<'run, 'tree, M> {
     context: &'run LayoutContext<'tree, M>,
-    placements: &'run Placements,
+    pieces: PiecesByNode<'run>,
     atoms: Atoms,
     fragments: Fragments,
 }
 
 impl<'run, 'tree, M: TextMeasurer> Emitter<'run, 'tree, M> {
-    pub(super) const fn new(
+    pub(super) fn new(
         context: &'run LayoutContext<'tree, M>,
         placements: &'run Placements,
         atoms: Atoms,
     ) -> Self {
         Self {
             context,
-            placements,
+            pieces: PiecesByNode::of(placements),
             atoms,
             fragments: Fragments::new(),
         }
@@ -61,17 +62,75 @@ impl<'run, 'tree, M: TextMeasurer> Emitter<'run, 'tree, M> {
     }
 
     /// An inline box's or a text node's fragment on every line it touches,
-    /// then its children's.
-    pub(super) fn emit_box(&mut self, styled: &StyledNode) -> Result<(), CssError> {
-        let bounds = line_bounds(self.context, styled.node(), self.placements)?;
-        for (line, rect) in bounds.into_lines() {
+    /// then its descendants', in document order.
+    pub(super) fn emit_box(&mut self, styled: &'tree StyledNode) -> Result<(), CssError> {
+        let subtree = self.subtree_of(styled)?;
+        let bounds = self.line_bounds(&subtree);
+        for member in subtree {
+            self.emit_member(member, &bounds);
+        }
+        Ok(())
+    }
+
+    /// `root` and the inline-level nodes under it, parents first. An atomic
+    /// inline lays its own content out, so it is not walked into; a
+    /// block-level node is not part of the run at all.
+    fn subtree_of(&self, root: &'tree StyledNode) -> Result<Vec<Member<'tree>>, CssError> {
+        let mut members = Vec::new();
+        let mut pending = vec![Member::Box(root)];
+        while let Some(member) = pending.pop() {
+            if let Member::Box(styled) = member {
+                self.queue_children(styled, &mut pending)?;
+            }
+            members.push(member);
+        }
+        Ok(members)
+    }
+
+    fn queue_children(
+        &self,
+        styled: &StyledNode,
+        pending: &mut Vec<Member<'tree>>,
+    ) -> Result<(), CssError> {
+        let mut children = Vec::new();
+        for child in styled.children().iter() {
+            let node = self.context.node(child)?;
+            children.extend(Member::of(node));
+        }
+        push_reversed(pending, children.into_iter());
+        Ok(())
+    }
+
+    /// What each member's whole subtree put on each line, as one bounding
+    /// rectangle per line — in one pass, children before their parents.
+    fn line_bounds(&self, subtree: &[Member<'tree>]) -> BTreeMap<SnapshotId, LineBounds> {
+        let mut bounds: BTreeMap<SnapshotId, LineBounds> = BTreeMap::new();
+        for member in subtree.iter().rev() {
+            let mut own = self.pieces.bounds_of(member.node());
+            for child in member.children() {
+                own.absorb(bounds.get(&child));
+            }
+            // A missing entry already reads as "no lines", and a split inline box
+            // walks its members once per run (#182).
+            if !own.by_line.is_empty() {
+                bounds.insert(member.node(), own);
+            }
+        }
+        bounds
+    }
+
+    fn emit_member(&mut self, member: Member<'tree>, bounds: &BTreeMap<SnapshotId, LineBounds>) {
+        let styled = match member {
+            Member::Atom(node_id) => return self.emit_atom(node_id),
+            Member::Box(styled) => styled,
+        };
+        let Some(lines) = bounds.get(&styled.node()) else {
+            return;
+        };
+        for (line, rect) in lines.lines() {
             let fragment = self.line_fragment(styled, line, rect);
             self.fragments.push(fragment);
         }
-        for child in styled.children().iter() {
-            self.emit_node(child)?;
-        }
-        Ok(())
     }
 
     fn line_fragment(&self, styled: &StyledNode, line: usize, rect: Rect) -> Fragment {
@@ -93,10 +152,9 @@ impl<'run, 'tree, M: TextMeasurer> Emitter<'run, 'tree, M> {
         styled.text()?;
         let node_id = styled.node();
         let text: String = self
-            .placements
             .pieces
-            .iter()
-            .filter(|placed| placed.node == node_id && placed.line == line)
+            .on(node_id)
+            .filter(|placed| placed.line == line)
             .filter_map(|placed| placed.text.as_deref())
             .collect();
         Some(FragmentText::new(text))
@@ -108,7 +166,7 @@ impl<'run, 'tree, M: TextMeasurer> Emitter<'run, 'tree, M> {
         let Some(result) = self.atoms.take(node_id) else {
             return;
         };
-        let Some(slot) = atom_slot(node_id, self.placements) else {
+        let Some(slot) = self.pieces.atom_slot(node_id) else {
             return;
         };
         let margin = result.edges().margin();
@@ -123,55 +181,74 @@ impl<'run, 'tree, M: TextMeasurer> Emitter<'run, 'tree, M> {
     }
 }
 
-/// The one piece an atomic inline is on its line.
-fn atom_slot(node_id: SnapshotId, placements: &Placements) -> Option<Rect> {
-    placements
-        .pieces
-        .iter()
-        .find(|placed| placed.node == node_id)
-        .map(|placed| placed.rect)
+/// One node of the subtree being emitted.
+#[derive(Clone, Copy)]
+enum Member<'tree> {
+    /// An inline box or a text node.
+    Box(&'tree StyledNode),
+    Atom(SnapshotId),
 }
 
-/// What `node_id`'s whole subtree put on each line, as one bounding rectangle
-/// per line.
-fn line_bounds<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node_id: SnapshotId,
-    placements: &Placements,
-) -> Result<LineBounds, CssError> {
-    let mut bounds = own_line_bounds(node_id, placements);
-    let styled = context.node(node_id)?;
-    for child in styled.children().iter() {
-        bounds.absorb(child_line_bounds(context, child, placements)?);
+impl<'tree> Member<'tree> {
+    /// `node` as part of an inline run, or `None` for one that left it.
+    const fn of(node: &'tree StyledNode) -> Option<Self> {
+        if !node.style().display().is_inline_level() {
+            return None;
+        }
+        if node.is_atomic_inline() {
+            return Some(Self::Atom(node.node()));
+        }
+        Some(Self::Box(node))
     }
-    Ok(bounds)
+
+    const fn node(self) -> SnapshotId {
+        match self {
+            Self::Box(styled) => styled.node(),
+            Self::Atom(node_id) => node_id,
+        }
+    }
+
+    /// The nodes whose lines count towards this one's.
+    fn children(self) -> impl Iterator<Item = SnapshotId> + 'tree {
+        let styled = match self {
+            Self::Box(styled) => Some(styled),
+            Self::Atom(_) => None,
+        };
+        styled.into_iter().flat_map(|node| node.children().iter())
+    }
 }
 
-/// A child's share of its parent's line bounds. A block-level child left the
-/// run when it split around it (CSS 2.1 §9.2.1.1) and holds no piece here, so
-/// its subtree is not walked again for every run of the split.
-fn child_line_bounds<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    child: SnapshotId,
-    placements: &Placements,
-) -> Result<LineBounds, CssError> {
-    let display = context.node(child)?.style().display();
-    if !display.is_inline_level() {
-        return Ok(LineBounds::new());
-    }
-    line_bounds(context, child, placements)
+/// The run's placed pieces, grouped by whose they are.
+struct PiecesByNode<'run> {
+    by_node: BTreeMap<SnapshotId, Vec<&'run Placed>>,
 }
 
-fn own_line_bounds(node_id: SnapshotId, placements: &Placements) -> LineBounds {
-    let mut bounds = LineBounds::new();
-    for placed in placements
-        .pieces
-        .iter()
-        .filter(|placed| placed.node == node_id)
-    {
-        bounds.add(placed.line, placed.rect);
+impl<'run> PiecesByNode<'run> {
+    fn of(placements: &'run Placements) -> Self {
+        let mut by_node: BTreeMap<SnapshotId, Vec<&'run Placed>> = BTreeMap::new();
+        for placed in &placements.pieces {
+            by_node.entry(placed.node).or_default().push(placed);
+        }
+        Self { by_node }
     }
-    bounds
+
+    fn on(&self, node_id: SnapshotId) -> impl Iterator<Item = &'run Placed> + '_ {
+        self.by_node.get(&node_id).into_iter().flatten().copied()
+    }
+
+    /// The one piece an atomic inline is on its line.
+    fn atom_slot(&self, node_id: SnapshotId) -> Option<Rect> {
+        self.on(node_id).next().map(|placed| placed.rect)
+    }
+
+    /// What `node_id`'s own pieces cover on each line.
+    fn bounds_of(&self, node_id: SnapshotId) -> LineBounds {
+        let mut bounds = LineBounds::new();
+        for placed in self.on(node_id) {
+            bounds.add(placed.line, placed.rect);
+        }
+        bounds
+    }
 }
 
 /// One bounding rectangle per line index, ordered top to bottom.
@@ -194,14 +271,14 @@ impl LineBounds {
         self.by_line.insert(line, merged);
     }
 
-    fn absorb(&mut self, other: Self) {
-        for (line, rect) in other.by_line {
+    fn absorb(&mut self, other: Option<&Self>) {
+        for (line, rect) in other.into_iter().flat_map(Self::lines) {
             self.add(line, rect);
         }
     }
 
-    fn into_lines(self) -> impl Iterator<Item = (usize, Rect)> {
-        self.by_line.into_iter()
+    fn lines(&self) -> impl Iterator<Item = (usize, Rect)> + '_ {
+        self.by_line.iter().map(|(line, rect)| (*line, *rect))
     }
 }
 

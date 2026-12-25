@@ -10,10 +10,12 @@
 //! so `<span>aa<div>bb</div>cc</span>` is three rows. A `display: flex`
 //! container is handed to [`flex`].
 //!
-//! Every result is **relative**: `layout_box` answers with fragments positioned
+//! Every result is **relative**: a [`BoxFrame`] answers with fragments positioned
 //! against its own border-box origin, and the caller translates. Nothing here
 //! holds a page-global cursor, which is what lets the three contexts nest
 //! without knowing about each other.
+//! None of them calls another: each asks the [`driver`] for the boxes inside
+//! it, so nesting never deepens the stack (issue #167).
 
 use core::fmt;
 
@@ -36,11 +38,11 @@ use crate::domain::styled_tree::{StyledNode, StyledTree};
 use crate::domain::viewport::ViewportConstraints;
 use crate::infrastructure::layout::box_model::{self, BoxMetrics, DEFAULT_FONT_SIZE};
 use crate::infrastructure::layout::context::{
-    BlockInput, BlockResult, BorderBoxSize, ContainingBlock, ContentFlow, FittedWidth,
-    LayoutContext, MAX_LAYOUT_DEPTH,
+    BlockInput, BlockResult, BorderBoxSize, ContainingBlock, ContentFlow, LayoutContext,
 };
+use crate::infrastructure::layout::driver::{self, Request, Step};
 use crate::infrastructure::layout::fragment::{Fragment, Fragments, rect_at};
-use crate::infrastructure::layout::inline::InlineItem;
+use crate::infrastructure::layout::inline::{InlineFlow, InlineItem};
 use crate::infrastructure::layout::margin_collapse::{
     CollapsedMargin, MarginFlow, collapses_at_bottom, collapses_at_top,
 };
@@ -117,9 +119,9 @@ impl<M: TextMeasurer + Send + Sync, N: NaturalSizes> LayoutEngine for BlockLayou
         }
         let viewport = ContainingBlock::new(constraints.width(), Some(constraints.height()));
         let input = BlockInput::new(viewport, DEFAULT_FONT_SIZE);
-        let result = layout_box(&context, root, input)?;
+        let result = driver::run(&context, Request::Box(root, input))?;
         let placed = place_root(result);
-        builder.push_all(placed.into_boxes());
+        builder.push_all(placed.to_boxes());
         Ok(builder.finish(Some(root)))
     }
 }
@@ -149,96 +151,100 @@ const fn display_of(styled: &StyledNode) -> Display {
     style.display()
 }
 
-/// Lays one box out inside the containing block `input` describes.
-pub(crate) fn layout_box<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node_id: SnapshotId,
+/// One box being laid out inside the containing block its input describes:
+/// its own metrics are resolved, its contents still in progress.
+pub(crate) struct BoxFrame<'tree, M> {
+    node: &'tree StyledNode,
     input: BlockInput,
-) -> Result<BlockResult, CssError> {
-    if input.depth() > MAX_LAYOUT_DEPTH {
-        return Err(BlockInput::too_deep());
-    }
-    let node = context.node(node_id)?;
-    let style = node.style();
-    let font_size = box_model::font_size_of(style, input.parent_font_size());
-    let metrics = box_model::resolve(style, font_size, input.containing_width())?;
-    let replaced = OwnBox::of(context, node).replaced_box(metrics);
-    let content_width = input
-        .forced_content_width()
-        .or_else(|| replaced.map(ReplacedBox::width))
-        .unwrap_or_else(|| metrics.content_width_within(input.containing_width()));
-    let inner = ContainingBlock::new(content_width, definite_content_height(metrics, input));
-    let children = match replaced {
-        Some(_) => ContentFlow::empty(),
-        None => layout_content(context, node, inner, font_size, input)?,
-    };
-    let result = assemble(
-        context,
-        node,
-        Resolved::new(metrics, content_width, replaced),
-        children,
-        input,
-    )?;
-    let direction = containing_direction(context, node);
-    Ok(apply_relative_insets(
-        style,
-        RelativeFrame::new(font_size, direction, input),
-        result,
-    ))
+    font_size: Au,
+    resolved: Resolved,
+    content: Content<'tree, M>,
 }
 
-/// Lays an atomic inline-level box out for a line: an `inline-block`, or a
-/// replaced element with `display: inline` (CSS 2.1 §9.2.2).
-///
-/// An explicit `width` is used as-is. An `auto` width is shrink-to-fit
-/// (CSS 2.1 §10.3.9), approximated in two passes: lay the box out at the
-/// available width, measure the span its contents actually used, and lay it out
-/// again at that span. Block-level descendants with an `auto` width fill
-/// whatever they are given, so a box containing one stays at the available
-/// width — the missing intrinsic-sizing pass `flex.rs` also declares.
-///
-/// The measured width is remembered per node ([`LayoutContext::remembered_fit`]):
-/// without that, every nesting level would lay its whole subtree out twice and
-/// `n` nested inline-blocks would cost `2^n` layouts.
-pub(crate) fn layout_inline_block<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node_id: SnapshotId,
-    input: BlockInput,
-) -> Result<BlockResult, CssError> {
-    let node = context.node(node_id)?;
-    let style = node.style();
-    if style.width() != Sizing::Auto || OwnBox::of(context, node).sizes_itself() {
-        return layout_box(context, node_id, input);
-    }
-    let available = available_content_width(style, input)?;
-    let Some(fitted) = context.remembered_fit(node_id, available) else {
-        return measure_and_fit(context, node_id, input, available);
-    };
-    layout_box(context, node_id, input.with_forced_content_width(fitted))
+/// The formatting context a box's children are in.
+enum Content<'tree, M> {
+    /// A replaced box: its children are never laid out.
+    Replaced,
+    Block(Box<BlockFrame>),
+    Flex(Box<flex::FlexFrame<'tree, M>>),
 }
 
-/// The content width an `auto`-width box would get from its containing block.
-fn available_content_width(style: &ComputedStyle, input: BlockInput) -> Result<Au, CssError> {
-    let font_size = box_model::font_size_of(style, input.parent_font_size());
-    let metrics = box_model::resolve(style, font_size, input.containing_width())?;
-    Ok(metrics.content_width_within(input.containing_width()))
+impl<'tree, M: TextMeasurer> BoxFrame<'tree, M> {
+    pub(crate) fn open(
+        context: &'tree LayoutContext<'tree, M>,
+        node_id: SnapshotId,
+        input: BlockInput,
+    ) -> Result<Self, CssError> {
+        let node = context.node(node_id)?;
+        let style = node.style();
+        let font_size = box_model::font_size_of(style, input.parent_font_size());
+        let metrics = box_model::resolve(style, font_size, input.containing_width())?;
+        let replaced = OwnBox::of(context, node).replaced_box(metrics);
+        let content_width = input
+            .forced_content_width()
+            .or_else(|| replaced.map(ReplacedBox::width))
+            .unwrap_or_else(|| metrics.content_width_within(input.containing_width()));
+        let inner = ContainingBlock::new(content_width, definite_content_height(metrics, input));
+        let formatting = match replaced {
+            Some(_) => Content::Replaced,
+            None => Content::open(context, node, inner, font_size)?,
+        };
+        Ok(Self {
+            node,
+            input,
+            font_size,
+            resolved: Resolved::new(metrics, content_width, replaced),
+            content: formatting,
+        })
+    }
+
+    pub(crate) fn resume(
+        &mut self,
+        context: &'tree LayoutContext<'tree, M>,
+        answer: Option<BlockResult>,
+    ) -> Result<Step<BlockResult>, CssError> {
+        let step = match &mut self.content {
+            Content::Replaced => Step::Done(ContentFlow::empty()),
+            Content::Block(block) => block.resume(context, answer)?,
+            Content::Flex(flex) => flex.resume(answer)?,
+        };
+        match step {
+            Step::Need(request) => Ok(Step::Need(request)),
+            Step::Done(children) => self.finish(context, children).map(Step::Done),
+        }
+    }
+
+    fn finish(
+        &self,
+        context: &LayoutContext<'_, M>,
+        children: ContentFlow,
+    ) -> Result<BlockResult, CssError> {
+        let result = assemble(context, self.node, self.resolved, children, self.input)?;
+        let direction = containing_direction(context, self.node);
+        Ok(apply_relative_insets(
+            self.node.style(),
+            RelativeFrame::new(self.font_size, direction, self.input),
+            result,
+        ))
+    }
 }
 
-/// The first, measuring pass of shrink-to-fit — and the final one too when the
-/// contents already need the whole available width.
-fn measure_and_fit<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node_id: SnapshotId,
-    input: BlockInput,
-    available: Au,
-) -> Result<BlockResult, CssError> {
-    let measured = layout_box(context, node_id, input)?;
-    let fitted = measured.fitted_content_width();
-    context.remember_fit(node_id, FittedWidth::new(available, fitted));
-    if fitted == available {
-        return Ok(measured);
+impl<'tree, M: TextMeasurer> Content<'tree, M> {
+    fn open(
+        context: &'tree LayoutContext<'tree, M>,
+        node: &'tree StyledNode,
+        inner: ContainingBlock,
+        font_size: Au,
+    ) -> Result<Self, CssError> {
+        if display_of(node) == Display::Flex {
+            let flex = flex::FlexFrame::open(context, node, inner, font_size)?;
+            return Ok(Self::Flex(Box::new(flex)));
+        }
+        let segments = segments_of(context, node)?;
+        let align = node.style().text_align();
+        let flowing = Flowing::new(inner, font_size, align);
+        Ok(Self::Block(Box::new(BlockFrame::new(segments, flowing))))
     }
-    layout_box(context, node_id, input.with_forced_content_width(fitted))
 }
 
 /// The content height this box's children may resolve percentages against: a
@@ -689,29 +695,6 @@ enum Segment {
     OwnText(SnapshotId),
 }
 
-/// The children of `node`, laid out inside its content box `inner`.
-fn layout_content<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node: &StyledNode,
-    inner: ContainingBlock,
-    font_size: Au,
-    input: BlockInput,
-) -> Result<ContentFlow, CssError> {
-    if display_of(node) == Display::Flex {
-        return flex::layout(context, node, inner, font_size, input);
-    }
-    let segments = segments_of(context, node)?;
-    if segments.is_empty() {
-        return Ok(ContentFlow::empty());
-    }
-    let align = node.style().text_align();
-    stack_segments(
-        context,
-        &segments,
-        Flowing::new(inner, font_size, align, input),
-    )
-}
-
 /// Splits the in-flow children into runs of inline-level boxes and single
 /// block-level boxes, in document order. A node that is itself a text node
 /// contributes itself — that is how a text node blockified by a flex container
@@ -780,16 +763,73 @@ fn push_own_text(node: &StyledNode, segments: &mut Vec<Segment>) {
     segments.push(Segment::OwnText(node.node()));
 }
 
-fn stack_segments<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    segments: &[Segment],
+/// A block formatting context in progress: the segments still to stack, and
+/// the run of line boxes being laid out, if any.
+struct BlockFrame {
+    segments: std::vec::IntoIter<Segment>,
     flowing: Flowing,
-) -> Result<ContentFlow, CssError> {
-    let mut stack = BlockStack::new();
-    for segment in segments {
-        stack.absorb(context, segment, flowing)?;
+    stack: BlockStack,
+    run: Option<InlineFlow>,
+}
+
+impl BlockFrame {
+    fn new(segments: Vec<Segment>, flowing: Flowing) -> Self {
+        Self {
+            segments: segments.into_iter(),
+            flowing,
+            stack: BlockStack::new(),
+            run: None,
+        }
     }
-    Ok(stack.finish())
+
+    /// Stacks segments until one needs a box laid out. `answer` is that box:
+    /// an atomic inline of the run in progress, or else a block child.
+    fn resume<M: TextMeasurer>(
+        &mut self,
+        context: &LayoutContext<'_, M>,
+        mut answer: Option<BlockResult>,
+    ) -> Result<Step<ContentFlow>, CssError> {
+        loop {
+            if let Some(run) = self.run.as_mut() {
+                let lines = match run.resume(context, answer.take())? {
+                    Step::Need(request) => return Ok(Step::Need(request)),
+                    Step::Done(lines) => lines,
+                };
+                self.stack.absorb_lines(lines);
+                self.run = None;
+            }
+            if let Some(result) = answer.take() {
+                self.stack.absorb_block(result);
+            }
+            let Some(segment) = self.segments.next() else {
+                let stack = core::mem::replace(&mut self.stack, BlockStack::new());
+                return Ok(Step::Done(stack.finish()));
+            };
+            if let Some(request) = self.start(context, segment)? {
+                return Ok(Step::Need(request));
+            }
+        }
+    }
+
+    fn start<M: TextMeasurer>(
+        &mut self,
+        context: &LayoutContext<'_, M>,
+        segment: Segment,
+    ) -> Result<Option<Request>, CssError> {
+        let flowing = self.flowing;
+        match segment {
+            Segment::Block(child) => return Ok(Some(Request::Box(child, flowing.nested()))),
+            Segment::Inline(items) => {
+                self.run = Some(InlineFlow::new(items, flowing.nested(), flowing.align));
+            }
+            Segment::OwnText(node) => {
+                let lines =
+                    inline::layout_own_text(context, node, flowing.nested(), flowing.align)?;
+                self.stack.absorb_lines(lines);
+            }
+        }
+        Ok(None)
+    }
 }
 
 /// The four values every segment of one block formatting context shares.
@@ -798,28 +838,21 @@ struct Flowing {
     inner: ContainingBlock,
     font_size: Au,
     align: TextAlign,
-    input: BlockInput,
 }
 
 impl Flowing {
-    const fn new(
-        inner: ContainingBlock,
-        font_size: Au,
-        align: TextAlign,
-        input: BlockInput,
-    ) -> Self {
+    const fn new(inner: ContainingBlock, font_size: Au, align: TextAlign) -> Self {
         Self {
             inner,
             font_size,
             align,
-            input,
         }
     }
 
     /// The input every child of this container is laid out with: this
-    /// container's content box as its containing block, one level deeper.
+    /// container's content box as its containing block.
     const fn nested(self) -> BlockInput {
-        self.input.nested(self.inner, self.font_size)
+        BlockInput::new(self.inner, self.font_size)
     }
 }
 
@@ -844,39 +877,14 @@ impl BlockStack {
         }
     }
 
-    fn absorb<M: TextMeasurer>(
-        &mut self,
-        context: &LayoutContext<'_, M>,
-        segment: &Segment,
-        flowing: Flowing,
-    ) -> Result<(), CssError> {
-        let lines = match segment {
-            Segment::Block(child) => return self.absorb_block(context, *child, flowing),
-            Segment::Inline(items) => {
-                inline::layout(context, items, flowing.nested(), flowing.align)?
-            }
-            Segment::OwnText(node) => {
-                inline::layout_own_text(context, *node, flowing.nested(), flowing.align)?
-            }
-        };
-        self.absorb_lines(lines);
-        Ok(())
-    }
-
-    fn absorb_block<M: TextMeasurer>(
-        &mut self,
-        context: &LayoutContext<'_, M>,
-        child: SnapshotId,
-        flowing: Flowing,
-    ) -> Result<(), CssError> {
-        let result = layout_box(context, child, flowing.nested())?;
+    /// Places a block child below what is stacked so far.
+    fn absorb_block(&mut self, result: BlockResult) {
         self.pending = self.pending.adjoin(result.top_margin());
         self.hoist_leading();
         let vertical = self.cursor.saturating_add(self.pending.resolve());
         let edges = result.edges();
         let margin = edges.margin();
         self.place(result, margin.left(), vertical);
-        Ok(())
     }
 
     /// Places one anonymous block of line boxes: it separates the margins on

@@ -301,8 +301,8 @@ Additive; nothing a consumer has to change.
 
 ### `15 → 19` — Issue #65: `medium` initial border width and per-side border shorthands
 
-**Not additive.** `16`, `17` and `18` belong to other changes (#167, #234, #441). What a consumer has to change, and
-what a replacement resolver has to reproduce:
+**Not additive.** `16`, `17` and `18` were never published. What a consumer has to change, and what a replacement
+resolver has to reproduce:
 
 - **The initial border width is `medium` (3px)**, no longer `0`: `ComputedStyle::initial().border()` and
   `LogicalStyle`'s recorded border answer 3px. A `border` shorthand with no width resets it to 3px too, `border: none`
@@ -313,3 +313,12 @@ what a replacement resolver has to reproduce:
   `border` grammar applied to one side's width, style and colour.
 - **Every border `*-width` property accepts `thin` / `medium` / `thick`** (1px / 3px / 5px), physical and logical. The
   logical `border-block` / `border-inline` shorthands are unchanged.
+
+### `19 → 20` — Issue #167: layout has no nesting ceiling
+
+No `BlockLayout` signature changes. `BlockLayout` used to refuse a box tree nested past 256 levels with
+`CssError::Unsupported`; it now runs every formatting context from an explicit stack and lays out any depth. A consumer
+drops nothing; a replacement adapter has to lay out arbitrarily deep trees without recursing on their depth.
+
+`NodeRef::is_foreign_descendant` is removed (issue #249): it walked every ancestor of every node. A consumer reads
+`StyledNode::is_foreign_descendant`, which the styled tree derives from the parent.

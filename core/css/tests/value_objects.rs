@@ -280,8 +280,8 @@ fn source_span_and_stage_print_readably() {
 #[test]
 fn the_port_schema_version_and_support_registries_are_pinned() {
     assert_eq!(
-        PORT_SCHEMA_VERSION, 19,
-        "version 19 makes the initial border width `medium` and adds the per-side border shorthands (issue #65, ADR-0011 item 3)"
+        PORT_SCHEMA_VERSION, 20,
+        "version 20 lays out any nesting depth instead of refusing it (issue #167, ADR-0011 item 3)"
     );
     assert_eq!(SUPPORTED_PROPERTIES.len(), 147);
     assert!(SUPPORTED_PROPERTIES.contains(&"outline"));
