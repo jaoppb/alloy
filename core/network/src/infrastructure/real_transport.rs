@@ -286,7 +286,7 @@ mod tests {
     use crate::infrastructure::deadline::{Deadline, PhaseTimeouts};
 
     /// A server that answers one request with `parts`, pausing before each, and
-    /// then holds the connection for as long again as the last pause.
+    /// then holds the connection for three more seconds.
     fn answering(parts: &'static [(u64, &'static str)]) -> Url {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
