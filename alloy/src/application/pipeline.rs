@@ -43,6 +43,11 @@ impl RenderOptions {
     pub const DEFAULT_WIDTH: u32 = 800;
     /// Default viewport height (600px).
     pub const DEFAULT_HEIGHT: u32 = 600;
+    /// Largest viewport width or height, in pixels.
+    pub const MAXIMUM_DIMENSION: u32 = 16_384;
+    /// Largest RGBA8 framebuffer a render may ask for (256 MiB). The side limit
+    /// alone would still admit a 1 GiB frame (#242).
+    pub const MAXIMUM_FRAMEBUFFER_BYTES: usize = 256 * 1024 * 1024;
 
     /// Creates new render options with the specified dimensions.
     #[must_use]
@@ -51,9 +56,22 @@ impl RenderOptions {
     }
 
     /// Converts width and height into a valid [`SurfaceSize`], or returns
-    /// [`AlloyError::InvalidDimensions`] if either dimension is zero.
+    /// [`AlloyError::InvalidDimensions`] if either dimension is zero or above
+    /// [`Self::MAXIMUM_DIMENSION`], or if the frame would take more than
+    /// [`Self::MAXIMUM_FRAMEBUFFER_BYTES`].
     pub fn surface_size(&self) -> Result<SurfaceSize, AlloyError> {
-        SurfaceSize::new(self.width, self.height).ok_or(AlloyError::InvalidDimensions)
+        SurfaceSize::new(self.width, self.height)
+            .filter(|size| Self::is_within_limits(*size))
+            .ok_or(AlloyError::InvalidDimensions)
+    }
+
+    fn is_within_limits(size: SurfaceSize) -> bool {
+        let longest_side = size.width().max(size.height());
+        let frame_bytes = size
+            .pixel_count()
+            .and_then(|count| count.checked_mul(graphics::BYTES_PER_PIXEL));
+        longest_side <= Self::MAXIMUM_DIMENSION
+            && frame_bytes.is_some_and(|bytes| bytes <= Self::MAXIMUM_FRAMEBUFFER_BYTES)
     }
 }
 

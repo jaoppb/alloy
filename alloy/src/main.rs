@@ -71,11 +71,13 @@ struct RenderArgs {
     #[arg(short = 'o', long = "output", value_name = "OUT")]
     output: PathBuf,
 
-    /// Viewport width in pixels.
+    /// Viewport width in pixels, at most 16384. The frame (width × height × 4
+    /// bytes) may take at most 256 MiB.
     #[arg(long, value_name = "W", default_value_t = RenderOptions::DEFAULT_WIDTH)]
     width: u32,
 
-    /// Viewport height in pixels.
+    /// Viewport height in pixels, at most 16384. The frame (width × height × 4
+    /// bytes) may take at most 256 MiB.
     #[arg(long, value_name = "H", default_value_t = RenderOptions::DEFAULT_HEIGHT)]
     height: u32,
 }
