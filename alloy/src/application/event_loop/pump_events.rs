@@ -1,25 +1,22 @@
 //! What one `pump_events` drain observed, folded so the loop decides once per
 //! cycle.
 
-use window::{PhysicalPosition, PointerButton, PumpStatus, SurfaceSize, WindowEvent};
+use window::{PhysicalPosition, PointerButton, PumpStatus, WindowEvent};
 
-use super::keyboard_input::KeyboardInput;
+use super::window_input::{OrderedInput, WindowInput};
 
-/// Only the *last* resize counts, any number of redraw requests cost one
-/// repaint, and a click lands wherever the pointer was at that moment in the
-/// batch.
+/// Only the *last* resize counts and any number of redraw requests cost one
+/// repaint. Clicks, keys and commits are never coalesced: they keep their
+/// arrival order, and a click lands wherever the pointer was at that moment in
+/// the batch.
 #[derive(Default)]
 pub(super) struct PumpEvents {
     /// A window event or a finished fetch was seen this cycle.
     did_work: bool,
     close_requested: bool,
-    latest_resize: Option<SurfaceSize>,
     needs_repaint: bool,
     pointer_position: Option<PhysicalPosition>,
-    clicked_at: Option<PhysicalPosition>,
-    /// Key presses and input-method commits, handled after the pointer so the
-    /// chrome's router, not this loop, decides what each means (`ADR-0027`).
-    keyboard: Vec<KeyboardInput>,
+    input: WindowInput,
 }
 
 impl PumpEvents {
@@ -34,16 +31,26 @@ impl PumpEvents {
         self.did_work = true;
         match event {
             WindowEvent::CloseRequested => self.close_requested = true,
-            WindowEvent::Resized(viewport) => self.latest_resize = Some(*viewport),
+            WindowEvent::Resized(viewport) => self.input.resize(*viewport),
             WindowEvent::RedrawRequested => self.needs_repaint = true,
             WindowEvent::PointerMoved { position } => self.pointer_position = Some(*position),
             WindowEvent::PointerButton {
                 button: PointerButton::Left,
                 pressed: true,
-            } => self.clicked_at = self.pointer_position.or(self.clicked_at),
+            } => self.click(),
+            WindowEvent::Key(key) => self.input.push(OrderedInput::Key(key.clone())),
+            WindowEvent::TextCommitted(text) => {
+                self.input.push(OrderedInput::Committed(text.clone()));
+            }
             _ => {}
         }
-        self.keyboard.extend(KeyboardInput::from_event(event));
+    }
+
+    /// A press before the pointer was ever seen has nowhere to land.
+    fn click(&mut self) {
+        if let Some(position) = self.pointer_position {
+            self.input.push(OrderedInput::Click(position));
+        }
     }
 
     pub(super) fn status(&self, window_status: PumpStatus) -> PumpStatus {
@@ -70,34 +77,8 @@ impl PumpEvents {
         self.pointer_position
     }
 
-    /// What this cycle hands to `BrowserApp`; the keyboard inputs leave with it.
+    /// What this cycle hands to `BrowserApp`.
     pub(super) fn take_input(&mut self) -> WindowInput {
-        WindowInput {
-            latest_resize: self.latest_resize,
-            clicked_at: self.clicked_at,
-            keyboard: std::mem::take(&mut self.keyboard),
-        }
-    }
-}
-
-/// The folded window input of one cycle, as `BrowserApp` consumes it: the last
-/// resize, the click, and every keyboard input in arrival order.
-pub struct WindowInput {
-    latest_resize: Option<SurfaceSize>,
-    clicked_at: Option<PhysicalPosition>,
-    keyboard: Vec<KeyboardInput>,
-}
-
-impl WindowInput {
-    pub const fn latest_resize(&self) -> Option<SurfaceSize> {
-        self.latest_resize
-    }
-
-    pub const fn clicked_at(&self) -> Option<PhysicalPosition> {
-        self.clicked_at
-    }
-
-    pub fn into_keyboard(self) -> Vec<KeyboardInput> {
-        self.keyboard
+        std::mem::take(&mut self.input)
     }
 }

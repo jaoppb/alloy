@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 
 use browser::{FetchPayload, FetchResult};
 use ui::OmniboxTheme;
-use window::{HeadlessWindowSystem, RecordingPresenter, WindowEvent, WindowSystem as _};
+use window::{
+    HeadlessWindowSystem, KeyCode, KeyEvent, KeyState, LogicalKey, RecordingPresenter, WindowEvent,
+    WindowSystem as _,
+};
 
 use super::test_support::{
     FakeWeb, TestApp, app_over, completed_navigation, deliver, load, loaded_app, pump,
@@ -396,4 +399,69 @@ fn a_block_inside_a_link_is_clickable_as_the_link() {
         completed_navigation(&mut system, &mut presenter, &mut app, navigations_before),
         target
     );
+}
+
+/// #318: both presses of one batch are dispatched, the link first and then the
+/// omnibox. The target never answers, so no arriving page resets the focus.
+#[test]
+fn two_clicks_in_one_batch_are_both_dispatched() {
+    let attributes = initial_window_attributes().unwrap();
+    let mut system = HeadlessWindowSystem::new();
+    system.create_window(&attributes).unwrap();
+    let mut presenter = RecordingPresenter::new();
+    let target = network::Url::parse("http://example.com/target.html").unwrap();
+    let mut app = app_over(
+        FakeWeb::new().with_silent_page(target),
+        attributes.initial_size(),
+    );
+    load(&mut app, LINK_PAGE, "http://example.com/index.html");
+    pump(&mut system, &mut presenter, &mut app);
+
+    click(&mut system, 20.0, 20.0);
+    click_chrome(&mut system);
+    pump(&mut system, &mut presenter, &mut app);
+
+    assert_eq!(
+        app.ui.omnibox().text(),
+        "http://example.com/target.html",
+        "the first click followed the link"
+    );
+    assert!(app.ui.omnibox().is_focused(), "the second click landed");
+}
+
+/// #318: Escape pressed before a click on the omnibox must not undo the focus
+/// that click gives.
+#[test]
+fn a_key_pressed_before_a_click_is_applied_before_it() {
+    let attributes = initial_window_attributes().unwrap();
+    let mut system = HeadlessWindowSystem::new();
+    system.create_window(&attributes).unwrap();
+    let mut presenter = RecordingPresenter::new();
+    let mut app = app_over(FakeWeb::new(), attributes.initial_size());
+    load(&mut app, LINK_PAGE, &page_url("index.html"));
+    pump(&mut system, &mut presenter, &mut app);
+    click_chrome(&mut system);
+    pump(&mut system, &mut presenter, &mut app);
+    assert!(app.ui.omnibox().is_focused());
+
+    system.schedule(WindowEvent::Key(KeyEvent::new(
+        LogicalKey::Escape,
+        KeyCode::UNIDENTIFIED,
+        KeyState::Pressed,
+    )));
+    click_chrome(&mut system);
+    pump(&mut system, &mut presenter, &mut app);
+
+    assert!(app.ui.omnibox().is_focused());
+}
+
+/// A press at y = 20, inside the chrome bar, on the omnibox.
+fn click_chrome(system: &mut HeadlessWindowSystem) {
+    system.schedule(WindowEvent::PointerMoved {
+        position: window::PhysicalPosition::new(20.0, 20.0),
+    });
+    system.schedule(WindowEvent::PointerButton {
+        button: window::PointerButton::Left,
+        pressed: true,
+    });
 }
