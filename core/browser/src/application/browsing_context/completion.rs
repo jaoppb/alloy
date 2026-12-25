@@ -46,7 +46,7 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
         tracing::info!(url = %navigation_url, base = %base_url, "navigation complete");
         let found = self.discoverer.discover(&snapshot, &base_url);
         let title =
-            document_title(&tree).unwrap_or_else(|| DocumentTitle::from_url(&navigation_url));
+            document_title(&snapshot).unwrap_or_else(|| DocumentTitle::from_url(&navigation_url));
         let mut document = Document::loaded(tree, base_url);
         document.mark_images_loading(&found);
         let mut effects = fetches_for(found, navigation);
@@ -72,7 +72,7 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
         };
         // The embedded template always has a `<title>` (pinned by the
         // browsing-context tests); without one the window keeps its name.
-        let title = document_title(&tree);
+        let title = document_title(&css::snapshot(&tree, tree.document()));
         self.install(Document::generated(tree));
         let mut effects = Effects::none();
         if let Some(title) = title {

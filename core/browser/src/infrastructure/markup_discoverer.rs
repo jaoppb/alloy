@@ -1,11 +1,11 @@
 //! The tag-based [`SubresourceDiscoverer`]: `<link rel="stylesheet">` and
 //! `<img>`, the two subresource-bearing tags v0.5 understands.
 
-use css::{DomSnapshot, NodeRef, SnapshotId};
+use css::{DomSnapshot, NodeRef};
 
 use network::Url;
 
-use crate::application::SubresourceDiscoverer;
+use crate::application::{SubresourceDiscoverer, document_elements};
 use crate::domain::{
     ImageRequest, StylesheetRequest, SubresourceRequest, Subresources, image_id_of,
 };
@@ -17,11 +17,8 @@ pub struct MarkupDiscoverer;
 impl SubresourceDiscoverer for MarkupDiscoverer {
     fn discover(&self, snapshot: &DomSnapshot, base: &Url) -> Subresources {
         let mut found = Subresources::default();
-        for id in snapshot.nodes_in_document_order() {
-            let Some(node) = snapshot.node(id) else {
-                continue;
-            };
-            let Some(request) = request_for(id, node, base) else {
+        for node in document_elements(snapshot) {
+            let Some(request) = request_for(node, base) else {
                 continue;
             };
             found.push(request);
@@ -30,10 +27,10 @@ impl SubresourceDiscoverer for MarkupDiscoverer {
     }
 }
 
-fn request_for(id: SnapshotId, node: NodeRef<'_>, base: &Url) -> Option<SubresourceRequest> {
+fn request_for(node: NodeRef<'_>, base: &Url) -> Option<SubresourceRequest> {
     match node.tag_str()? {
         "link" => stylesheet_request(node, base).map(SubresourceRequest::Stylesheet),
-        "img" => image_request(id, node, base).map(SubresourceRequest::Image),
+        "img" => image_request(node, base).map(SubresourceRequest::Image),
         _ => None,
     }
 }
@@ -60,10 +57,10 @@ fn rel_is_stylesheet(node: NodeRef<'_>) -> bool {
     })
 }
 
-fn image_request(id: SnapshotId, node: NodeRef<'_>, base: &Url) -> Option<ImageRequest> {
+fn image_request(node: NodeRef<'_>, base: &Url) -> Option<ImageRequest> {
     let src = node.attribute("src")?;
     let url = base.join(src).ok()?;
-    Some(ImageRequest::new(image_id_of(id), url))
+    Some(ImageRequest::new(image_id_of(node.id()), url))
 }
 
 #[cfg(test)]
@@ -177,6 +174,48 @@ mod tests {
         assert_eq!(
             document_base_url(&snapshot, &navigation_url),
             navigation_url
+        );
+    }
+
+    #[test]
+    fn nothing_in_a_template_is_fetched() {
+        let found = discover(
+            "<head><template><link rel=stylesheet href=a.css></template></head>\
+             <body><template><img src=x><div><img src=y></div></template></body>",
+        );
+
+        assert!(
+            found.is_empty(),
+            "template contents are inert, got {found:?}"
+        );
+    }
+
+    #[test]
+    fn a_base_in_a_template_or_in_svg_does_not_move_the_base_url() {
+        for markup in [
+            r#"<template><base href="other/"></template>"#,
+            r#"<svg><base href="other/"></svg>"#,
+        ] {
+            let found = discover(&format!("{markup}<link rel=stylesheet href=site.css>"));
+
+            assert_eq!(
+                stylesheet_urls(&found),
+                vec!["http://example.com/dir/site.css".to_owned()],
+                "{markup}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_first_base_of_the_document_wins_over_an_earlier_templated_one() {
+        let found = discover(
+            r#"<template><base href="inert/"></template><base href="real/">
+               <link rel=stylesheet href=site.css>"#,
+        );
+
+        assert_eq!(
+            stylesheet_urls(&found),
+            vec!["http://example.com/dir/real/site.css".to_owned()]
         );
     }
 
