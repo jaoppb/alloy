@@ -106,6 +106,13 @@ before the policy sees it.
 Refusing a redirect from `https` to `http` is the policy's job: the transport follows one that the policy allows, and
 `AllowAllPolicy` allows it.
 
+A `Rewrite` is sent with exactly the headers it carries. The stripping above happens before `decide`, so it does not
+cover a change of origin the policy makes itself: a rewrite to another origin keeps `Authorization` and `Cookie` unless
+the policy removes them. A `.rhai` policy cannot remove them, since its `rewrite(url)` changes only the URL.
+
+A `Deny` fails as `NetworkError::PolicyDenied`, which names the URL that was judged and denied. A `Url` holds no
+userinfo, so the message cannot carry a password.
+
 ### 3.4 Threading (`ADR-0019`)
 
 Both traits are synchronous and blocking, by decision of `ADR-0019` — there is no async runtime in this workspace and
@@ -126,9 +133,9 @@ script fault falls back to the embedded default DOM.
 
 ### 3.6 Reference implementations
 
-`RealHttpTransport` (feature `real-transport`, `rustls` + `ring` + `webpki-roots`) is the shipped mechanism.
-`MockTransport` (fixture map, always available) is the reference adapter the conformance suite and every golden e2e test
-exercise instead of real sockets. `AllowAllPolicy` is the reference policy.
+`RealHttpTransport` (feature `real-transport`, `rustls` + `ring` + `webpki-roots`, and `tracing` for its log lines) is
+the shipped mechanism. `MockTransport` (fixture map, always available) is the reference adapter the conformance suite
+and every golden e2e test exercise instead of real sockets. `AllowAllPolicy` is the reference policy.
 
 ---
 
@@ -141,9 +148,11 @@ exercise instead of real sockets. `AllowAllPolicy` is the reference policy.
    `Rewrite` for the request about to be sent. This covers every redirect hop, not only the first request.
 4. **Layering** (`ADR-0002` / arch-lint): `core/network` names no `engine`, no `rhai`, no `dom`, no `css`, no
    `graphics`. The scriptable policy adapter lives in `rhai-bindings`.
-5. **`unsafe`** (`ADR-0018`): `#![forbid(unsafe_code)]` on this crate without exception; the sole third-party exception
-   on this dependency tree is `ring` (the `rustls` `CryptoProvider`), a pre-authorised row-1 carve-out recorded in
-   `unsafe-allowlist.toml` and justified in `docs/reports/SPIKE-C0-TLS-PROVIDER.md`.
+5. **`unsafe`** (`ADR-0018`): `#![forbid(unsafe_code)]` on this crate without exception; the only third-party exception
+   on this dependency tree that reads bytes off the network is `ring` (the `rustls` `CryptoProvider`), a pre-authorised
+   row-1 carve-out recorded in `unsafe-allowlist.toml` and justified in `docs/reports/SPIKE-C0-TLS-PROVIDER.md`.
+   `tracing` is allowlisted there too: `ADR-0014` requires libraries to log through it, and it parses nothing from the
+   network.
 
 ---
 
@@ -172,3 +181,4 @@ exercise instead of real sockets. `AllowAllPolicy` is the reference policy.
 | **1**   | Surface introduced in v0.5 Phase C1; frozen at integration point `I4` (v0.5 Phase I4, `alloy::BrowserApp`). | —              |
 | **2**   | `PolicyVerdict::request_to_send` removed, replaced by `PolicyVerdict::into_request` (#114). | None — no adapter called it. |
 | **3**   | `HttpTransport::execute` takes `&dyn RequestPolicy`; `RequestPolicy::decide` takes `&Hop`; `HttpResponse` gains `url()` and `answered_from`; `run_transport_suite_at` needs an origin serving `/redirect` (#222). | A transport consults the policy on every hop and marks the response with the final URL; a policy adds the `hop` argument; a consumer stops calling `decide` itself. |
+| **4**   | `NetworkError::PolicyDenied` gains `url`, the denied URL, shown in its message; `NetworkError::policy_denied` takes it before the reason (#465). | A transport that builds the error by hand passes the judged URL; `PolicyVerdict::into_request` already does. A consumer matching with `..` is unaffected. |

@@ -629,7 +629,10 @@ fn each_error_constructor_fixes_the_phase_it_belongs_to() {
             NetworkError::decode(DecodeDefect::ChecksumMismatch),
             ProtocolPhase::Decode,
         ),
-        (NetworkError::policy_denied("no"), ProtocolPhase::Dns),
+        (
+            NetworkError::policy_denied(Url::parse("http://example.com/").unwrap(), "no"),
+            ProtocolPhase::Dns,
+        ),
         (
             NetworkError::timeout(ProtocolPhase::Header, 50),
             ProtocolPhase::Header,

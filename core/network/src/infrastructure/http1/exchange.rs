@@ -15,7 +15,7 @@ use crate::domain::response::HttpResponse;
 use crate::domain::version::HttpVersion;
 use crate::infrastructure::deadline::Deadline;
 use crate::infrastructure::decode::decode_payload;
-use crate::infrastructure::http1::framing::{BodyFraming, framing_of, read_body};
+use crate::infrastructure::http1::framing::{StreamState, framing_of, read_body};
 use crate::infrastructure::http1::message::{ResponseHead, read_head};
 use crate::infrastructure::limits::WireLimits;
 
@@ -75,8 +75,8 @@ pub fn finish_exchange<R: BufRead>(
     deadline: &Deadline,
 ) -> Result<(HttpResponse, ConnectionPersistence), NetworkError> {
     let framing = framing_of(head.status, method, &head.fields, limits)?;
-    let persistence = persistence_of(&head, framing);
-    let raw = read_body(reader, framing, limits, deadline)?;
+    let (raw, stream) = read_body(reader, framing, limits, deadline)?;
+    let persistence = persistence_of(&head, stream);
     let body = decode_payload(&head.fields, raw, limits)?;
     let response = HttpResponse::new(head.status, head.fields, body);
     Ok((response, persistence))
@@ -85,14 +85,14 @@ pub fn finish_exchange<R: BufRead>(
 /// HTTP/1.1 stays open unless the peer says `close`; HTTP/1.0 closes unless it
 /// says `keep-alive` (RFC 9112 §9.3). A body that ran to the end of the stream
 /// has used the connection up.
-fn persistence_of(head: &ResponseHead, framing: BodyFraming) -> ConnectionPersistence {
+fn persistence_of(head: &ResponseHead, stream: StreamState) -> ConnectionPersistence {
     let agreed = match head.version {
         HttpVersion::Http11 => true,
         HttpVersion::Http10 => names_option(&head.fields, "keep-alive"),
     };
     if !agreed
         || asks_to_close(&head.fields)
-        || framing == BodyFraming::UntilClose
+        || stream == StreamState::Ended
         || is_ambiguously_framed(head)
     {
         return ConnectionPersistence::Close;

@@ -203,6 +203,29 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(2));
     }
 
+    /// TLS sends everything this way, so this is the write timeout of every
+    /// HTTPS exchange.
+    #[test]
+    fn a_vectored_write_to_a_peer_that_does_not_read_ends_at_the_deadline() {
+        let (client, peer) = silent_pair();
+        // Dropping the peer later keeps an unbounded write from hanging the run.
+        thread::spawn(move || {
+            thread::sleep(Duration::from_secs(5));
+            drop(peer);
+        });
+        let budget = Deadline::starting_now(Duration::from_millis(200));
+        let mut bounded = BoundedSocket::new(client, budget, Duration::from_secs(5));
+        let half = vec![0; WRITE_WINDOW / 2];
+        let buffers = [IoSlice::new(&half), IoSlice::new(&half)];
+        let started = Instant::now();
+
+        while bounded.write_vectored(&buffers).is_ok() && started.elapsed() < Duration::from_secs(8)
+        {
+        }
+
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
     /// Both directions shut with bytes still buffered: the state in which
     /// macOS refuses to set a timeout.
     #[test]

@@ -83,7 +83,8 @@ pub enum PolicyVerdict {
     /// Send the request as it stands.
     Allow,
     /// Send this request instead — an upgrade to `https`, a proxy rewrite, a
-    /// stripped header.
+    /// stripped header. It is sent with exactly the headers it carries,
+    /// `Authorization` and `Cookie` included, even to another origin.
     Rewrite(HttpRequest),
     /// Send nothing. The caller turns this into
     /// [`NetworkError::PolicyDenied`].
@@ -107,12 +108,15 @@ impl PolicyVerdict {
     ///
     /// # Errors
     ///
-    /// [`NetworkError::PolicyDenied`] for a [`PolicyVerdict::Deny`], carrying its reason.
+    /// [`NetworkError::PolicyDenied`] for a [`PolicyVerdict::Deny`], carrying its
+    /// reason and the URL of `original`.
     pub fn into_request(self, original: HttpRequest) -> Result<HttpRequest, NetworkError> {
         match self {
             Self::Allow => Ok(original),
             Self::Rewrite(rewritten) => Ok(rewritten),
-            Self::Deny { reason } => Err(NetworkError::policy_denied(reason)),
+            Self::Deny { reason } => {
+                Err(NetworkError::policy_denied(original.url().clone(), reason))
+            }
         }
     }
 }
@@ -148,12 +152,17 @@ mod tests {
     }
 
     #[test]
-    fn deny_is_a_policy_denied_error_with_its_reason() {
+    fn deny_is_a_policy_denied_error_naming_the_url_and_the_reason() {
         let sent = PolicyVerdict::deny("blocked").into_request(request("a"));
 
-        assert!(
-            matches!(sent, Err(NetworkError::PolicyDenied { ref reason, .. }) if reason == "blocked"),
-            "got {sent:?}"
+        let error = sent.expect_err("a denial sends nothing");
+        assert_eq!(
+            error,
+            NetworkError::policy_denied(request("a").url().clone(), "blocked")
+        );
+        assert_eq!(
+            error.to_string(),
+            "dns phase: request for http://example.com/a denied by policy — blocked"
         );
     }
 }

@@ -45,13 +45,75 @@ fn redirect_to(location: &str) -> HttpResponse {
 
 #[test]
 fn the_mock_transport_passes_the_redirect_rules() {
+    let (origin, transport) = served_fixtures();
+
+    network::conformance::run_transport_suite_at(&transport, &origin);
+}
+
+fn served_fixtures() -> (Url, MockTransport) {
     let origin = Url::parse("http://mock.conformance.invalid/").unwrap();
     let ok = HttpResponse::new(StatusCode::OK, HeaderMap::new(), Body::empty());
     let transport = MockTransport::new()
         .with_response(origin.join("/probe").unwrap(), ok)
         .with_response(origin.join("/redirect").unwrap(), redirect_to("/probe"));
+    (origin, transport)
+}
 
-    network::conformance::run_transport_suite_at(&transport, &origin);
+/// Honours denials but never gets an answer.
+struct NeverAnswers;
+
+impl HttpTransport for NeverAnswers {
+    fn execute(
+        &self,
+        request: &HttpRequest,
+        policy: &dyn RequestPolicy,
+    ) -> Result<HttpResponse, NetworkError> {
+        policy
+            .decide(request, &Hop::First)?
+            .into_request(request.clone())?;
+        Err(NetworkError::unreachable("nowhere:80", "never answers"))
+    }
+}
+
+#[test]
+#[should_panic(expected = "the origin serves GET /probe")]
+fn a_transport_that_never_answers_fails_the_suite() {
+    let (origin, _) = served_fixtures();
+
+    network::conformance::run_transport_suite_at(&NeverAnswers, &origin);
+}
+
+/// Treats a `Rewrite` verdict as `Allow`.
+struct IgnoresRewrite(MockTransport);
+
+struct AsAllow<'a>(&'a dyn RequestPolicy);
+
+impl RequestPolicy for AsAllow<'_> {
+    fn decide(&self, request: &HttpRequest, hop: &Hop) -> Result<PolicyVerdict, NetworkError> {
+        let verdict = self.0.decide(request, hop)?;
+        if matches!(verdict, PolicyVerdict::Rewrite(_)) {
+            return Ok(PolicyVerdict::Allow);
+        }
+        Ok(verdict)
+    }
+}
+
+impl HttpTransport for IgnoresRewrite {
+    fn execute(
+        &self,
+        request: &HttpRequest,
+        policy: &dyn RequestPolicy,
+    ) -> Result<HttpResponse, NetworkError> {
+        self.0.execute(request, &AsAllow(policy))
+    }
+}
+
+#[test]
+#[should_panic(expected = "a request rewritten to /probe must be answered")]
+fn a_transport_that_ignores_a_rewrite_fails_the_suite() {
+    let (origin, transport) = served_fixtures();
+
+    network::conformance::run_transport_suite_at(&IgnoresRewrite(transport), &origin);
 }
 
 /// Refuses a redirect that leaves `https` for `http`.
@@ -80,7 +142,10 @@ fn a_downgrading_redirect_is_the_policys_to_refuse() {
     let refused = transport.execute(&request, &NoDowngrade);
     let allowed = transport.execute(&request, &AllowAllPolicy).unwrap();
 
-    assert_eq!(refused, Err(NetworkError::policy_denied("downgrade")));
+    assert_eq!(
+        refused,
+        Err(NetworkError::policy_denied(plain.clone(), "downgrade"))
+    );
     assert_eq!(allowed.url(), Some(&plain));
 }
 
