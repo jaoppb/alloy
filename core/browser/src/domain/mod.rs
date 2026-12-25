@@ -10,6 +10,7 @@ mod link;
 mod link_target;
 mod navigation;
 mod regions;
+mod shared_frames;
 mod stats;
 mod subresource;
 mod title;

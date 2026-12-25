@@ -7,6 +7,8 @@ use std::sync::Arc;
 use css::SnapshotId;
 use graphics::{Color, Framebuffer, GraphicsError, ImageId, ImageProvider, SurfaceSize};
 
+use super::shared_frames::{SharedFrame, SharedFrames};
+
 /// The [`ImageId`] of the `<img>` at `node`: its node's index. The one place
 /// the key is made — the discoverer requests under it, layout's natural-size
 /// lookup and the painter look it up (issue #83).
@@ -15,13 +17,16 @@ pub fn image_id_of(node: SnapshotId) -> ImageId {
     ImageId::new(u32::try_from(node.index()).unwrap_or(u32::MAX))
 }
 
-/// How many bytes of decoded pixels one page may keep (#204). The wire and PNG
-/// limits bound one image; this bounds their sum.
+/// How many bytes of decoded pixels one page may keep (#204).
+///
+/// The wire and PNG limits bound one image; this bounds their sum. Identical pictures share one
+/// frame and count once. Images are admitted as they arrive, so which one is
+/// refused on a page over budget can differ between loads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImageBudget(usize);
 
 impl ImageBudget {
-    /// 256 MiB: four images of the largest size the PNG decoder accepts.
+    /// 256 MiB.
     pub const DEFAULT: Self = Self::of_bytes(256 * 1024 * 1024);
 
     /// A budget of `bytes` bytes.
@@ -45,6 +50,12 @@ pub struct ImageBudgetExceeded {
     remaining: usize,
 }
 
+impl ImageBudgetExceeded {
+    pub(super) const fn new(needed: usize, remaining: usize) -> Self {
+        Self { needed, remaining }
+    }
+}
+
 /// The images a page references, by [`ImageId`]: still loading, decoded —
 /// shared by pointer so a relayout snapshots them without copying pixel
 /// buffers — or failed (issue #83).
@@ -55,14 +66,14 @@ pub struct ImageBudgetExceeded {
 pub struct ImageStore {
     images: HashMap<ImageId, StoredImage>,
     budget: ImageBudget,
-    decoded_bytes: usize,
+    frames: SharedFrames,
 }
 
 /// One image's entry.
 #[derive(Clone, Debug)]
 enum StoredImage {
     Loading,
-    Decoded(Arc<Framebuffer>),
+    Decoded(SharedFrame),
     Failed,
 }
 
@@ -82,21 +93,21 @@ impl StoredImage {
     fn state(&self) -> ImageState {
         match self {
             Self::Loading => ImageState::Loading,
-            Self::Decoded(frame) => ImageState::Decoded(frame.size()),
+            Self::Decoded(shared) => ImageState::Decoded(shared.frame().size()),
             Self::Failed => ImageState::Failed,
         }
     }
 
-    fn decoded_bytes(&self) -> usize {
+    const fn shared(&self) -> Option<&SharedFrame> {
         match self {
-            Self::Decoded(frame) => frame.as_rgba8().len(),
-            Self::Loading | Self::Failed => 0,
+            Self::Decoded(shared) => Some(shared),
+            Self::Loading | Self::Failed => None,
         }
     }
 
     fn frame(&self) -> Option<Arc<Framebuffer>> {
         match self {
-            Self::Decoded(frame) => Some(Arc::clone(frame)),
+            Self::Decoded(shared) => Some(Arc::clone(shared.frame())),
             Self::Loading | Self::Failed => None,
         }
     }
@@ -125,16 +136,9 @@ impl ImageStore {
     /// [`ImageBudgetExceeded`] when the pixels do not fit in what is left of
     /// the budget; nothing about `id` changes.
     pub fn insert(&mut self, id: ImageId, frame: Framebuffer) -> Result<(), ImageBudgetExceeded> {
-        let replaced = self.images.get(&id).map_or(0, StoredImage::decoded_bytes);
-        let kept = self.decoded_bytes.saturating_sub(replaced);
-        let needed = frame.as_rgba8().len();
-        let remaining = self.budget.0.saturating_sub(kept);
-        if needed > remaining {
-            return Err(ImageBudgetExceeded { needed, remaining });
-        }
-        self.decoded_bytes = kept.saturating_add(needed);
-        self.images
-            .insert(id, StoredImage::Decoded(Arc::new(frame)));
+        let replaced = self.images.get(&id).and_then(StoredImage::shared);
+        let shared = self.frames.admit(frame, replaced, self.budget.0)?;
+        self.images.insert(id, StoredImage::Decoded(shared));
         Ok(())
     }
 
@@ -158,7 +162,7 @@ impl ImageStore {
     /// Forgets every image (a new navigation starts from nothing).
     pub fn clear(&mut self) {
         self.images.clear();
-        self.decoded_bytes = 0;
+        self.frames = SharedFrames::default();
     }
 
     /// What has become of `id`, or `None` for an image this page never
@@ -316,7 +320,7 @@ mod tests {
         let refused = ImageId::new(2);
         store.mark_loading(refused);
 
-        assert!(store.insert(refused, red_pixel()).is_err());
+        assert!(store.insert(refused, pixel(Color::WHITE)).is_err());
         assert_eq!(store.state(refused), Some(ImageState::Loading));
     }
 
@@ -329,5 +333,55 @@ mod tests {
         assert!(store.insert(id, red_pixel()).is_ok());
         store.clear();
         assert!(store.insert(ImageId::new(2), red_pixel()).is_ok());
+    }
+
+    fn pixel(color: Color) -> Framebuffer {
+        Framebuffer::filled(SurfaceSize::new(1, 1).unwrap(), color).unwrap()
+    }
+
+    #[test]
+    fn a_repeated_picture_is_kept_once_and_counted_once() {
+        let mut store = ImageStore::with_budget(ImageBudget::of_bytes(4));
+        for index in 0..70 {
+            store.insert(ImageId::new(index), red_pixel()).unwrap();
+        }
+
+        let snapshot = store.snapshot();
+        let first = snapshot.get(ImageId::new(0)).unwrap();
+        let last = snapshot.get(ImageId::new(69)).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&first, &last));
+    }
+
+    #[test]
+    fn the_same_bytes_in_another_shape_are_another_picture() {
+        let wide = Framebuffer::filled(SurfaceSize::new(2, 1).unwrap(), Color::WHITE).unwrap();
+        let tall = Framebuffer::filled(SurfaceSize::new(1, 2).unwrap(), Color::WHITE).unwrap();
+        let mut store = ImageStore::with_budget(ImageBudget::of_bytes(8));
+        store.insert(ImageId::new(1), wide).unwrap();
+
+        assert!(store.insert(ImageId::new(2), tall).is_err());
+    }
+
+    #[test]
+    fn a_shared_pictures_bytes_come_back_only_with_its_last_user() {
+        let (first, second) = (ImageId::new(1), ImageId::new(2));
+        let third = ImageId::new(3);
+        let mut store = ImageStore::with_budget(ImageBudget::of_bytes(8));
+        store.insert(first, red_pixel()).unwrap();
+        store.insert(second, red_pixel()).unwrap();
+        store.insert(first, pixel(Color::WHITE)).unwrap();
+
+        assert!(store.insert(third, pixel(Color::TRANSPARENT)).is_err());
+        store.insert(second, pixel(Color::WHITE)).unwrap();
+        assert!(store.insert(third, pixel(Color::TRANSPARENT)).is_ok());
+    }
+
+    #[test]
+    fn a_full_store_takes_a_replacement_that_frees_its_own_room() {
+        let id = ImageId::new(1);
+        let mut store = ImageStore::with_budget(ImageBudget::of_bytes(4));
+        store.insert(id, red_pixel()).unwrap();
+
+        assert!(store.insert(id, pixel(Color::WHITE)).is_ok());
     }
 }

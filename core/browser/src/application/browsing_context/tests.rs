@@ -606,9 +606,11 @@ fn an_image_over_the_pages_budget_is_marked_failed_and_the_page_laid_out_again()
     let mut context = context();
     let navigation = load(&mut context, "<body></body>", &page("a.html"));
     let size = SurfaceSize::new(4096, 4096).unwrap();
-    // 64 MiB of untouched zero pages each; four fill the default budget.
-    let mut deliver = |id| {
-        let frame = Framebuffer::from_rgba8(size, vec![0; 4096 * 4096 * 4]).unwrap();
+    // 64 MiB each, distinct so none is shared; four fill the default budget.
+    let mut deliver = |id: u32| {
+        let mut pixels = vec![0; 4096 * 4096 * 4];
+        pixels[..4].copy_from_slice(&id.to_le_bytes());
+        let frame = Framebuffer::from_rgba8(size, pixels).unwrap();
         let payload = FetchPayload::Image(ImageId::new(id), Ok(frame));
         context.complete(FetchResult::new(navigation, payload))
     };
