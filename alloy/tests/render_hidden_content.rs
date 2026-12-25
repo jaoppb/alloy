@@ -81,7 +81,9 @@ fn render_with_links(body: &str) -> (Framebuffer, LinkTargets) {
     let mut images = ImageStore::new();
     for request in &MarkupDiscoverer.discover(&snapshot(&tree, tree.document()), &base) {
         if let SubresourceRequest::Image(image) = request {
-            images.insert(image.id(), Framebuffer::filled(size, RED).unwrap());
+            images
+                .insert(image.id(), Framebuffer::filled(size, RED).unwrap())
+                .unwrap();
         }
     }
     let fonts = Arc::new(SyntheticFontProvider::new().with_size(DEFAULT_FONT, DEFAULT_FONT_SIZE));
