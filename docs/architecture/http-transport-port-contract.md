@@ -100,9 +100,11 @@ There is no cooperative cancellation token. An exchange, redirects included, run
 (`infrastructure::deadline::{Deadline, PhaseTimeouts}`), the only hard limit: line and body reads and the TLS handshake
 check it between socket operations, and each socket read or write waits no longer than what is left of it
 (`infrastructure::socket::BoundedSocket`, under TLS), as does each TCP connect attempt. The handshake, header and body
-budgets limit how long a single operation may wait, not how long its phase lasts. A socket timeout is
-`NetworkError::Timeout` naming the phase; a transport never hangs waiting for an external cancel signal. DNS resolution
-is the exception: `std::net` cannot bound it (`ADR-0019`).
+budgets limit how long a single operation may wait, not how long its phase lasts, and the connect budget limits each
+address's attempt. A socket read or write timeout is `NetworkError::Timeout` naming the phase; a connect that spends its
+own budget is `NetworkError::Unreachable`, and only a spent total makes it a `Timeout`. A transport never hangs waiting
+for an external cancel signal. Two steps are outside the deadline: DNS resolution, which `std::net` cannot bound
+(`ADR-0019`), and content decoding after the last read, which only the wire limits of §5.6 bound.
 
 ### 5.6 Resource ceilings and fault behaviour
 
