@@ -1087,3 +1087,14 @@ fn a_fractional_nth_child_argument_drops_the_rule() {
     let sheet = "p:nth-child(1) { color: red }";
     assert_eq!(style_of(sheet, "p").color(), RED);
 }
+
+/// Any two tokens a comment separated would read as one once it is gone.
+#[test]
+fn a_comment_between_two_names_or_numbers_keeps_them_apart() {
+    let paragraph = style_of("p { margin: 1px/**/2px; border: 4px/**/solid red }", "p");
+    let margin = paragraph.margin();
+    assert_eq!(margin.top(), Sizing::Fixed(Length::Pixels(1.0)));
+    assert_eq!(margin.right(), Sizing::Fixed(Length::Pixels(2.0)));
+    assert_eq!(paragraph.border().top(), Length::Pixels(4.0));
+    assert_eq!(paragraph.visual().border_styles().top(), BorderStyle::Solid);
+}

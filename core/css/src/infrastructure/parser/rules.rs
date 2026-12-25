@@ -414,18 +414,19 @@ fn read_declaration_value(tokens: &mut TokenStream, sheets: &mut StyleSheetSet) 
         }
         depth = adjust_depth(depth, &token);
         tokens.advance();
-        keep_apart(&mut text, &token);
-        text.push_str(&token.to_string());
+        let next = token.to_string();
+        keep_apart(&mut text, &next);
+        text.push_str(&next);
     }
     note_bad_tokens(&text, span, sheets);
     text
 }
 
-/// Puts back the comment that separated a name or number from a function: the
-/// two cannot touch otherwise, and glued `solid/**/var(--c)` would read as one
-/// call of `solidvar`.
-fn keep_apart(text: &mut String, next: &Token) {
-    if matches!(next, Token::Function(_)) && text.ends_with(is_identifier_char) {
+/// Puts back the comment that separated two names or numbers: without it they
+/// read as one token, `1px/**/2px` as one dimension and `solid/**/var(--c)` as
+/// one call of `solidvar`. `next` is the text about to be appended.
+fn keep_apart(text: &mut String, next: &str) {
+    if text.ends_with(is_identifier_char) && next.starts_with(is_identifier_char) {
         text.push_str("/**/");
     }
 }
