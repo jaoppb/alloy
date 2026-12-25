@@ -72,15 +72,16 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   (`PRD-009`). `network::PORT_SCHEMA_VERSION = 2`, frozen at `I4` (`1→2` #114: `PolicyVerdict::request_to_send` replaced
   by `into_request`; `docs/architecture/http-transport-port-contract.md` §4).
 - **C2 — `core/window`**: `winit`+`softbuffer` adapter, `WindowSystem`/`Presenter` ports (`PRD-010`), headless reference
-  (`HeadlessWindowSystem`/`RecordingPresenter`). `window::PORT_SCHEMA_VERSION = 4` (`1→2`:
+  (`HeadlessWindowSystem`/`RecordingPresenter`). `window::PORT_SCHEMA_VERSION = 5` (`1→2`:
   `WindowSystem::request_redraw` added during I4; `2→3`: `TextInput`/`ControlKey` for Omnibox #44; `3→4` (#112,
   ADR-0027): one `WindowEvent::Key(KeyEvent)` per press carrying logical/physical key, `text`, `Modifiers` (incl.
   `alt_graph()`) and `Pressed | Repeated | Released`, `TextCommitted(InputText)` for IME commits only, `set_title` and
-  `set_cursor`; `ControlKey` and key-produced `TextInput` are gone, no alias). Frozen at `I4`: a bump needs a `PRD-010`
-  §6 note. The adapter never decides shortcut versus typing — `KeyEvent::text` ignores Ctrl on Linux (Ctrl+L carries
-  `"l"`), so a consumer reads `modifiers` first; `core/ui`'s `InputRouter` + data-driven `Keymap` (#113, ADR-0027) now
-  decide shortcut versus typing; `alloy` forwards `KeyEvent`s whole (`arch-lint` `event-loop-no-key-policy`: no key type
-  named under `event_loop/`; accessor calls are left to review).
+  `set_cursor`; `ControlKey` and key-produced `TextInput` are gone, no alias; `4→5` (#183): `Scroll(ScrollDelta)`,
+  `Lines | Pixels`, positive further down and right). Frozen at `I4`: a bump needs a `PRD-010` §6 note. The adapter
+  never decides shortcut versus typing — `KeyEvent::text` ignores Ctrl on Linux (Ctrl+L carries `"l"`), so a consumer
+  reads `modifiers` first; `core/ui`'s `InputRouter` + data-driven `Keymap` (#113, ADR-0027) now decide shortcut versus
+  typing; `alloy` forwards `KeyEvent`s whole (`arch-lint` `event-loop-no-key-policy`: no key type named under
+  `event_loop/`; accessor calls are left to review).
 - **EE — `core/engine`**: `EngineError::Subsystem { subsystem: SubsystemName, .. }` generalizes the v0.2 `Dom` variant
   to cover Css/Graphics/Network/Window uniformly (`PRD-002` §4.5).
 - **P (docs/CI only)**: ADR-0018 (`unsafe` by threat surface) and ADR-0019 (single event loop) → `Accepted`; N-02
