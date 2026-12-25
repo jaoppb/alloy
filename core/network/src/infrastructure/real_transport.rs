@@ -23,7 +23,7 @@ use crate::domain::response::HttpResponse;
 use crate::domain::url::Url;
 use crate::infrastructure::deadline::{Deadline, PhaseTimeouts};
 use crate::infrastructure::dns;
-use crate::infrastructure::http1::exchange::{connection_is_reusable, read_response};
+use crate::infrastructure::http1::exchange::{ConnectionPersistence, asks_to_close, read_exchange};
 use crate::infrastructure::http1::message::serialize_request;
 use crate::infrastructure::http1::pool::{ConnectionPool, PoolKey};
 use crate::infrastructure::limits::WireLimits;
@@ -145,8 +145,11 @@ impl RealHttpTransport {
         deadline: &Deadline,
         key: &PoolKey,
     ) -> Result<HttpResponse, NetworkError> {
-        let response = read_response(&mut reader, request.method(), self.limits, deadline)?;
-        self.return_to_pool(reader, &response, key);
+        let (response, persistence) =
+            read_exchange(&mut reader, request.method(), self.limits, deadline)?;
+        if !asks_to_close(request.headers()) {
+            self.return_to_pool(reader, persistence, key);
+        }
         Ok(response)
     }
 
@@ -161,16 +164,16 @@ impl RealHttpTransport {
         stream.set_read_timeout(body.max(header), ProtocolPhase::Body)
     }
 
-    /// A connection is reusable only when the peer did not say `close` **and**
+    /// A connection is reusable only when the exchange left it open **and**
     /// nothing is left buffered: leftover bytes would become the first bytes of
     /// the next response.
     fn return_to_pool(
         &self,
         reader: BufReader<NetworkStream>,
-        response: &HttpResponse,
+        persistence: ConnectionPersistence,
         key: &PoolKey,
     ) {
-        if !connection_is_reusable(response) || !reader.buffer().is_empty() {
+        if persistence == ConnectionPersistence::Close || !reader.buffer().is_empty() {
             return;
         }
         self.pool.checkin(key.clone(), reader.into_inner());

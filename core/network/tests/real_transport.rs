@@ -376,18 +376,71 @@ fn pooled_after(wire: &'static str) -> usize {
 }
 
 #[test]
-#[ignore = "#250"]
 fn a_close_delimited_response_is_not_pooled() {
     assert_eq!(pooled_after("HTTP/1.1 200 OK\r\n\r\nto the end"), 0);
 }
 
 #[test]
-#[ignore = "#250"]
 fn an_http_1_0_response_without_keep_alive_is_not_pooled() {
     assert_eq!(
         pooled_after("HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok"),
         0
     );
+}
+
+#[test]
+fn an_http_1_0_response_with_keep_alive_is_pooled() {
+    let wire = "HTTP/1.0 200 OK\r\nConnection: Keep-Alive\r\nContent-Length: 2\r\n\r\nok";
+    assert_eq!(pooled_after(wire), 1);
+}
+
+#[test]
+fn a_chunked_http_1_1_response_is_pooled() {
+    let wire = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n";
+    assert_eq!(pooled_after(wire), 1);
+}
+
+#[test]
+fn close_wins_over_keep_alive() {
+    for wire in [
+        "HTTP/1.0 200 OK\r\nConnection: keep-alive, close\r\nContent-Length: 2\r\n\r\nok",
+        "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nConnection: close\r\n\
+         Content-Length: 2\r\n\r\nok",
+    ] {
+        assert_eq!(pooled_after(wire), 0, "{wire}");
+    }
+}
+
+#[test]
+fn an_ambiguously_framed_response_is_answered_but_not_pooled() {
+    for wire in [
+        "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n\
+         2\r\nok\r\n0\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n\
+         2\r\nok\r\n0\r\n\r\n",
+    ] {
+        let server = LoopbackServer::start(move |_| Reply::send(wire));
+        let transport = transport();
+
+        let answer = transport
+            .execute(&HttpRequest::get(server.url("/")))
+            .unwrap();
+
+        assert_eq!(answer.body().as_bytes(), b"ok", "{wire}");
+        assert_eq!(transport.idle_connections(), 0, "{wire}");
+    }
+}
+
+#[test]
+fn a_request_that_said_close_does_not_pool_its_connection() {
+    let server = LoopbackServer::start(|_| Reply::send(ok("done")));
+    let transport = transport();
+    let request =
+        HttpRequest::get(server.url("/")).with_header(HeaderName::connection(), field("close"));
+
+    transport.execute(&request).unwrap();
+
+    assert_eq!(transport.idle_connections(), 0);
 }
 
 // ---- content coding ---------------------------------------------------------
