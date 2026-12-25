@@ -277,9 +277,12 @@ impl DomTree {
     }
 
     fn reject_cycle(&self, parent: NodeId, child: NodeId) -> Result<(), DomError> {
-        let would_cycle =
-            parent == child || self.ancestors(parent).any(|ancestor| ancestor == child);
-        if would_cycle {
+        // A childless node is nobody's ancestor, so the O(depth) walk is
+        // skipped: appending fresh nodes into a deep chain stays O(1) (#199).
+        if self.first_child(child)?.is_none() {
+            return Ok(());
+        }
+        if self.ancestors(parent).any(|ancestor| ancestor == child) {
             return Err(DomError::WouldCycle);
         }
         Ok(())
