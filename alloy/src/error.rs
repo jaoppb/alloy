@@ -70,7 +70,7 @@ pub enum AlloyError {
 
     /// A fetched image's bytes did not decode as PNG (v0.5 Phase I4).
     #[error("could not decode fetched image: {0}")]
-    ImageDecode(#[from] graphics::png::PngProblem),
+    ImageDecode(#[from] graphics::PngDecodeError),
 
     /// An HTTP fetch completed but the server answered with a non-`2xx` status
     /// (v0.5 Phase I4). Used for both the main document and subresources: an

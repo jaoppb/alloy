@@ -100,7 +100,7 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `arch-lint.toml` (`browser-pure`) forbids `std::thread`, `mpsc` and `HttpTransport` in the crate.
   `alloy/src/infrastructure/thread_fetch.rs` is the `FetchExecutor` adapter of `BrowserEffect::Fetch` (#114: fetch
   threads, PNG decoding and the idle sleep sit behind ports; an `arch-lint.toml` rule keeps `std::thread` and
-  `png::decode` out of `alloy/src/application/**`).
+  `decode_png` out of `alloy/src/application/**`).
 - **#113 — input router and keymap** (epic #110, ADR-0027):
   `ui::{Keymap, KeyChord, BrowserCommand, InputRouter, UiController}` and `UiInput`/`UiEffect`; `Keymap::from_bindings`
   is the seam #50/#115 plug a script into. The router takes `platform::HostOs` for the Windows Ctrl+Alt and macOS Option

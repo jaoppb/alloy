@@ -29,6 +29,7 @@ use std::path::Path;
 use crate::domain::color::Color;
 use crate::domain::framebuffer::Framebuffer;
 use crate::infrastructure::png;
+use crate::infrastructure::png_decode::decode_png;
 
 /// The colour a difference map paints pixels that match.
 const SAME: Color = Color::rgb(0, 0, 0);
@@ -83,7 +84,7 @@ fn load(reference: &Path) -> Framebuffer {
             reference.display()
         )
     });
-    png::decode(&bytes).unwrap_or_else(|problem| {
+    decode_png(&bytes).unwrap_or_else(|problem| {
         panic!(
             "golden reference {} could not be decoded: {problem}",
             reference.display()

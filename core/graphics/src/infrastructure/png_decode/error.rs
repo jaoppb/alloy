@@ -35,10 +35,6 @@ pub enum PngDecodeError {
     #[error("duplicate IHDR chunk found")]
     DuplicateIhdr,
 
-    /// Unexpected bytes or chunks appeared after `IEND`.
-    #[error("found unexpected trailing data after IEND")]
-    TrailingData,
-
     /// Color type and bit depth combination is outside the supported cut.
     #[error(
         "color type {color_type} with bit depth {bit_depth} is not supported (supported: 8-bit RGB and RGBA)"

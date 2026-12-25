@@ -31,6 +31,9 @@ fn wrap_zlib_stored(payload: &[u8]) -> Vec<u8> {
     stream.extend_from_slice(&[0x78, 0x01]); // zlib header
 
     let mut remaining = payload;
+    if remaining.is_empty() {
+        stream.extend_from_slice(&[0x01, 0x00, 0x00, 0xff, 0xff]);
+    }
     while !remaining.is_empty() {
         let block_len = remaining.len().min(0xffff);
         let block = remaining.get(..block_len).unwrap();
@@ -278,11 +281,36 @@ fn multiple_idat_chunks_are_concatenated() {
 }
 
 #[test]
-fn refuses_trailing_data_after_iend() {
+fn ignores_bytes_after_iend() {
     let mut png = build_png(1, 1, 6, 8, &[0, 255, 0, 0, 255]);
     png.extend_from_slice(b"extra garbage bytes after IEND");
 
-    assert_eq!(decode_png(&png), Err(PngDecodeError::TrailingData));
+    let decoded = decode_png(&png).expect("trailing bytes are ignored");
+
+    assert_eq!(decoded.pixel(0, 0), Some(Color::rgba(255, 0, 0, 255)));
+}
+
+#[test]
+fn the_memory_budget_counts_framebuffer_bytes_not_filter_bytes() {
+    // 4096x4096 is exactly 64 MiB of RGBA: it must get past `IHDR` and fail only
+    // on the scanlines the empty image data does not provide.
+    assert_eq!(
+        decode_png(&build_png(4096, 4096, 6, 8, &[])),
+        Err(PngDecodeError::ScanlineLengthMismatch {
+            expected: (4096 * 4 + 1) * 4096,
+            actual: 0,
+        })
+    );
+    // One column more is over budget, for RGB too: the framebuffer is RGBA.
+    for color_type in [2, 6] {
+        assert_eq!(
+            decode_png(&build_png(4097, 4096, color_type, 8, &[])),
+            Err(PngDecodeError::InvalidDimensions {
+                width: 4097,
+                height: 4096,
+            })
+        );
+    }
 }
 
 #[test]

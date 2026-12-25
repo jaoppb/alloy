@@ -16,8 +16,7 @@ use css::{
     ViewportConstraints, collect_style_sheets, snapshot,
 };
 use graphics::golden::assert_matches_golden;
-use graphics::png::decode as decode_png;
-use graphics::{Au, Color, SyntheticFontProvider};
+use graphics::{Au, Color, SyntheticFontProvider, decode_png};
 
 const TEST_HTML: &str = include_str!("fixtures/test_page.html");
 

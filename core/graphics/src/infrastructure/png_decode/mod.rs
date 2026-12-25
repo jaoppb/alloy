@@ -2,7 +2,8 @@
 //!
 //! Decodes PNG files (signature, `IHDR`, `IDAT`, `IEND`) with RGB (color type 2)
 //! or RGBA (color type 6) at 8 bits per channel, unfiltering all five standard
-//! filter types (None, Sub, Up, Average, Paeth).
+//! filter types (None, Sub, Up, Average, Paeth). Parsing stops at `IEND`: bytes
+//! after it are ignored, as browsers do.
 //!
 //! Under `#![forbid(unsafe_code)]`, zero panics, zero unwrap/expect, no `as` casts,
 //! and integer-exact arithmetic throughout (`ADR-0016`, `ADR-0018`).
@@ -20,9 +21,6 @@ use header::{COLOR_TYPE_RGB, ImageHeader, parse_ihdr};
 
 /// The eight bytes every PNG file begins with (RFC 2083 §3.1).
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
-
-/// Maximum uncompressed bytes allocated for a single decoded image (64 MiB).
-const MAXIMUM_DECOMPRESSED_BYTES: usize = 64 * 1024 * 1024;
 
 /// Decodes an arbitrary hostile byte slice into a straight-alpha RGBA8 [`Framebuffer`].
 pub fn decode_png(bytes: &[u8]) -> Result<Framebuffer, PngDecodeError> {
@@ -58,9 +56,6 @@ pub fn decode_png(bytes: &[u8]) -> Result<Framebuffer, PngDecodeError> {
             b"IEND" => {
                 if header.is_none() {
                     return Err(PngDecodeError::MissingIhdr);
-                }
-                if !chunk.rest.is_empty() {
-                    return Err(PngDecodeError::TrailingData);
                 }
                 seen_iend = true;
                 break;
@@ -105,10 +100,6 @@ fn decompress_idat(header: &ImageHeader, idat: &[u8]) -> Result<Vec<u8>, PngDeco
     let expected_bytes = scanline_bytes
         .checked_mul(height_usize)
         .ok_or_else(|| invalid_dim(header))?;
-
-    if expected_bytes > MAXIMUM_DECOMPRESSED_BYTES {
-        return Err(invalid_dim(header));
-    }
 
     let uncompressed = zlib_decompress_within(idat, OutputLimit::of_bytes(expected_bytes))?;
     if uncompressed.len() != expected_bytes {

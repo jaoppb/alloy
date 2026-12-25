@@ -125,7 +125,7 @@ and drains it, so every `FetchResult` still arrives stamped with its `Navigation
 `ImageDecoder` (`PngImageDecoder`) and `IdlePause` (`SleepPause`, the 4 ms idle poll) are ports for the same reason: the
 only code in `alloy` that spawns a thread, sleeps, calls `HttpTransport::execute` or decodes image bytes is under
 `alloy/src/infrastructure/`, and `arch-lint.toml` (`alloy-application-no-threads-or-decoding`) keeps `std::thread` and
-`graphics::png::decode` out of `alloy/src/application/**`. A test injects a synchronous executor that fetches on the
+`graphics::decode_png` out of `alloy/src/application/**`. A test injects a synchronous executor that fetches on the
 caller's thread, so the pump tests need no sleep.
 
 A worker thread nobody joins would die silently, so the adapter names its threads (`alloy-fetch`) and traps a panic in

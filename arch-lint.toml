@@ -569,15 +569,13 @@ message = "core/region is the leaf ui and browser share; it imports graphics and
 # `FetchExecutor` / `ImageDecoder` / `IdlePause` ports. `HttpTransport` / `RequestPolicy` and the transports are
 # fenced as `browser-pure` fences them, under every absolute module path (relative, glob and aliased imports are left
 # to review). `graphics::png::encode` stays allowed (the headless `alloy render` path writes PNGs), so the rule names
-# the `png` and `png_decode` module imports and the two decoders (`png::decode`, `png_decode::decode_png`), not
-# `png::**`.
+# the `png` and `png_decode` module imports and the decoder (`decode_png`, under either path), not `png::**`.
 [[restrict-use]]
 name = "alloy-application-no-threads-or-decoding"
 scope = "alloy-application"
 deny = [
     "std::thread::**",
     "graphics::**::png",
-    "graphics::**::png::decode",
     "graphics::**::png_decode",
     "graphics::**::decode_png",
     "network::**::HttpTransport",
