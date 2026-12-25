@@ -4,6 +4,7 @@
 //! `HttpTransport::execute` or decodes image bytes (#110 decision 26, #114).
 
 pub mod default_keymap;
+mod fetch_queue;
 pub mod http_fetch;
 pub mod png_decoder;
 pub mod sleep_pause;

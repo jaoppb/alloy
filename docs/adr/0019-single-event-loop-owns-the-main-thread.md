@@ -45,7 +45,10 @@ Chosen option: **Option 2.**
 - **The window event loop is the sole owner of the main thread.** `WindowSystem::pump_events` is pull-driven from that
   thread.
 - **All blocking I/O runs on a worker of a `std::thread` pool.** `HttpTransport::execute`, DNS resolution, and file
-  reads never run on the main thread. Results return over `std::sync::mpsc` as an event the same loop drains.
+  reads never run on the main thread. Results return over `std::sync::mpsc` as an event the same loop drains. The pool
+  is fixed (#204): six workers take any fetch and a seventh takes only documents, so a page cannot start more threads
+  whatever it references. A new document discards the superseded jobs still queued; running ones are not cancelled. This
+  replaces the thread-per-fetch wording of the #111 and #114 amendments below.
 - **No async runtime, no `tokio`.** The `RuntimeEngine` trait stays synchronous.
 - `Presenter` is `Send` (it may live on a render worker); `WindowSystem` is deliberately **not** `Send + Sync` (it owns
   the main thread).
