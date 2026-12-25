@@ -53,6 +53,7 @@ pub fn run_backend_suite(backend: &mut dyn RenderBackend) {
     check_end_frame_before_begin_frame_is_refused(backend);
     check_a_second_begin_frame_is_refused(backend);
     check_images_can_be_rebound_between_frames(backend);
+    check_a_failed_submit_does_not_stick(backend);
 }
 
 /// A 2×2 surface — the smallest one that has more than one row, so a backend
@@ -200,6 +201,31 @@ fn check_images_can_be_rebound_between_frames(backend: &mut dyn RenderBackend) {
     backend.read_back().unwrap_or_else(|error| {
         panic!("rebinding images after a frame must keep its read-back: {error}")
     });
+}
+
+/// The suite cannot make a backend fail at will. An image nothing resolves does
+/// it for one that draws images; the rules hold either way.
+fn check_a_failed_submit_does_not_stick(backend: &mut dyn RenderBackend) {
+    reset(backend);
+    backend.bind_images(Arc::new(NoImages));
+    backend
+        .begin_frame(tiny_surface())
+        .expect("begin_frame must succeed");
+    let _ = backend.submit(&unresolved_image_list());
+
+    if let Err(error @ GraphicsError::FrameOutOfOrder { .. }) = backend.end_frame() {
+        panic!("end_frame after a failed submit must be valid: {error}");
+    }
+    paint_one_frame(backend, "after a failed submit");
+}
+
+fn unresolved_image_list() -> DisplayList {
+    let unit = PxRect::from_px(0.0, 0.0, 1.0, 1.0);
+    let mut builder = DisplayListBuilder::new();
+    builder
+        .draw_image(ImageId::new(0), unit, unit)
+        .expect("a unit image at the origin is always valid");
+    builder.build().expect("a balanced list always builds")
 }
 
 /// Resolves nothing: the suite checks the lifecycle, not image pixels.
