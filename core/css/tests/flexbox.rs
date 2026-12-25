@@ -749,3 +749,35 @@ fn an_inline_block_holding_a_block_shrinks_to_it() {
     assert_eq!(width_of(&page, "atom"), glyphs(4));
     assert_eq!(width_of(&page, "inner"), glyphs(4));
 }
+
+#[test]
+fn a_nested_row_is_as_wide_as_what_its_items_ask_for() {
+    let page = Parsed::new(
+        "#row, #menu, #tags { display: flex; } #tags { flex-wrap: wrap; } \
+         #padded { padding: 0 10px; margin: 0 5px; } #held { flex-shrink: 0; flex-basis: 50px; } \
+         #floor { min-width: 60px; } #capped { flex-basis: 20px; }",
+        "<div id=row><div id=menu><div id=padded>ab</div><div id=held></div><div id=floor></div>\
+         <div id=capped>a b c d</div></div></div>\
+         <div style=display:flex;width:1px><div id=tags><div>abcd</div><div>ab</div></div></div>",
+    );
+
+    assert_eq!(width_of(&page, "menu"), glyphs(2).saturating_add(au(160)));
+    assert_eq!(width_of(&page, "tags"), glyphs(4));
+}
+
+#[test]
+fn a_row_too_narrow_for_its_items_does_not_overlap_them() {
+    for justify in ["space-between", "space-around", "space-evenly"] {
+        let page = Parsed::new(
+            &format!("#row {{ display: flex; width: 20px; justify-content: {justify}; }}"),
+            "<div id=row><a id=a>abcdef</a><a id=b>abcdef</a></div>",
+        );
+
+        assert_eq!(page.element("a").content().min_x(), au(0), "{justify}");
+        assert_eq!(
+            page.element("b").content().min_x(),
+            page.element("a").content().max_x(),
+            "{justify}"
+        );
+    }
+}

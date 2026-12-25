@@ -37,8 +37,8 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   round, #63, #64; `11` per-line inline fragments #134, `12` body-of-root and scroll-container facts #135, `13` `inline`
   as the initial `display` #136, `14` `<br>` #82, `15` the `NaturalSizes` port and replaced-element sizing #83,
   ADR-0028; `19` `medium` initial border width and per-side border shorthands #65, `20` no layout nesting ceiling #167,
-  `21` anonymous flex text items #234, `22` content-based flex item sizes #441; `16`–`18` were never published). Frozen at integration point `I3`:
-  `docs/architecture/style-cascade-port-contract.md`.
+  `21` anonymous flex text items #234, `22` content-based flex item sizes #441; `16`–`18` were never published). Frozen
+  at integration point `I3`: `docs/architecture/style-cascade-port-contract.md`.
 - **B5 — `core/html`**: HTML5 tokenizer + `TreeSink`/`TokenSink` ports (PRD-008) — WHATWG §13.2.5 state machine for the
   states a real document uses, `<script>`/`<style>` raw-text mode, minimal tag-omission rules.
   `core/html/tests/data/MANIFEST.md` + `manifest_runner.rs` mirror B1's two-way consistency gate.

@@ -733,6 +733,15 @@ fn justify_offsets(justify: JustifyContent, leftover: Au, count: usize) -> (Au, 
         return (Au::ZERO, no_gaps);
     }
     match justify {
+        // With no room the `space-*` values fall back to `safe flex-start` or
+        // `safe center` (CSS Flexbox L1 §8.2): both start at the main start.
+        JustifyContent::SpaceBetween
+        | JustifyContent::SpaceAround
+        | JustifyContent::SpaceEvenly
+            if leftover < Au::ZERO =>
+        {
+            (Au::ZERO, no_gaps)
+        }
         JustifyContent::FlexStart => (Au::ZERO, no_gaps),
         JustifyContent::FlexEnd => (leftover, no_gaps),
         JustifyContent::Center => (center_share(leftover), no_gaps),

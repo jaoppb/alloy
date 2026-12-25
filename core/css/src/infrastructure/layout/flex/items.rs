@@ -15,6 +15,7 @@ use crate::domain::computed::sizing::{BoxSizing, Sizing};
 use crate::domain::computed::style::ComputedStyle;
 use crate::domain::dom_snapshot::SnapshotId;
 use crate::domain::error::{CssError, CssStage};
+use crate::domain::replaced::DeclaredSize;
 use crate::domain::styled_tree::StyledNode;
 use crate::infrastructure::layout::block::is_scroll_container;
 use crate::infrastructure::layout::box_model::{self, BoxMetrics};
@@ -22,6 +23,7 @@ use crate::infrastructure::layout::context::{BlockInput, BlockResult};
 use crate::infrastructure::layout::driver::{Request, Step};
 use crate::infrastructure::layout::flex_children::FlexChild;
 use crate::infrastructure::layout::inline::TextSequence;
+use crate::infrastructure::layout::replaced::{OwnBox, ReplacedBox};
 
 /// What an item holds: an element's box, or an anonymous run of text.
 #[derive(Clone)]
@@ -183,8 +185,8 @@ fn column_item<M: TextMeasurer>(
         let input = column_input(flex_ctx, cross_width);
         return Ok(Step::Need(Request::Remembered(element.id, input)));
     };
-    let content = measured.natural_height();
     let declared = element.metrics.height();
+    let content = content_height(flex_ctx, element, cross_width, &measured);
     let basis = base_size(flex_ctx, element, declared, content);
     let floor = minimum(
         flex_ctx,
@@ -197,6 +199,22 @@ fn column_item<M: TextMeasurer>(
     item.cross_width = cross_width;
     item.measured = Some(measured);
     Ok(Step::Done(item))
+}
+
+/// How tall a `column` item's content is. A replaced box's follows from its
+/// resource at the item's width, not from the `height` it declares (CSS Flexbox
+/// L1 §4.5).
+fn content_height<M: TextMeasurer>(
+    flex_ctx: FlexContext<'_, M>,
+    element: Element<'_>,
+    cross_width: Option<Au>,
+    measured: &BlockResult,
+) -> Au {
+    let width = cross_width.or_else(|| element.metrics.width());
+    let natural = DeclaredSize::new(width, None);
+    OwnBox::of(flex_ctx.context, element.node)
+        .replaced_box(natural, natural)
+        .map_or_else(|| measured.natural_height(), ReplacedBox::height)
 }
 
 /// The input a `column` item is laid out with, before its height is forced.

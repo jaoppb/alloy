@@ -36,6 +36,10 @@ pub struct Widths {
     content: Span,
     around: Au,
     declared: Option<Au>,
+    /// A replaced box with a percentage `width`: it asks no min-content width
+    /// of a container being sized (CSS Sizing 3 §5.2.1), and still is as wide
+    /// as its resource.
+    cyclic: bool,
 }
 
 /// A min-content and a max-content width.
@@ -76,9 +80,19 @@ impl Widths {
 
     /// The margin-box widths this box asks of its container.
     pub fn outer(self) -> Span {
-        self.declared
-            .map_or(self.content, Span::exactly)
-            .plus(self.around)
+        self.asked().plus(self.around)
+    }
+
+    /// The content widths the box asks of a container that is being sized.
+    fn asked(self) -> Span {
+        let span = self.declared.map_or(self.content, Span::exactly);
+        if !self.cyclic {
+            return span;
+        }
+        Span {
+            min: Au::ZERO,
+            ..span
+        }
     }
 
     /// The shrink-to-fit content width in `available` (CSS 2.1 §10.3.5).
@@ -94,6 +108,7 @@ pub struct WidthsFrame {
     around: Au,
     declared: Option<Au>,
     content: Span,
+    cyclic: bool,
     work: Work,
 }
 
@@ -146,6 +161,7 @@ impl WidthsFrame {
                 .saturating_add(metrics.inner_horizontal()),
             declared: definite_width(style, metrics),
             content: Span::default(),
+            cyclic: false,
             work: Work::Nothing,
         };
         frame.plan(context, node, metrics)?;
@@ -165,18 +181,13 @@ impl WidthsFrame {
             return Ok(());
         }
         let authored = DeclaredSize::new(self.declared, metrics.height());
-        if let Some(replaced) = OwnBox::of(context, node).replaced_box(authored, authored) {
-            // A percentage-sized replaced box may shrink to nothing.
-            let percentage = self.declared.is_none() && !style.width().is_auto();
-            self.content = Span {
-                min: if percentage {
-                    Au::ZERO
-                } else {
-                    replaced.width()
-                },
-                max: replaced.width(),
-            };
-            self.declared = None;
+        // Its content width is what the resource gives, at any declared height:
+        // the declared width stays apart, so an automatic minimum is the
+        // smaller of the two (CSS Flexbox L1 §4.5).
+        let natural = DeclaredSize::new(None, metrics.height());
+        if let Some(replaced) = OwnBox::of(context, node).replaced_box(natural, authored) {
+            self.content = Span::exactly(replaced.width());
+            self.cyclic = self.declared.is_none() && !style.width().is_auto();
             return Ok(());
         }
         self.work = if style.display() == Display::Flex {
@@ -225,6 +236,7 @@ impl WidthsFrame {
                 content: self.content,
                 around: self.around,
                 declared: self.declared,
+                cyclic: self.cyclic,
             },
         );
         Ok(Step::Done(()))
@@ -330,7 +342,7 @@ fn contribution(
     }
     let font_size = box_model::font_size_of(style, parent_font_size);
     let metrics = box_model::resolve(style, font_size, Au::ZERO)?;
-    let mut inner = widths.declared.map_or(widths.content, Span::exactly);
+    let mut inner = widths.asked();
     let flex = style.flex();
     if let Some(basis) = definite_length(flex.basis(), style, metrics, font_size) {
         if flex.shrink() == FlexFactor::ZERO {

@@ -286,6 +286,7 @@ is laid out as that text.
 | `srcset` / `sizes`, image density                                   | one image pixel is one CSS pixel                                                                           | v0.7        |
 | clipping an `alt` text to a sized box; the broken-image icon        | a long `alt` overflows the box the `width` / `height` give it; an unavailable image without `alt` is empty | v0.7        |
 | `min-width` / `max-width` constraints on the natural size (§10.4)   | not applied to a replaced box                                                                              | v0.7        |
+| an image stretched in a `row` with a definite height (CSS Flexbox L1 §9.2 step 3) | its main size stays the natural width; the ratio is not applied to the stretched height | v0.7 |
 | a natural ratio with no natural size (an SVG with only a `viewBox`) | the default object size                                                                                    | v0.7        |
 | an `<object>` with no usable resource represents its children (HTML §15.4.6) | an unavailable `<object>` takes the 300×150 default object size and its fallback content is not laid out | v0.7        |
 

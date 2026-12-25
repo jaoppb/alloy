@@ -631,3 +631,28 @@ fn an_item_holding_an_image_is_as_wide_as_the_image() {
     assert_eq!(laid.content_px("img"), (200, 100));
     assert_eq!(laid.box_of("section").content().min_x(), px(200));
 }
+
+#[test]
+fn an_image_wider_than_its_row_shrinks_to_it() {
+    let laid = flex_image("width:100px;align-items:flex-start", "width:400px");
+
+    assert_eq!(laid.content_px("img").0, 200);
+}
+
+#[test]
+fn a_percentage_width_image_keeps_its_natural_size_as_its_minimum() {
+    let body = "<div style=\"display:flex;width:300px;align-items:flex-start\">\
+                <img style=\"width:50%\"><div style=\"width:600px;min-width:600px\"></div></div>";
+    let laid = Laid::with_resources(body, Resources::default().with("img", loaded(30, 20)));
+
+    assert_eq!(laid.content_px("img").0, 30);
+}
+
+#[test]
+fn a_column_image_item_shrinks_past_its_declared_height_to_its_natural_one() {
+    let body = "<div style=\"display:flex;flex-direction:column;height:60px;align-items:flex-start\">\
+                <img style=\"height:120px\"></div>";
+    let laid = Laid::with_resources(body, Resources::default().with("img", loaded(30, 20)));
+
+    assert_eq!(laid.content_px("img").1, 60);
+}
