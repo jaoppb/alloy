@@ -35,7 +35,8 @@ use crate::domain::styled_tree::{StyledNode, StyledTree};
 use crate::domain::viewport::ViewportConstraints;
 use crate::infrastructure::layout::box_model::{self, BoxMetrics, DEFAULT_FONT_SIZE};
 use crate::infrastructure::layout::context::{
-    BlockInput, BlockResult, BorderBoxSize, ContainingBlock, ContentFlow, LayoutContext,
+    BlockInput, BlockResult, BorderBoxSize, ContainingBlock, ContentFlow, DeclaredHeight,
+    LayoutContext,
 };
 use crate::infrastructure::layout::driver::{self, Request, Step};
 use crate::infrastructure::layout::fragment::{Fragment, Fragments, rect_at};
@@ -181,6 +182,10 @@ impl<'tree, M: TextMeasurer> BoxFrame<'tree, M> {
         let font_size = box_model::font_size_of(style, context.fonts(input.parent_font_size()));
         let metrics =
             box_model::resolve(style, context.fonts(font_size), input.containing_width())?;
+        let metrics = match input.declared_height() {
+            DeclaredHeight::Applied => metrics,
+            DeclaredHeight::Ignored => metrics.without_height(),
+        };
         let authored = DeclaredSize::new(metrics.width(), metrics.height());
         // A size forced on a replaced box carries its ratio to the other axis.
         let forced = DeclaredSize::new(

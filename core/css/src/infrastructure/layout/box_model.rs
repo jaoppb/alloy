@@ -62,6 +62,14 @@ impl BoxMetrics {
         self.height.map(|height| self.limits.height.clamp(height))
     }
 
+    /// The same box with its declared `height` read as `auto`.
+    pub const fn without_height(self) -> Self {
+        Self {
+            height: None,
+            ..self
+        }
+    }
+
     /// Which margins are `auto`.
     pub const fn auto_margins(self) -> LengthEdges<bool> {
         self.auto_margins

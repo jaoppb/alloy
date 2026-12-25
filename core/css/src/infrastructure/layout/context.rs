@@ -46,6 +46,16 @@ pub struct ItemKey {
     parent_font_size: Au,
     forced_content_width: Option<Au>,
     forced_content_height: Option<Au>,
+    declared_height: DeclaredHeight,
+}
+
+/// Whether a box is laid out with the `height` it declares, or as if that were
+/// `auto` — how a flex container asks how tall an item's content is when the
+/// height plays no part in the item's flex basis (CSS Flexbox L1 §9.2 step 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DeclaredHeight {
+    Applied,
+    Ignored,
 }
 
 /// Whether a box's own result depends on its containing block's height — only a
@@ -67,6 +77,7 @@ impl ItemKey {
             parent_font_size: input.parent_font_size(),
             forced_content_width: input.forced_content_width(),
             forced_content_height: input.forced_content_height(),
+            declared_height: input.declared_height(),
         }
     }
 }
@@ -175,6 +186,7 @@ pub struct BlockInput {
     parent_font_size: Au,
     forced_content_height: Option<Au>,
     forced_content_width: Option<Au>,
+    declared_height: DeclaredHeight,
 }
 
 impl BlockInput {
@@ -184,6 +196,15 @@ impl BlockInput {
             parent_font_size,
             forced_content_height: None,
             forced_content_width: None,
+            declared_height: DeclaredHeight::Applied,
+        }
+    }
+
+    /// The same input with the box's own `height` read as `auto`.
+    pub const fn without_declared_height(self) -> Self {
+        Self {
+            declared_height: DeclaredHeight::Ignored,
+            ..self
         }
     }
 
@@ -240,6 +261,10 @@ impl BlockInput {
 
     pub const fn forced_content_width(self) -> Option<Au> {
         self.forced_content_width
+    }
+
+    pub const fn declared_height(self) -> DeclaredHeight {
+        self.declared_height
     }
 }
 
