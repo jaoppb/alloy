@@ -4,7 +4,7 @@
 use crate::domain::computed::flex::{FlexDirection, FlexFactor, FlexOrder, FlexWrap};
 use crate::domain::computed::sizing::Sizing;
 use crate::domain::length::Length;
-use crate::infrastructure::parser::token::Token;
+use crate::infrastructure::parser::token::{NumericType, Token};
 use crate::infrastructure::parser::values::{
     integer_value, parse_flex_direction, parse_flex_factor, parse_flex_wrap, parse_sizing,
 };
@@ -63,7 +63,7 @@ fn single_factor(token: &Token) -> Option<FlexFactor> {
 
 /// A `flex-basis`, which is never negative.
 fn basis(token: &Token) -> Option<Sizing> {
-    if matches!(token, Token::Dimension(magnitude, _) | Token::Percentage(magnitude) if *magnitude < 0.0)
+    if matches!(token, Token::Dimension(magnitude, _, _) | Token::Percentage(magnitude) if *magnitude < 0.0)
     {
         return None;
     }
@@ -90,7 +90,7 @@ fn basis_last(tokens: &[Token]) -> Option<Flexibility> {
 fn basis_first(tokens: &[Token]) -> Option<Flexibility> {
     let (first, rest) = tokens.split_first()?;
     // No factor precedes it, so a number here is not a basis.
-    if matches!(first, Token::Number(_)) {
+    if matches!(first, Token::Number(..)) {
         return None;
     }
     Some(Flexibility::new(factors(rest)?, basis(first)?))
@@ -122,7 +122,7 @@ fn flow_pair(direction: &Token, wrap: &Token) -> Option<(FlexDirection, FlexWrap
 /// `order` (§5.4): one integer.
 #[must_use]
 pub fn parse_order(tokens: &[Token]) -> Option<FlexOrder> {
-    let [Token::Number(value)] = tokens else {
+    let [Token::Number(value, NumericType::Integer)] = tokens else {
         return None;
     };
     integer_value(*value).map(FlexOrder::new)

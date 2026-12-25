@@ -6,7 +6,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::float_cmp)]
 
 use css::{
-    Origin, ParseNotes, StyleSheetSet, Token, parse_inline_style, parse_stylesheet, tokenize,
+    NumericType, Origin, ParseNotes, StyleSheetSet, Token, parse_inline_style, parse_stylesheet,
+    tokenize,
 };
 
 /// Every token of `source`, with whitespace runs dropped — what a grammar
@@ -145,25 +146,25 @@ fn numbers_dimensions_and_percentages_are_distinguished() {
     assert_eq!(
         significant_tokens("0 1.5 -3 +2 1e2 -1.5e-2"),
         vec![
-            Token::Number(0.0),
-            Token::Number(1.5),
-            Token::Number(-3.0),
-            Token::Number(2.0),
-            Token::Number(100.0),
-            Token::Number(-0.015),
+            Token::Number(0.0, NumericType::Integer),
+            Token::Number(1.5, NumericType::Number),
+            Token::Number(-3.0, NumericType::Integer),
+            Token::Number(2.0, NumericType::Integer),
+            Token::Number(100.0, NumericType::Number),
+            Token::Number(-0.015, NumericType::Number),
         ]
     );
     assert_eq!(
         significant_tokens("16px 1.2em 50%"),
         vec![
-            Token::Dimension(16.0, "px".to_owned()),
-            Token::Dimension(1.2, "em".to_owned()),
+            Token::Dimension(16.0, NumericType::Integer, "px".to_owned()),
+            Token::Dimension(1.2, NumericType::Number, "em".to_owned()),
             Token::Percentage(50.0),
         ]
     );
     assert_eq!(
         significant_tokens(".5px"),
-        vec![Token::Dimension(0.5, "px".to_owned())],
+        vec![Token::Dimension(0.5, NumericType::Number, "px".to_owned())],
         "a leading `.` starts a number when a digit follows"
     );
 }
@@ -445,4 +446,15 @@ fn an_inline_block_drops_an_unsupported_property_and_keeps_the_rest() {
     let block = parse_inline_style("float: left; color: red");
     assert_eq!(block.len(), 1);
     assert!(block.last_of("color").is_some());
+}
+
+/// A declaration's value is rebuilt from its tokens, so a number that is not an
+/// integer must not come back as one.
+#[test]
+fn a_number_reads_back_with_the_type_it_was_written_in() {
+    for source in ["1.0", "1e2", "2.0n", "-3", "4px", "1.5"] {
+        let tokens = significant_tokens(source);
+        let rebuilt: String = tokens.iter().map(ToString::to_string).collect();
+        assert_eq!(significant_tokens(&rebuilt), tokens, "{source} → {rebuilt}");
+    }
 }

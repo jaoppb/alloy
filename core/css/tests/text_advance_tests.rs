@@ -14,6 +14,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::float_cmp)]
 
+use css::NumericType;
 use css::domain::color::CssColor;
 use css::domain::computed::text_advance::{
     FontStyle, FontWeight, LetterSpacing, LineHeight, LineHeightFactor, LineHeightPercentage,
@@ -139,14 +140,17 @@ fn font_weight_parsing() {
         Some(FontWeight::BOLD)
     );
     assert_eq!(
-        parse_font_weight(&[Token::Number(300.0)]),
+        parse_font_weight(&[Token::Number(300.0, NumericType::Integer)]),
         Some(FontWeight::LIGHT)
     );
     assert_eq!(
-        parse_font_weight(&[Token::Number(700.0)]),
+        parse_font_weight(&[Token::Number(700.0, NumericType::Integer)]),
         Some(FontWeight::BOLD)
     );
-    assert_eq!(parse_font_weight(&[Token::Number(1200.0)]), None);
+    assert_eq!(
+        parse_font_weight(&[Token::Number(1200.0, NumericType::Integer)]),
+        None
+    );
     assert_eq!(parse_font_weight(&[Token::Ident("italic".into())]), None);
 
     // relative parsing with parent
@@ -220,22 +224,25 @@ fn line_height_variants_resolution_and_parsing() {
         Some(LineHeight::Normal)
     );
     assert_eq!(
-        parse_line_height(&[Token::Dimension(20.0, "px".into())]),
+        parse_line_height(&[Token::Dimension(20.0, NumericType::Number, "px".into())]),
         Some(LineHeight::Length(Length::Pixels(20.0)))
     );
     assert_eq!(
-        parse_line_height(&[Token::Number(1.5)]),
+        parse_line_height(&[Token::Number(1.5, NumericType::Number)]),
         Some(LineHeight::Number(LineHeightFactor::new(1.5)))
     );
     assert_eq!(
-        parse_line_height(&[Token::Number(0.0)]),
+        parse_line_height(&[Token::Number(0.0, NumericType::Number)]),
         Some(LineHeight::Length(Length::ZERO))
     );
     assert_eq!(
         parse_line_height(&[Token::Percentage(120.0)]),
         Some(LineHeight::Percentage(LineHeightPercentage::new(120.0)))
     );
-    assert_eq!(parse_line_height(&[Token::Number(-1.0)]), None);
+    assert_eq!(
+        parse_line_height(&[Token::Number(-1.0, NumericType::Number)]),
+        None
+    );
 }
 
 // -----------------------------------------------------------------------------
@@ -269,7 +276,7 @@ fn letter_and_word_spacing() {
         Some(LetterSpacing::Normal)
     );
     assert_eq!(
-        parse_letter_spacing(&[Token::Dimension(3.0, "px".into())]),
+        parse_letter_spacing(&[Token::Dimension(3.0, NumericType::Number, "px".into())]),
         Some(LetterSpacing::Length(Length::Pixels(3.0)))
     );
 
@@ -278,7 +285,7 @@ fn letter_and_word_spacing() {
         Some(WordSpacing::Normal)
     );
     assert_eq!(
-        parse_word_spacing(&[Token::Dimension(5.0, "px".into())]),
+        parse_word_spacing(&[Token::Dimension(5.0, NumericType::Number, "px".into())]),
         Some(WordSpacing::Length(Length::Pixels(5.0)))
     );
 }
@@ -553,7 +560,12 @@ fn text_advance_style_cascade_apply_and_reset() {
     let mut style = TextAdvanceStyle::initial();
 
     // apply font-weight
-    style = apply_at_root(style, "font-weight", &[Token::Number(600.0)]).unwrap();
+    style = apply_at_root(
+        style,
+        "font-weight",
+        &[Token::Number(600.0, NumericType::Integer)],
+    )
+    .unwrap();
     assert_eq!(style.font_weight(), FontWeight::SEMI_BOLD);
 
     // apply font-style
@@ -561,7 +573,12 @@ fn text_advance_style_cascade_apply_and_reset() {
     assert_eq!(style.font_style(), FontStyle::Italic);
 
     // apply line-height
-    style = apply_at_root(style, "line-height", &[Token::Number(1.6)]).unwrap();
+    style = apply_at_root(
+        style,
+        "line-height",
+        &[Token::Number(1.6, NumericType::Number)],
+    )
+    .unwrap();
     assert_eq!(
         style.line_height(),
         LineHeight::Number(LineHeightFactor::new(1.6))
@@ -571,7 +588,7 @@ fn text_advance_style_cascade_apply_and_reset() {
     style = apply_at_root(
         style,
         "letter-spacing",
-        &[Token::Dimension(1.0, "px".into())],
+        &[Token::Dimension(1.0, NumericType::Number, "px".into())],
     )
     .unwrap();
     assert_eq!(
@@ -580,7 +597,12 @@ fn text_advance_style_cascade_apply_and_reset() {
     );
 
     // apply word-spacing
-    style = apply_at_root(style, "word-spacing", &[Token::Dimension(2.0, "px".into())]).unwrap();
+    style = apply_at_root(
+        style,
+        "word-spacing",
+        &[Token::Dimension(2.0, NumericType::Number, "px".into())],
+    )
+    .unwrap();
     assert_eq!(
         style.word_spacing(),
         WordSpacing::Length(Length::Pixels(2.0))
@@ -790,7 +812,10 @@ fn bolder_and_lighter_resolve_against_the_weight_they_are_handed() {
     .unwrap();
     assert_eq!(style.font_weight(), FontWeight::BOLD);
     assert_eq!(
-        parse_font_weight_with_parent(&[Token::Number(300.0)], FontWeight::BOLD),
+        parse_font_weight_with_parent(
+            &[Token::Number(300.0, NumericType::Integer)],
+            FontWeight::BOLD
+        ),
         FontWeight::new(300)
     );
 }

@@ -1043,3 +1043,47 @@ fn each_side_shorthand_inherits_its_own_side_only() {
         assert_eq!(sides_of(&style_of(&sheet, "p")), sides, "{property}");
     }
 }
+
+// ---- <integer> (#464) ------------------------------------------------------
+
+#[test]
+fn a_number_that_is_not_written_as_an_integer_is_not_one() {
+    for not_an_integer in ["2.0", "1e2"] {
+        let sheet = format!(
+            "p {{ order: 7; z-index: 7; grid-row-start: 7 }} \
+             p {{ order: {not_an_integer}; z-index: {not_an_integer}; \
+             grid-row-start: {not_an_integer} }}"
+        );
+        let paragraph = style_of(&sheet, "p");
+        let kept = style_of("p { order: 7; z-index: 7; grid-row-start: 7 }", "p");
+        assert_eq!(
+            paragraph.flex().order(),
+            kept.flex().order(),
+            "{not_an_integer}"
+        );
+        assert_eq!(
+            paragraph.position().z_index(),
+            kept.position().z_index(),
+            "{not_an_integer}"
+        );
+        assert_eq!(paragraph.grid(), kept.grid(), "{not_an_integer}");
+    }
+}
+
+/// The type survives substitution; an invalid result is then `unset`, not the
+/// earlier declaration (CSS Variables L1 §3).
+#[test]
+fn a_substituted_number_that_is_not_an_integer_is_invalid_at_computed_value_time() {
+    let paragraph = style_of("p { --n: 3.0; order: 7; order: var(--n) }", "p");
+    assert_eq!(paragraph.flex().order(), style_of("", "p").flex().order());
+}
+
+#[test]
+fn a_fractional_nth_child_argument_drops_the_rule() {
+    for argument in ["1.0", "1e0", "0n+1.0", "1.0n"] {
+        let sheet = format!("p:nth-child({argument}) {{ color: red }}");
+        assert_ne!(style_of(&sheet, "p").color(), RED, "{argument}");
+    }
+    let sheet = "p:nth-child(1) { color: red }";
+    assert_eq!(style_of(sheet, "p").color(), RED);
+}

@@ -27,7 +27,7 @@ use crate::domain::computed::sizing::{BoxSizing, Sizing};
 use crate::domain::computed::visibility::Visibility;
 use crate::domain::declaration::DeclarationValue;
 use crate::domain::length::Length;
-use crate::infrastructure::parser::token::Token;
+use crate::infrastructure::parser::token::{NumericType, Token};
 use crate::infrastructure::parser::tokenizer::tokenize;
 
 /// A percentage's divisor, turning `50%` into the unit fraction `0.5`.
@@ -56,9 +56,9 @@ pub(crate) fn significant_tokens(source: &str) -> Vec<Token> {
 #[must_use]
 pub(crate) fn length_from_token(token: &Token) -> Option<Length> {
     match token {
-        Token::Dimension(magnitude, unit) => length_with_unit(*magnitude, unit),
+        Token::Dimension(magnitude, _, unit) => length_with_unit(*magnitude, unit),
         Token::Percentage(magnitude) => Some(Length::Percent(*magnitude)),
-        Token::Number(magnitude) if *magnitude == 0.0 => Some(Length::ZERO),
+        Token::Number(magnitude, _) if *magnitude == 0.0 => Some(Length::ZERO),
         _ => None,
     }
 }
@@ -262,7 +262,7 @@ pub(crate) fn component_values(tokens: &[Token]) -> impl Iterator<Item = &[Token
 /// `[0, 255]` component onto `Opacity`'s `[0, 1]` unit interval and back is
 /// exact for the integers this cut accepts.
 fn channel(tokens: &[Token]) -> Option<u8> {
-    let [Token::Number(value)] = tokens else {
+    let [Token::Number(value, _)] = tokens else {
         return None;
     };
     Opacity::from_unit_interval(*value / f32::from(u8::MAX)).map(Opacity::level)
@@ -271,7 +271,7 @@ fn channel(tokens: &[Token]) -> Option<u8> {
 /// The alpha component of `rgba()`: `0`–`1` as a bare number, or a percentage.
 fn alpha_channel(tokens: &[Token]) -> Option<u8> {
     match tokens {
-        [Token::Number(value)] => Opacity::from_unit_interval(*value).map(Opacity::level),
+        [Token::Number(value, _)] => Opacity::from_unit_interval(*value).map(Opacity::level),
         [Token::Percentage(value)] => {
             Opacity::from_unit_interval(*value / PERCENT_DIVISOR).map(Opacity::level)
         }
@@ -574,7 +574,7 @@ pub(crate) fn parse_align_self(tokens: &[Token]) -> Option<AlignSelf> {
 /// `flex-grow` / `flex-shrink`: one non-negative number.
 #[must_use]
 pub(crate) fn parse_flex_factor(tokens: &[Token]) -> Option<FlexFactor> {
-    let [Token::Number(value)] = tokens else {
+    let [Token::Number(value, _)] = tokens else {
         return None;
     };
     FlexFactor::new(*value)
@@ -664,7 +664,7 @@ pub(crate) fn parse_z_index(tokens: &[Token]) -> Option<ZIndex> {
     if keyword(tokens).is_some_and(|name| name == "auto") {
         return Some(ZIndex::Auto);
     }
-    let [Token::Number(value)] = tokens else {
+    let [Token::Number(value, NumericType::Integer)] = tokens else {
         return None;
     };
     integer_value(*value).map(ZIndex::Index)

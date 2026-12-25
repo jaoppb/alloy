@@ -454,7 +454,7 @@ pub use infrastructure::layout::BlockLayout;
 pub use infrastructure::mock::{MockCascadeResolver, MockLayoutEngine, MockTextMeasurer};
 pub use infrastructure::no_resources::NoResources;
 pub use infrastructure::parser::{
-    SpannedToken, Token, TokenStream, parse_inline_style, parse_media_attribute, parse_stylesheet,
-    tokenize,
+    NumericType, SpannedToken, Token, TokenStream, parse_inline_style, parse_media_attribute,
+    parse_stylesheet, tokenize,
 };
 pub use infrastructure::text_metrics::MonospaceMetrics;
