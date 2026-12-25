@@ -784,7 +784,9 @@ fn apply_deltas(bases: &[Au], deltas: &[Au]) -> Vec<Au> {
     bases
         .iter()
         .zip(deltas)
-        .map(|(base, delta)| base.saturating_add(*delta).larger(Au::ZERO))
+        // A target may go below zero: it then counts as a violation, and the
+        // clamp corrects it (CSS Flexbox L1 §9.7).
+        .map(|(base, delta)| base.saturating_add(*delta))
         .collect()
 }
 

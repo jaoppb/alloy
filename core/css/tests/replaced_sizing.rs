@@ -676,6 +676,7 @@ fn an_auto_sized_image_keeps_its_ratio_inside_its_constraints() {
         ("max-width:100px;max-height:10px", (20, 10)),
         ("max-width:40px;max-height:100px", (40, 20)),
         ("min-width:800px", (800, 400)),
+        ("min-width:800px;min-height:600px", (1200, 600)),
         ("min-height:300px", (600, 300)),
         ("max-width:100px;min-height:150px", (100, 150)),
         ("min-width:500px;max-height:100px", (500, 100)),
@@ -714,4 +715,13 @@ fn auto_margins_centre_a_block_image_but_not_an_inline_one() {
     };
     assert_eq!(left("display:block;margin:0 auto"), 200);
     assert_eq!(left("margin:0 auto"), 0);
+}
+
+#[test]
+fn a_percentage_max_width_leaves_an_image_item_its_automatic_minimum() {
+    let body = "<div style=\"display:flex;width:300px;align-items:flex-start\">\
+                <img style=\"max-width:100%\"><div style=\"width:600px\"></div></div>";
+    let laid = Laid::with_resources(body, Resources::default().with("img", loaded(120, 40)));
+
+    assert_eq!(laid.content_px("img"), (120, 40));
 }

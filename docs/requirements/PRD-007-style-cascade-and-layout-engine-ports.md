@@ -362,5 +362,6 @@ over a side's value, `Length` by default. A caller reading a margin matches on `
 heights follow `min-*` / `max-*` (CSS 2.2 §10.4, §10.7, replaced boxes keeping their ratio), flex items resolve through
 the min/max violation loop of CSS Flexbox L1 §9.7, a flex container clamped by `min-height` / `max-height` lays its
 items out against that height, `row-gap` / `column-gap` apply to flex containers, `auto` margins centre blocks and take
-free space around flex items, and an auto-height column counts its last item's trailing margin. A replacement layout
-adapter has to do the same.
+free space around flex items, and an auto-height column counts its last item's trailing margin. A last child's bottom
+margin still collapses out of a box whose `min-height` / `max-height` do not move its bottom edge, and is dropped where
+they do; a negative `min-*`, `max-*` or `gap` value is invalid. A replacement layout adapter has to do the same.

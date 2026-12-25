@@ -22,10 +22,6 @@ impl Limits {
         Self { min, max }
     }
 
-    pub const fn min(self) -> Au {
-        self.min
-    }
-
     /// `size` clamped by the maximum, then by the minimum.
     pub const fn clamp(self, size: Au) -> Au {
         let capped = match self.max {

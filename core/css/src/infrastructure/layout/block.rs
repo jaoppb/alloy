@@ -523,13 +523,18 @@ fn assemble<M: TextMeasurer>(
         CollapsedMargin::from_length(margin.top()),
         children.leading_margin(),
     );
-    let (bottom_margin, trailing_extra) = bottom_arrangement(
-        collapses_at_bottom(edges, metrics.height())
-            && metrics.limits().height.min().is_zero()
-            && child_margins.adjoin_own(),
-        CollapsedMargin::from_length(margin.bottom()),
-        children.trailing_margin(),
-    );
+    let adjoins = collapses_at_bottom(edges, metrics.height()) && child_margins.adjoin_own();
+    // The margins adjoin while the computed height is `auto` (CSS 2.2 §8.3.1).
+    // Where `min-height` / `max-height` then move the box's bottom edge, the
+    // last child's margin is dropped rather than moved past it, as browsers do.
+    let used = children.height().saturating_add(children_offset);
+    let bound = metrics.limits().height.clamp(used) != used;
+    let own_bottom = CollapsedMargin::from_length(margin.bottom());
+    let (bottom_margin, trailing_extra) = if adjoins && bound {
+        (own_bottom, Au::ZERO)
+    } else {
+        bottom_arrangement(adjoins, own_bottom, children.trailing_margin())
+    };
     let natural_height = resolved.replaced_height().unwrap_or_else(|| {
         children
             .height()

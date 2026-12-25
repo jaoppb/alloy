@@ -585,7 +585,8 @@ fn expand_single_area(
 pub fn parse_gap_component(tokens: &[Token]) -> Option<Length> {
     match tokens {
         [Token::Ident(name)] if name.eq_ignore_ascii_case("normal") => Some(Length::ZERO),
-        [single] => length_from_token(single),
+        // A negative gap is invalid (CSS Box Alignment 3 §8).
+        [single] => length_from_token(single).filter(|length| length.magnitude() >= 0.0),
         _ => None,
     }
 }

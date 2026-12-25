@@ -1005,3 +1005,38 @@ fn an_item_centres_in_a_column_with_a_min_height() {
     let body = "<div id=c><div id=a></div></div>";
     assert_eq!(rects(style, body, &["a"])[0].1, 40);
 }
+
+#[test]
+fn constraints_bind_where_items_are_measured_and_flexed() {
+    let one = "<div id=c><div id=a><div id=b></div></div></div>";
+    let column = "#c{display:flex;flex-direction:column;align-items:flex-start} #a{max-width:50px} #b{width:200px;height:10px}";
+    assert_eq!(rects(column, one, &["a"]), [(0, 0, 50, 10)]);
+    let nested = "#c{display:flex} #a{ display:flex } #b{width:200px;max-width:50px;height:10px}";
+    assert_eq!(rects(nested, one, &["a"]), [(0, 0, 50, 10)]);
+    let overflowing = "#c{display:flex;width:100px;justify-content:flex-end} \
+                       #c>div{width:80px;height:10px;flex-shrink:0} #b{margin-left:auto}";
+    assert_eq!(
+        rects(overflowing, TWO, &["a", "b"]),
+        [(-60, 0, 80, 10), (20, 0, 80, 10)]
+    );
+}
+
+#[test]
+fn a_shrink_target_below_zero_is_corrected_before_the_rest_is_shared() {
+    let style =
+        "#c{display:flex;width:60px} #c>div{width:100px;min-width:0;height:10px} #b{flex-shrink:4}";
+    assert_eq!(
+        rects(style, TWO, &["a", "b"]),
+        [(0, 0, 60, 10), (60, 0, 0, 10)]
+    );
+}
+
+#[test]
+fn negative_bounds_and_gaps_are_ignored() {
+    let style = "#c{display:flex;column-gap:20px;gap:-10px} #c>div{width:50px;height:10px} \
+                 #a{max-width:-5px;max-inline-size:-5px;min-width:-5px}";
+    assert_eq!(
+        rects(style, TWO, &["a", "b"]),
+        [(0, 0, 50, 10), (70, 0, 50, 10)]
+    );
+}

@@ -121,13 +121,23 @@ fn a_percentage_height_constraint_against_an_indefinite_height_is_ignored() {
 }
 
 #[test]
-fn min_height_keeps_the_last_childs_bottom_margin_inside() {
+fn a_min_height_that_does_not_bind_lets_the_last_childs_margin_out() {
     let laid = Laid::body(
         "<div id=a style='min-height:5px'><div style='height:10px;margin-bottom:20px'></div></div>\
          <div id=b>x</div>",
     );
-    assert_eq!(laid.height("a"), 30);
+    assert_eq!(laid.height("a"), 10);
     assert_eq!(laid.top("b"), 30);
+}
+
+#[test]
+fn a_min_height_that_binds_drops_the_last_childs_margin() {
+    let laid = Laid::body(
+        "<div id=a style='min-height:50px'><div style='height:20px;margin-bottom:16px'></div></div>\
+         <div id=b>x</div>",
+    );
+    assert_eq!(laid.height("a"), 50);
+    assert_eq!(laid.top("b"), 50);
 }
 
 #[test]

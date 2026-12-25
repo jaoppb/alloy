@@ -680,5 +680,8 @@ pub(crate) fn parse_constraint_sizing(tokens: &[Token]) -> Option<Sizing> {
     if keyword(tokens).is_some_and(|name| name == "auto" || name == "none") {
         return Some(Sizing::Auto);
     }
-    parse_length(tokens).map(Sizing::Fixed)
+    // Negative `min-*` / `max-*` values are invalid (CSS Sizing 3 §3).
+    parse_length(tokens)
+        .filter(|length| length.magnitude() >= 0.0)
+        .map(Sizing::Fixed)
 }

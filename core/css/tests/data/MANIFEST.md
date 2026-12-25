@@ -74,7 +74,7 @@ declaration naming anything else is dropped on its own, with a note, leaving the
 | `z-index`                    | P1    | `auto` (initial) or an integer level                                                                                                                                                       |
 | `min-width`                  | P1    | `auto` (initial) or a `Sizing` length/percentage; clamps blocks, inline-blocks, replaced boxes and flex items (CSS 2.2 §10.4) |
 | `max-width`                  | P1    | `auto`/`none` (initial) or a `Sizing` length/percentage; as `min-width`, which wins over it |
-| `min-height`                 | P1    | `auto` (initial) or a `Sizing` length/percentage (CSS 2.2 §10.7); a percentage is ignored against an indefinite height (#195) |
+| `min-height`                 | P1    | `auto` (initial) or a `Sizing` length/percentage (CSS 2.2 §10.7); a percentage is ignored, outside flex items of a `column` of definite height (#195) |
 | `max-height`                 | P1    | `auto`/`none` (initial) or a `Sizing` length/percentage; as `min-height`, which wins over it |
 | `overflow`                   | P1    | 1–2 component shorthand (`visible`, `hidden`, `clip`, `scroll`, `auto`)                                                                                                                    |
 | `overflow-x`                 | P1    | `visible` (initial) / `hidden` / `clip` / `scroll` / `auto`                                                                                                                                |
@@ -206,7 +206,8 @@ clamp used sizes, keeping a replaced box's ratio where it can (§10.4).
 | -------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ----------- |
 | the used value of a flex item's `auto` margin in the layout box      | the item is placed by it, but `LayoutBox::margin` reports 0                  | v0.7        |
 | an over-constrained box in an `rtl` containing block (§10.3.3)       | as in `ltr`: it overflows to the right                                       | v0.7        |
-| percentage `min-height` / `max-height` against an indefinite height  | ignored; flex items in a `column` of definite height do resolve them         | #195        |
+| percentage `min-height` / `max-height`, against a definite height too | ignored; flex items in a `column` of definite height do resolve them        | #195        |
+| percentages inside a height that only `min-height` / `max-height`, or an outer `column`'s flexing, gave a flex container | they resolve against it, although CSS Flexbox L1 §9.8 treats it as indefinite; `flex: 1` there splits the height instead of following the content | v0.7 |
 
 ### Inline formatting simplifications
 

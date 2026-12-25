@@ -215,7 +215,8 @@ pub fn width_limits(
 }
 
 /// `min-height` / `max-height` as content sizes. A percentage behaves as no
-/// boundary: no containing block height is definite here (CSS 2.2 §10.7).
+/// boundary, even against a definite containing block height, which CSS 2.2
+/// §10.7 would resolve it against (#195).
 fn height_limits(style: &ComputedStyle, fonts: FontContext, edges: BoxEdges) -> Limits {
     let constraints = style.constraints();
     let resolve = |sizing| {

@@ -63,7 +63,7 @@ fn apply_sizing(
     property: &str,
     tokens: &[Token],
 ) -> Option<ComputedStyle> {
-    let size = parse_sizing(tokens)?;
+    let size = parse_logical_size(property, tokens)?;
     match (property, context.map_axis(LogicalAxis::Inline)) {
         ("inline-size", PhysicalAxis::Horizontal) | ("block-size", PhysicalAxis::Vertical) => {
             Some(style.clone().with_width(size))
@@ -73,6 +73,15 @@ fn apply_sizing(
         }
         _ => apply_sizing_constraint(style, context, property, size),
     }
+}
+
+/// A flow-relative size. A negative `min-*` / `max-*` value is invalid (CSS
+/// Sizing 3 §3), so its declaration is dropped.
+fn parse_logical_size(property: &str, tokens: &[Token]) -> Option<Sizing> {
+    let size = parse_sizing(tokens)?;
+    let bound = property.starts_with("min-") || property.starts_with("max-");
+    let negative = matches!(size, Sizing::Fixed(length) if length.magnitude() < 0.0);
+    (!(bound && negative)).then_some(size)
 }
 
 fn apply_sizing_constraint(
@@ -412,7 +421,7 @@ fn apply_mode_or_direction_to_logical(
 }
 
 fn apply_sizing_to_logical(logical: &mut LogicalStyle, property: &str, tokens: &[Token]) -> bool {
-    let Some(size) = parse_sizing(tokens) else {
+    let Some(size) = parse_logical_size(property, tokens) else {
         return false;
     };
     let sizing = logical.sizing();
