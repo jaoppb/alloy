@@ -6,7 +6,7 @@ use dom::DomTree;
 use graphics::{Framebuffer, ImageId};
 use network::Url;
 
-use crate::domain::{ImageStore, SubresourceRequest, Subresources};
+use crate::domain::{ImageBudgetExceeded, ImageStore, SubresourceRequest, Subresources};
 
 /// A DOM tree, the base URL its relative references resolve against, and the
 /// sheets fetched and images requested for it. A new document starts from none
@@ -76,8 +76,16 @@ impl Document {
     }
 
     /// Records `id`'s decoded pixels.
-    pub fn insert_image(&mut self, id: ImageId, frame: Framebuffer) {
-        self.images.insert(id, frame);
+    ///
+    /// # Errors
+    ///
+    /// [`ImageBudgetExceeded`] when the page's images have no room for them.
+    pub fn insert_image(
+        &mut self,
+        id: ImageId,
+        frame: Framebuffer,
+    ) -> Result<(), ImageBudgetExceeded> {
+        self.images.insert(id, frame)
     }
 
     /// Records that `id` will never be decoded (issue #83): its `<img>` may

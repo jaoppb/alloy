@@ -612,7 +612,7 @@ fn render_with_decoded_images(
     let mut images = ImageStore::new();
     for request in &found {
         if let SubresourceRequest::Image(image) = request {
-            images.insert(image.id(), pixels.clone());
+            images.insert(image.id(), pixels.clone()).unwrap();
         }
     }
     let surface = graphics::SurfaceSize::new(20, 20).unwrap();

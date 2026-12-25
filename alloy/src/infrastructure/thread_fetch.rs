@@ -1,28 +1,89 @@
-//! [`FetchExecutor`] with one `std::thread` per fetch (`ADR-0019`).
+//! [`FetchExecutor`] on a fixed pool of `std::thread` workers (`ADR-0019`).
 //!
 //! Blocking I/O runs off the loop's thread and reports back over the
-//! [`FetchOutbox`]; no async runtime, no pool, no cancellation — a superseded
-//! navigation's thread runs to completion and its result is dropped on arrival
-//! by `NavigationId` (#110 non-goals).
+//! [`FetchOutbox`]; no async runtime. The pool bounds the threads, sockets and
+//! response bodies a page can hold at once, whatever it references (#204).
+//! There is no cancellation: a running fetch finishes and its superseded result
+//! is dropped on arrival by `NavigationId`; a superseded job still queued is
+//! discarded without starting.
 
 use std::any::Any;
+use std::io;
+use std::iter;
+use std::marker::PhantomData;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 use std::thread;
 
-use browser::{FetchFailure, FetchPayload, FetchRequest, FetchResult, NavigationId};
+use browser::{
+    FetchFailure, FetchPayload, FetchRequest, FetchResult, NavigationId, SubresourceRequest,
+};
 use network::{HttpTransport, RequestPolicy};
 
+use super::fetch_queue::{FetchJob, SharedQueue, WorkerRole};
 use super::http_fetch::HttpFetcher;
 use super::png_decoder::PngImageDecoder;
 use crate::application::fetch_channel::{FetchInbox, FetchOutbox, fetch_channel};
 use crate::application::ports::{FetchExecutor, ImageDecoder};
 
-/// Runs every fetch on its own thread over a shared [`HttpFetcher`].
+/// Workers that take any fetch.
+///
+/// Six is the count browsers open to one host; here it is the total for all
+/// hosts and pages. A busy worker can hold a wire body, its decompressed form
+/// (`network::WireLimits`) and a decoded image at once.
+pub const GENERAL_FETCH_WORKERS: usize = 6;
+
+/// Workers that take only stylesheets, so slow images cannot leave a page
+/// unstyled.
+pub const STYLESHEET_FETCH_WORKERS: usize = 1;
+
+/// Workers that take only documents, so leaving a page does not wait behind its
+/// subresources.
+///
+/// At most `GENERAL_FETCH_WORKERS + STYLESHEET_FETCH_WORKERS +
+/// DOCUMENT_FETCH_WORKERS` fetch threads are ever alive.
+pub const DOCUMENT_FETCH_WORKERS: usize = 1;
+
+/// Runs fetches on a fixed pool of threads over a shared [`HttpFetcher`].
 pub struct ThreadFetchExecutor<T, P, D> {
-    fetcher: Arc<HttpFetcher<T, P, D>>,
+    queue: Arc<SharedQueue>,
+    crew: Crew,
     outbox: FetchOutbox,
+    fetcher: PhantomData<Parts<T, P, D>>,
 }
+
+/// What the workers fetch with, named without owning it.
+type Parts<T, P, D> = fn() -> (T, P, D);
+
+/// Which kinds of work have at least one worker: the OS may refuse a thread.
+#[derive(Clone, Copy, Debug, Default)]
+struct Crew {
+    general: bool,
+    stylesheets: bool,
+    documents: bool,
+}
+
+impl Crew {
+    const fn hire(&mut self, role: WorkerRole) {
+        match role {
+            WorkerRole::General => self.general = true,
+            WorkerRole::Stylesheets => self.stylesheets = true,
+            WorkerRole::Documents => self.documents = true,
+        }
+    }
+
+    const fn can_run(self, request: &FetchRequest) -> bool {
+        match request {
+            FetchRequest::Document(_) => self.general || self.documents,
+            FetchRequest::Subresource(SubresourceRequest::Stylesheet(_)) => {
+                self.general || self.stylesheets
+            }
+            FetchRequest::Subresource(SubresourceRequest::Image(_)) => self.general,
+        }
+    }
+}
+
+type WorkerBody = Box<dyn FnOnce() + Send>;
 
 impl<T, P> ThreadFetchExecutor<T, P, PngImageDecoder>
 where
@@ -45,43 +106,94 @@ where
     P: RequestPolicy + 'static,
     D: ImageDecoder,
 {
-    /// An executor reporting on `outbox`.
+    /// An executor reporting on `outbox`. Its workers start now and leave when
+    /// it is dropped.
     #[must_use]
     pub fn new(transport: T, policy: P, decoder: D, outbox: FetchOutbox) -> Self {
+        let fetcher = HttpFetcher::new(transport, policy, decoder);
+        Self::staffed(fetcher, outbox, spawn_thread)
+    }
+
+    fn staffed(
+        fetcher: HttpFetcher<T, P, D>,
+        outbox: FetchOutbox,
+        mut spawn: impl FnMut(WorkerBody) -> io::Result<()>,
+    ) -> Self {
+        let fetcher = Arc::new(fetcher);
+        let queue = Arc::new(SharedQueue::default());
+        let mut crew = Crew::default();
+        let roles = iter::repeat_n(WorkerRole::General, GENERAL_FETCH_WORKERS)
+            .chain(iter::repeat_n(
+                WorkerRole::Stylesheets,
+                STYLESHEET_FETCH_WORKERS,
+            ))
+            .chain(iter::repeat_n(
+                WorkerRole::Documents,
+                DOCUMENT_FETCH_WORKERS,
+            ));
+        for role in roles {
+            let queue = Arc::clone(&queue);
+            let fetcher = Arc::clone(&fetcher);
+            let outbox = outbox.clone();
+            let body = Box::new(move || work(&queue, role, &fetcher, &outbox));
+            match spawn(body) {
+                Ok(()) => crew.hire(role),
+                Err(error) => tracing::error!(%error, ?role, "could not start a fetch thread"),
+            }
+        }
         Self {
-            fetcher: Arc::new(HttpFetcher::new(transport, policy, decoder)),
+            queue,
+            crew,
             outbox,
+            fetcher: PhantomData,
         }
     }
 }
 
-impl<T, P, D> FetchExecutor for ThreadFetchExecutor<T, P, D>
-where
-    T: HttpTransport + 'static,
-    P: RequestPolicy + 'static,
-    D: ImageDecoder,
-{
+impl<T, P, D> FetchExecutor for ThreadFetchExecutor<T, P, D> {
     fn execute(&self, request: FetchRequest, navigation: NavigationId) {
-        // Shared only so a refused spawn, which consumes the job, can still answer the request.
-        let request = Arc::new(request);
-        let job = {
-            let fetcher = Arc::clone(&self.fetcher);
-            let outbox = self.outbox.clone();
-            let request = Arc::clone(&request);
-            move || {
-                let payload = fetch_reporting_panics(&fetcher, &request, navigation);
-                outbox.send(FetchResult::new(navigation, payload));
-            }
-        };
-        let spawned = thread::Builder::new()
-            .name("alloy-fetch".to_owned())
-            .spawn(job);
-        if let Err(error) = spawned {
-            // The OS refused a thread: say so on the page instead of aborting the loop.
-            tracing::error!(%error, %navigation, url = %request.url(), "could not start a fetch thread");
+        if !self.crew.can_run(&request) {
+            // No thread to run it: say so on the page instead of loading forever.
+            tracing::error!(%navigation, url = %request.url(), "no fetch thread for this request");
             let payload = request.failed(page_not_loaded());
             self.outbox.send(FetchResult::new(navigation, payload));
+            return;
         }
+        self.queue.push(FetchJob {
+            request,
+            navigation,
+        });
+    }
+}
+
+impl<T, P, D> Drop for ThreadFetchExecutor<T, P, D> {
+    // Not joined: a running fetch may take the whole exchange deadline.
+    fn drop(&mut self) {
+        self.queue.close();
+    }
+}
+
+fn spawn_thread(body: WorkerBody) -> io::Result<()> {
+    thread::Builder::new()
+        .name("alloy-fetch".to_owned())
+        .spawn(body)
+        .map(drop)
+}
+
+/// One worker's life: run jobs until the queue closes.
+fn work<T, P, D>(
+    queue: &SharedQueue,
+    role: WorkerRole,
+    fetcher: &HttpFetcher<T, P, D>,
+    outbox: &FetchOutbox,
+) where
+    T: HttpTransport,
+    P: RequestPolicy,
+    D: ImageDecoder,
+{
+    while let Some(job) = queue.next(role) {
+        let payload = fetch_reporting_panics(fetcher, &job.request, job.navigation);
+        outbox.send(FetchResult::new(job.navigation, payload));
     }
 }
 
@@ -94,7 +206,7 @@ fn page_not_loaded() -> FetchFailure {
 /// Fetches `request`, turning a panic into a failed payload.
 ///
 /// A worker nobody joins would otherwise die silently: no result would ever
-/// reach the loop and the page would stay "loading" with nothing to show. Like
+/// reach the loop, the pool would shrink and the page would stay "loading". Like
 /// a trapped script panic (ADR-0004), it must never go unreported.
 fn fetch_reporting_panics<T, P, D>(
     fetcher: &HttpFetcher<T, P, D>,
@@ -124,6 +236,9 @@ fn panic_message(payload: &(dyn Any + Send)) -> String {
     }
     format!("a panic of type {:?}", payload.type_id())
 }
+
+#[cfg(test)]
+mod pool_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]

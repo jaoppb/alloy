@@ -10,12 +10,13 @@ use crate::error::AlloyError;
 
 /// Runs the fetches `core/browser` asks for (`BrowserEffect::Fetch`).
 ///
-/// `execute` never blocks the caller: it starts the work and returns. The
+/// `execute` never blocks the caller: it takes the work on and returns. The
 /// outcome comes back as a `FetchResult` stamped with `navigation` — and so
 /// with its `ContextId` (#110 decision 14) — on the [`FetchInbox`] the
-/// executor was built over, where the loop drains it (`ADR-0019`). There is no
-/// cancellation: a superseded navigation's result still arrives and the
-/// browsing context drops it by id.
+/// executor was built over, where the loop drains it (`ADR-0019`). Every request
+/// of the latest navigation is answered. There is no cancellation: a superseded
+/// navigation's running fetch still reports and the browsing context drops it by
+/// id, while one not yet started may be discarded and never report (#204).
 ///
 /// [`FetchInbox`]: crate::application::fetch_channel::FetchInbox
 pub trait FetchExecutor {

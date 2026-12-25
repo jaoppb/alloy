@@ -1,8 +1,8 @@
 //! The v0.5 Phase I4 event loop (`ADR-0019`): pump, fold, dispatch, present.
 //!
 //! A single [`WindowSystem`] owns the main thread. Every blocking fetch is
-//! handed to the [`FetchExecutor`] port (`infrastructure` runs it on a worker
-//! thread of its own); its result comes back over `std::sync::mpsc` as one more
+//! handed to the [`FetchExecutor`] port (`infrastructure` runs it on a fixed
+//! pool of worker threads); its result comes back over `std::sync::mpsc` as one more
 //! event this loop drains. **No async runtime.** The loop only folds what it
 //! observed and hands it to [`BrowserApp`], whose `EffectExecutor` is the one
 //! place effects are carried out.
