@@ -29,15 +29,16 @@ just setup   # checks you are in the flake shell, installs the git hooks
 ### Git LFS
 
 The fonts under `core/graphics/tests/data/fonts/` are stored in [Git LFS](https://git-lfs.com/). The flake shell
-provides `git-lfs`; fetch the files with `git lfs pull`.
+provides the `git-lfs` binary but not its Git configuration; run `git lfs install` once, then fetch the files with
+`git lfs pull`. Without that first step `git lfs pull` skips the checkout and still exits 0.
 
 - **Without `git-lfs`** those files are small text pointers. `cargo test` and `just gate` still pass, because no test
   reads them. `cargo bench -p graphics --bench draw_text` prints that the font is missing and measures nothing.
 - **Hooks.** `git-lfs` installs its own `post-checkout`, `post-commit`, `post-merge` and `pre-push` hooks the first time
   it works in a clone. `lefthook install` (run by `just setup`) renames that `pre-push` to `pre-push.old` and installs
   its own, which runs `git lfs pre-push` before the checks in `lefthook.yml`, so fonts are still uploaded. The three
-  `post-*` hooks stay as they are. Running `git lfs install` afterwards reports that `pre-push` already exists; leave
-  it.
+  `post-*` hooks stay as they are. Running `git lfs install` afterwards reports that `pre-push` already exists and exits
+  2, but it has already written the configuration `git lfs pull` needs; leave the hook.
 - A clone that already has the `git-lfs` `pre-push` hook, and not Lefthook's, rejects a push made without `git-lfs` on
   the `PATH`: push from the flake shell.
 

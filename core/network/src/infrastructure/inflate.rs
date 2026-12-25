@@ -183,6 +183,9 @@ pub fn zlib_decompress(input: &[u8]) -> Result<Vec<u8>, InflateError> {
 
 /// Decode a zlib stream under an explicit ceiling.
 ///
+/// The Adler-32 is the four bytes that follow the final deflate block; anything
+/// after it is ignored (PNG third edition §11.2.3).
+///
 /// # Errors
 ///
 /// As [`zlib_decompress`].
@@ -191,15 +194,14 @@ pub fn zlib_decompress_within(input: &[u8], limit: OutputLimit) -> Result<Vec<u8
     let compression_method = header.first().copied().unwrap_or_default();
     let flags = header.get(1).copied().unwrap_or_default();
     check_zlib_header(compression_method, flags)?;
-    let trailer_start = input
-        .len()
-        .checked_sub(4)
-        .ok_or(InflateError::TruncatedInput)?;
-    let body = input
-        .get(2..trailer_start)
-        .ok_or(InflateError::TruncatedInput)?;
-    let output = inflate_within(body, limit)?;
-    let expected = read_big_endian_u32(input.get(trailer_start..))?;
+    let body = input.get(2..).ok_or(InflateError::TruncatedInput)?;
+    let mut inflater = Inflater::new(body, limit);
+    inflater.run()?;
+    let trailer = body
+        .get(inflater.consumed()..)
+        .and_then(|rest| rest.get(..4));
+    let expected = read_big_endian_u32(trailer)?;
+    let output = inflater.into_output();
     if adler32(&output) != expected {
         return Err(InflateError::ChecksumMismatch);
     }
@@ -596,6 +598,13 @@ impl<'input> Inflater<'input> {
             output: Vec::new(),
             ceiling: limit.bytes(),
         }
+    }
+
+    /// Input bytes the decoder has read, a partly used last byte included.
+    /// [`BitReader::take_bits`] never leaves a whole byte buffered, so what
+    /// follows the final block starts here.
+    const fn consumed(&self) -> usize {
+        self.reader.position
     }
 
     fn into_output(self) -> Vec<u8> {

@@ -100,6 +100,9 @@ It is accepted as a second row-1 exception, next to `ring`, recorded in `unsafe-
 
 - The `unsafe` only keeps the bytes and the parsed face together. Every byte is still read by `ttf-parser`, which has no
   `unsafe`.
+- `ttf-parser` is unmaintained ([RUSTSEC-2026-0192](https://rustsec.org/advisories/RUSTSEC-2026-0192.html), which names
+  `skrifa` as the alternative): no vulnerability is reported, but no further fixes will come. `deny.toml` ignores the
+  advisory, and the revisit below must weigh it.
 - The only fonts loaded today are ones installed on the host, not bytes a page chooses.
 
 Loading web fonts (`@font-face`) puts attacker-chosen bytes on this path, so the exception must be revisited before that

@@ -22,7 +22,8 @@ tree → Rust `minimal_document()`). `engine::PORT_SCHEMA_VERSION` moved 1→2 h
 commands), the `RenderBackend` port + conformance suite, `SoftwareCpuBackend` (integer-exact coverage/clipping, no GPU
 dependency — Vulkan/OpenGL tiers are ADR-0009's roadmap, not yet implemented), a dependency-free PNG encoder and
 golden-image gate, and real text rasterization (`FontProvider`, `DrawText`, `TextMeasurer`, `ttf-parser` for font
-parsing). `graphics::PORT_SCHEMA_VERSION = 2`. `docs/reports/IMPLEMENTACAO-DETALHADA-V0-3.md`.
+parsing). `graphics::PORT_SCHEMA_VERSION` was 2 here and 5 since #436; the changelog on the constant in
+`core/graphics/src/lib.rs` lists every later bump. `docs/reports/IMPLEMENTACAO-DETALHADA-V0-3.md`.
 
 **v0.5 ("página real") delivered and merged to `main`** as the `split/01`–`split/11` PR series (#10, #11, #25, #13–#20,
 merged 2026-09-14 → 2026-10-04); the monolithic `feat/v0-5` PR #8 was closed unmerged in their favour, so that branch is
@@ -182,8 +183,8 @@ cargo fmt --all
 
 **Git LFS (#235):** the fonts under `core/graphics/tests/data/fonts/` are LFS objects. Tests do not read them (they
 build a face in memory), so `just gate` passes without them; `cargo bench -p graphics --bench draw_text` does, and says
-so and measures nothing until `git lfs pull` has run. `CONTRIBUTING.md` covers how the git-lfs and lefthook hooks
-coexist.
+so and measures nothing until `git lfs install` (once) and `git lfs pull` have run. `CONTRIBUTING.md` covers how the
+git-lfs and lefthook hooks coexist.
 
 Git hooks are managed by **Lefthook** (`lefthook.yml`): pre-commit runs `cargo fmt`, clippy, `arch-lint` and `rumdl`
 (auto-staging fixes); pre-push runs `cargo test --workspace` and `cargo check --workspace --all-targets`. Clippy

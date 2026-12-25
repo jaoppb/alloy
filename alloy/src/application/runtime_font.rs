@@ -77,3 +77,38 @@ impl FontProvider for RuntimeFontProvider {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use graphics::conformance::run_glyph_bounds_check;
+
+    use super::*;
+
+    fn check(provider: &RuntimeFontProvider) {
+        let glyphs: Vec<GlyphId> = "Ag.j| "
+            .chars()
+            .map(|character| provider.glyph_for_char(DEFAULT_FONT, character).unwrap())
+            .collect();
+        run_glyph_bounds_check(provider, DEFAULT_FONT, &glyphs);
+    }
+
+    #[test]
+    fn the_synthetic_fallback_never_hides_ink() {
+        let synthetic = SyntheticFontProvider::new().with_size(DEFAULT_FONT, DEFAULT_FONT_SIZE);
+
+        check(&RuntimeFontProvider::Synthetic(synthetic));
+    }
+
+    #[test]
+    fn the_system_face_never_hides_ink() {
+        let Ok(system) =
+            SystemFontProvider::resolve(GenericFamily::SansSerif, DEFAULT_FONT, DEFAULT_FONT_SIZE)
+        else {
+            return; // no system sans-serif on this machine
+        };
+
+        check(&RuntimeFontProvider::System(system));
+    }
+}

@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use network::inflate::{InflateError, inflate};
+use network::inflate::{InflateError, inflate, zlib_decompress};
 use network::infrastructure::charset::{decode_document, decode_with};
 use network::{Charset, NetworkError};
 
@@ -32,6 +32,44 @@ fn inflate_rejects_a_truncated_stream_typed() {
 #[test]
 fn inflate_rejects_an_empty_input_typed() {
     assert!(inflate(&[]).is_err(), "an empty stream has no final block");
+}
+
+/// [`STORED_ABC`] in a zlib container: header, body, Adler-32 of `abc`.
+fn zlib_abc() -> Vec<u8> {
+    [&[0x78, 0x01], &STORED_ABC[..], &[0x02, 0x4D, 0x01, 0x27]].concat()
+}
+
+#[test]
+fn zlib_ignores_bytes_after_the_checksum() {
+    for trailing in [&[0_u8][..], &[0; 4], b"trailing bytes"] {
+        let stream = [zlib_abc().as_slice(), trailing].concat();
+        assert_eq!(zlib_decompress(&stream).unwrap(), b"abc", "{trailing:?}");
+    }
+}
+
+#[test]
+fn zlib_refuses_a_wrong_checksum_even_with_the_right_one_after_it() {
+    let mut stream = zlib_abc();
+    let right = stream.split_off(stream.len() - 4);
+    stream.extend_from_slice(&[0; 4]);
+    stream.extend_from_slice(&right);
+
+    assert_eq!(
+        zlib_decompress(&stream),
+        Err(InflateError::ChecksumMismatch)
+    );
+}
+
+#[test]
+fn zlib_refuses_a_checksum_cut_short() {
+    let stream = zlib_abc();
+    for missing in 1..=4 {
+        assert_eq!(
+            zlib_decompress(&stream[..stream.len() - missing]),
+            Err(InflateError::TruncatedInput),
+            "{missing} byte(s) missing"
+        );
+    }
 }
 
 #[test]

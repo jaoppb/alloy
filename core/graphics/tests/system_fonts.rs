@@ -7,6 +7,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use graphics::conformance::run_glyph_bounds_check;
 use graphics::{Au, FontId, FontProvider, GlyphId, GraphicsError, SystemFontProvider};
 
 const ID: FontId = FontId::new(1);
@@ -44,4 +45,16 @@ fn a_resolved_named_face_maps_a_common_glyph() {
         GlyphId::NOTDEF,
         "'A' maps to a real glyph in DejaVu Sans"
     );
+}
+
+#[test]
+fn a_resolved_named_face_has_bounds_covering_its_bitmaps() {
+    let Ok(provider) = SystemFontProvider::resolve_named("DejaVu Sans", ID, SIZE) else {
+        return; // no DejaVu on this machine — nothing to assert
+    };
+    let glyphs: Vec<GlyphId> = "Ag.j| "
+        .chars()
+        .map(|character| provider.glyph_for_char(ID, character).unwrap())
+        .collect();
+    run_glyph_bounds_check(&provider, ID, &glyphs);
 }

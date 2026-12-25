@@ -27,14 +27,12 @@ ignore = [
 	# (upstream: compact_str / smol_str are the suggested replacements). Re-review
 	# on every `rhai` bump.
 	{ id = "RUSTSEC-2026-0249", reason = "unmaintained smartstring, transitive via rhai; no vuln, no upgrade path yet" },
-	# `winit` (v0.5 C2) depends on `sctk-adwaita` for Wayland client-side
-	# window-titlebar decoration, which depends transitively on `ttf-parser`
-	# (via `ab_glyph`/`owned_ttf_parser`) to render the titlebar text.
-	# Unmaintained notice, not a vulnerability; this workspace never parses an
-	# untrusted font through this path (that surface is `ADR-0018` row 1 and
-	# belongs to `F4b`'s `core/graphics` font stack, unrelated to this chain).
-	# No safe upgrade exists until `winit`/`sctk-adwaita` migrate off it.
-	{ id = "RUSTSEC-2026-0192", reason = "unmaintained ttf-parser, transitive via winit -> sctk-adwaita (Wayland CSD titlebar text); no vuln, no untrusted input on this path" },
+	# `ttf-parser` reaches the graph two ways: `core/graphics` depends on it, directly and through
+	# `owned_ttf_parser`, to parse installed fonts; and `winit` -> `sctk-adwaita` -> `ab_glyph` ->
+	# `owned_ttf_parser` uses it for Wayland titlebar text. Unmaintained notice, not a vulnerability.
+	# No font a page chooses reaches either path today; `ADR-0018` requires a revisit before
+	# `@font-face` does.
+	{ id = "RUSTSEC-2026-0192", reason = "unmaintained ttf-parser, used by core/graphics and by winit -> sctk-adwaita; no vuln, only host-installed fonts are parsed" },
 ]
 
 [licenses]

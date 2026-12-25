@@ -14,6 +14,7 @@ mod support;
 
 use std::sync::{Arc, Mutex};
 
+use graphics::conformance::run_glyph_bounds_check;
 use graphics::{
     Au, Color, DisplayListBuilder, FaceMetrics, FontId, FontProvider, Framebuffer, GlyphBitmap,
     GlyphId, GlyphInstance, GlyphRun, GraphicsError, Point, Px, PxRect, Rect, RenderBackend, Size,
@@ -193,6 +194,19 @@ fn bounds_match_the_rasterized_bitmap() {
 }
 
 #[test]
+fn every_provider_passes_the_bounds_check() {
+    let glyphs: Vec<GlyphId> = (0..=4).map(GlyphId::new).collect();
+    let synthetic = SyntheticFontProvider::new().with_size(FONT, au(16));
+    let outlines = TtfParserProvider::new()
+        .with_face(FONT, support::face(&[1, 300, 599]), au(16))
+        .unwrap();
+
+    run_glyph_bounds_check(&synthetic, FONT, &glyphs);
+    run_glyph_bounds_check(&outlines, FONT, &glyphs);
+    run_glyph_bounds_check(Counting::new().as_ref(), FONT, &glyphs);
+}
+
+#[test]
 fn bounds_of_an_unregistered_font_are_refused() {
     let unavailable = Err(GraphicsError::FontUnavailable { font: FONT });
     assert_eq!(
@@ -203,4 +217,77 @@ fn bounds_of_an_unregistered_font_are_refused() {
         SyntheticFontProvider::new().glyph_bounds(FONT, GLYPH),
         unavailable
     );
+}
+
+/// The synthetic provider answering `glyph_bounds` with a wrong rectangle.
+struct WrongBounds(Option<Rect>);
+
+impl FontProvider for WrongBounds {
+    fn rasterize(&self, font: FontId, glyph: GlyphId) -> Result<GlyphBitmap, GraphicsError> {
+        Counting::new().inner.rasterize(font, glyph)
+    }
+
+    fn glyph_bounds(&self, _: FontId, _: GlyphId) -> Result<Option<Rect>, GraphicsError> {
+        Ok(self.0)
+    }
+
+    fn metrics(&self, font: FontId) -> Result<FaceMetrics, GraphicsError> {
+        Counting::new().inner.metrics(font)
+    }
+
+    fn glyph_for_char(&self, font: FontId, character: char) -> Result<GlyphId, GraphicsError> {
+        Counting::new().inner.glyph_for_char(font, character)
+    }
+
+    fn advance(&self, font: FontId, glyph: GlyphId) -> Result<Au, GraphicsError> {
+        Counting::new().inner.advance(font, glyph)
+    }
+}
+
+#[test]
+#[should_panic(expected = "is None but its bitmap covers")]
+fn the_bounds_check_refuses_missing_bounds() {
+    run_glyph_bounds_check(&WrongBounds(None), FONT, &[GLYPH]);
+}
+
+#[test]
+fn the_bounds_check_refuses_bounds_short_on_any_edge() {
+    let exact = Counting::new().glyph_bounds(FONT, GLYPH).unwrap().unwrap();
+    let origin = exact.origin();
+    let shifted = |dx: i32, dy: i32| {
+        let moved = Point::new(
+            origin.horizontal().saturating_add(au(dx)),
+            origin.vertical().saturating_add(au(dy)),
+        );
+        Rect::new(moved, exact.size())
+    };
+    let size = |dx: i32, dy: i32| {
+        let smaller = Size::new(au(GLYPH_WIDTH - dx), au(GLYPH_HEIGHT - dy)).unwrap();
+        Rect::new(origin, smaller)
+    };
+
+    for short in [shifted(1, 0), shifted(0, 1), size(1, 0), size(0, 1)] {
+        let outcome = std::panic::catch_unwind(|| {
+            run_glyph_bounds_check(&WrongBounds(Some(short)), FONT, &[GLYPH]);
+        });
+        assert!(outcome.is_err(), "{short} was accepted");
+    }
+}
+
+#[test]
+fn the_bounds_check_accepts_larger_bounds() {
+    let exact = Counting::new().glyph_bounds(FONT, GLYPH).unwrap().unwrap();
+    let origin = Point::new(
+        exact.min_x().saturating_sub(au(1)),
+        exact.min_y().saturating_sub(au(1)),
+    );
+    let size = Size::new(au(GLYPH_WIDTH + 2), au(GLYPH_HEIGHT + 2)).unwrap();
+
+    run_glyph_bounds_check(&WrongBounds(Some(Rect::new(origin, size))), FONT, &[GLYPH]);
+}
+
+#[test]
+#[should_panic(expected = "nothing was checked")]
+fn the_bounds_check_refuses_a_run_without_ink() {
+    run_glyph_bounds_check(&WrongBounds(None), FONT, &[]);
 }
