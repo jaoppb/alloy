@@ -16,6 +16,7 @@ pub mod logical_values;
 pub mod outline_values;
 pub mod overflow_values;
 pub mod position_values;
+pub(crate) mod rule_index;
 pub mod sizing_constraints_values;
 pub mod text_values;
 pub mod values;

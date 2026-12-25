@@ -44,7 +44,6 @@
 
 use std::rc::Rc;
 
-use crate::application::matching::strongest_match;
 use crate::domain::computed::style::ComputedStyle;
 use crate::domain::computed::variables::{CustomPropertiesMap, VariableName};
 use crate::domain::declaration::{Declaration, DeclarationBlock};
@@ -52,8 +51,9 @@ use crate::domain::dom_snapshot::{DomSnapshot, NodeRef};
 use crate::domain::font_context::{ElementFontSize, FontContext, RootFontSize};
 use crate::domain::length::Length;
 use crate::domain::specificity::Specificity;
-use crate::domain::stylesheet_set::{Origin, StyleRule, StyleSheetSet};
+use crate::domain::stylesheet_set::Origin;
 use crate::infrastructure::cascade::logical_values::sets_writing_context;
+use crate::infrastructure::cascade::rule_index::{IndexedSheets, MatchedRule};
 use crate::infrastructure::cascade::values::{
     apply_declaration, apply_declaration_value, unset_property,
 };
@@ -196,7 +196,7 @@ pub(crate) fn apply_author_rules(
     inherited: &InheritedContext,
     node: NodeRef<'_>,
     snapshot: &DomSnapshot,
-    sheets: &StyleSheetSet,
+    sheets: &IndexedSheets<'_>,
 ) -> CascadedStyle {
     let declarations = cascade_ordered_declarations(node, snapshot, sheets);
     let variables = cascade_custom_properties(&inherited.variables, &declarations);
@@ -229,10 +229,11 @@ pub(crate) fn apply_author_rules(
 fn cascade_ordered_declarations<'sheets>(
     node: NodeRef<'_>,
     snapshot: &DomSnapshot,
-    sheets: &'sheets StyleSheetSet,
+    sheets: &IndexedSheets<'sheets>,
 ) -> Vec<&'sheets Declaration> {
     let matched = matched_declarations(node, snapshot, sheets);
     let inline = sheets
+        .sheets()
         .inline_of(node.id())
         .into_iter()
         .flat_map(DeclarationBlock::iter);
@@ -247,14 +248,14 @@ fn cascade_ordered_declarations<'sheets>(
 fn matched_declarations<'sheets>(
     node: NodeRef<'_>,
     snapshot: &DomSnapshot,
-    sheets: &'sheets StyleSheetSet,
+    sheets: &IndexedSheets<'sheets>,
 ) -> Vec<MatchedDeclaration<'sheets>> {
     let mut matched: Vec<MatchedDeclaration<'sheets>> = sheets
-        .rules()
-        .enumerate()
-        .flat_map(|(order, (origin, rule))| rule_declarations(order, origin, rule, node, snapshot))
+        .matched_rules(node, snapshot, |_| {})
+        .into_iter()
+        .flat_map(|matched| rule_declarations(&matched))
         .collect();
-    if let Some(hints) = sheets.presentational_of(node.id()) {
+    if let Some(hints) = sheets.sheets().presentational_of(node.id()) {
         for (position, declaration) in hints.iter().enumerate() {
             matched.push(MatchedDeclaration {
                 precedence: Origin::Author.cascade_precedence(declaration.importance()),
@@ -269,35 +270,24 @@ fn matched_declarations<'sheets>(
     matched
 }
 
-/// Every declaration of `rule`, each with its cascade key, or an empty list
-/// when the rule does not select `node` — or still carries a `@media`
-/// condition nobody evaluated.
-///
-/// A resolver receives no viewport (`PRD-007:56-60`, frozen at I3), so
-/// skipping is the only safe reading of an unevaluated condition. The
-/// producer discharges them first with [`StyleSheetSet::matching_viewport`].
+/// Every declaration of a matched rule, each with its cascade key.
 fn rule_declarations<'sheets>(
-    order: usize,
-    origin: Origin,
-    rule: &'sheets StyleRule,
-    node: NodeRef<'_>,
-    snapshot: &DomSnapshot,
-) -> Vec<MatchedDeclaration<'sheets>> {
-    if !rule.media().is_always() {
-        return Vec::new();
-    }
-    let Some(specificity) = strongest_match(rule.selectors(), node, snapshot) else {
-        return Vec::new();
-    };
+    matched: &MatchedRule<'sheets>,
+) -> impl Iterator<Item = MatchedDeclaration<'sheets>> + use<'sheets> {
+    let &MatchedRule {
+        order,
+        origin,
+        rule,
+        specificity,
+    } = matched;
     rule.declarations()
         .iter()
         .enumerate()
-        .map(|(position, declaration)| MatchedDeclaration {
+        .map(move |(position, declaration)| MatchedDeclaration {
             precedence: origin.cascade_precedence(declaration.importance()),
             specificity,
             order,
             position,
             declaration,
         })
-        .collect()
 }
