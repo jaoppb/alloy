@@ -322,3 +322,12 @@ drops nothing; a replacement adapter has to lay out arbitrarily deep trees witho
 
 `NodeRef::is_foreign_descendant` is removed (issue #249): it walked every ancestor of every node. A consumer reads
 `StyledNode::is_foreign_descendant`, which the styled tree derives from the parent.
+
+### `20 → 21` — Issue #234: text in a flex container
+
+`NodeRole` gains `Text`, set for every text node; it is `#[non_exhaustive]`, so no `match` breaks. `BlockLayout` follows
+CSS Flexbox L1 §4: a flex container wraps each contiguous run of child text in one anonymous item, which comments and
+`display: none` elements do not split, and a run of nothing but document white space generates no item and no box,
+whatever its `white-space`. The anonymous item is sized by its content (max-content width in a `row`, wrapped height in
+a `column`) and never shrinks below its min-content size. A consumer drops nothing; a replacement adapter has to group
+and drop text the same way.

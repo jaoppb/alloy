@@ -209,9 +209,8 @@ impl InlineFlow {
     }
 }
 
-/// Lays the text a childless node carries itself (a text node blockified by a
-/// flex container, an `<input>`'s synthesized label) out as its container's
-/// only line content. The node *is* the container here, so its own display —
+/// Lays the text a childless node carries itself (an `<input>`'s synthesized
+/// label) out as its container's only line content. The node *is* the container here, so its own display —
 /// `inline-block` for an `<input>` — is not consulted again, and the font size
 /// `input` carries is already the node's own.
 pub fn layout_own_text<M: TextMeasurer>(
@@ -875,7 +874,9 @@ fn widened_width(piece: &Piece, extra: Extra, index: usize) -> Au {
 
 mod emit;
 mod split;
+mod text_item;
 
 use emit::Emitter;
 pub use split::{InlineItem, block_descendants};
 use split::{Walk, push_reversed};
+pub use text_item::TextSequence;

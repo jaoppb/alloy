@@ -161,7 +161,12 @@ pub mod infrastructure;
 /// `NodeRef::is_foreign_descendant` is removed (issue #249):
 /// [`StyledNode::is_foreign_descendant`] answers it without an ancestor walk.
 /// `PRD-007` §6 carries the migration note.
-pub const PORT_SCHEMA_VERSION: u32 = 20;
+///
+/// `21` changes layout behaviour and adds [`NodeRole::Text`] (issue #234): a
+/// flex container wraps each contiguous run of text in one anonymous item sized
+/// by its content, and drops a run of nothing but white space. `PRD-007` §6
+/// carries the migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 21;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///

@@ -13,7 +13,12 @@
 //! could not differ from the first, and the first is remembered for the next
 //! time an ancestor's stretch asks for it again.
 //!
-//! Three simplifications are declared here and belong as lines in
+//! Contiguous text is one anonymous item (`flex_children.rs`, CSS Flexbox L1
+//! §4). Unlike an element's, its main size comes from its content — its
+//! max-content width in a `row`, its wrapped height in a `column` — and it
+//! never shrinks below its min-content size (§4.5), so words stay inside it.
+//!
+//! Four simplifications are declared here and belong as lines in
 //! `core/css/tests/data/MANIFEST.md`, pre-approved by the v0.5 B4 handoff as an
 //! explicit relief valve rather than a silent cut:
 //!
@@ -24,7 +29,7 @@
 //!    not a general multi-line algorithm.
 //! 2. `align-items: baseline` / `align-self: baseline` behave like
 //!    `flex-start` — no first-baseline-of-line algorithm is implemented.
-//! 3. An item with both `flex-basis: auto` **and** an `auto` value for its own
+//! 3. An element item with both `flex-basis: auto` **and** an `auto` value for its own
 //!    main-size property (`width` for a `row` container, `height` for
 //!    `column`) gets a hypothetical main size of zero rather than a real
 //!    content-based (shrink-to-fit) measurement — there is no intrinsic-sizing
@@ -37,6 +42,8 @@
 //!    that declares an explicit `width` **is** positioned correctly within the
 //!    leftover cross space.
 
+use std::rc::Rc;
+
 use graphics::{Au, Point, Px};
 
 use crate::application::ports::TextMeasurer;
@@ -44,18 +51,22 @@ use crate::domain::computed::display::Display;
 use crate::domain::computed::flex::{
     AlignContent, AlignItems, FlexDirection, FlexFactor, FlexStyle, FlexWrap, JustifyContent,
 };
+use crate::domain::computed::inline_style::TextAlign;
 use crate::domain::computed::sizing::{BoxSizing, Sizing};
 use crate::domain::computed::style::ComputedStyle;
 use crate::domain::dom_snapshot::SnapshotId;
-use crate::domain::error::CssError;
-use crate::domain::layout_box_tree::EdgeSizes;
+use crate::domain::error::{CssError, CssStage};
+use crate::domain::layout_box_tree::{BoxEdges, EdgeSizes};
 use crate::domain::styled_tree::StyledNode;
 use crate::infrastructure::layout::box_model::{self, BoxMetrics};
 use crate::infrastructure::layout::context::{
-    BlockInput, BlockResult, ContainingBlock, ContentFlow, LayoutContext,
+    BlockInput, BlockResult, BorderBoxSize, ContainingBlock, ContentFlow, LayoutContext,
 };
 use crate::infrastructure::layout::driver::{Request, Step, has_percentage_offset};
+use crate::infrastructure::layout::flex_children::{FlexChild, flex_children};
 use crate::infrastructure::layout::fragment::Fragments;
+use crate::infrastructure::layout::inline::TextSequence;
+use crate::infrastructure::layout::margin_collapse::{CollapsedMargin, MarginFlow};
 
 /// A `display: flex` container laying its in-flow children out inside its
 /// content box `inner` — also the containing block every item resolves
@@ -88,14 +99,15 @@ impl<'tree, M: TextMeasurer> FlexFrame<'tree, M> {
             justify: flex.justify_content(),
             align_items: flex.align_items(),
             main_available,
+            text_align: style.text_align(),
         };
 
-        let child_ids = in_flow_children(context, node)?;
-        if child_ids.is_empty() {
+        let children = flex_children(context, node)?;
+        if children.is_empty() {
             return Ok(Self::Empty);
         }
 
-        let items = resolve_items(flex_ctx, &child_ids)?;
+        let items = resolve_items(flex_ctx, children)?;
         let lines = pack_lines(&items, main_available, flex.wrap());
         Ok(Self::Measuring(Measuring {
             flex_ctx,
@@ -115,7 +127,7 @@ impl<'tree, M: TextMeasurer> FlexFrame<'tree, M> {
             let placing = match self {
                 Self::Empty => return Ok(Step::Done(ContentFlow::empty())),
                 Self::Placing(placing) => return placing.resume(answer),
-                Self::Measuring(measuring) => match measuring.resume(answer.take()) {
+                Self::Measuring(measuring) => match measuring.resume(answer.take())? {
                     Step::Need(request) => return Ok(Step::Need(request)),
                     Step::Done(()) => measuring.finish(),
                 },
@@ -138,20 +150,6 @@ const fn container_axes(axis: Axis, inner: ContainingBlock) -> (Option<Au>, Opti
     } else {
         (inner.height(), width)
     }
-}
-
-fn in_flow_children<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node: &StyledNode,
-) -> Result<Vec<SnapshotId>, CssError> {
-    let mut kept = Vec::new();
-    for child in node.children().iter() {
-        let styled = context.node(child)?;
-        if !styled.style().display().is_none() {
-            kept.push(child);
-        }
-    }
-    Ok(kept)
 }
 
 // ---- the direction abstraction --------------------------------------------
@@ -239,6 +237,8 @@ struct FlexContext<'tree, M> {
     justify: JustifyContent,
     align_items: AlignItems,
     main_available: Option<Au>,
+    /// The container's `text-align`, which its anonymous text items inherit.
+    text_align: TextAlign,
 }
 
 impl<M> Clone for FlexContext<'_, M> {
@@ -251,23 +251,36 @@ impl<M> Copy for FlexContext<'_, M> {}
 
 // ---- item resolution: flex-basis (CSS Flexbox L1 §9.2) --------------------
 
+/// What an item holds: an element's box, or an anonymous run of text.
+#[derive(Clone)]
+enum ItemContent {
+    Box(SnapshotId),
+    Text(Rc<TextSequence>),
+}
+
 /// One item's own style and its hypothetical (pre-grow/shrink) main size.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct ResolvedItem {
-    id: SnapshotId,
+    content: ItemContent,
     flex: FlexStyle,
     metrics: BoxMetrics,
     basis: Au,
     outer_basis: Au,
+    /// The main size `flex-shrink` stops at: a text item's min-content size,
+    /// zero for an element (issue #54 owns `min-width` / `min-height`).
+    floor: Au,
 }
 
 fn resolve_items<M: TextMeasurer>(
     flex_ctx: FlexContext<'_, M>,
-    child_ids: &[SnapshotId],
+    children: Vec<FlexChild>,
 ) -> Result<Vec<ResolvedItem>, CssError> {
-    let mut items = Vec::with_capacity(child_ids.len());
-    for id in child_ids {
-        items.push(resolve_item(flex_ctx, *id)?);
+    let mut items = Vec::with_capacity(children.len());
+    for child in children {
+        match child {
+            FlexChild::Box(id) => items.push(resolve_item(flex_ctx, id)?),
+            FlexChild::Text(nodes) => items.push(resolve_text_item(flex_ctx, nodes)?),
+        }
     }
     Ok(items)
 }
@@ -291,12 +304,67 @@ fn resolve_item<M: TextMeasurer>(
     let margin_main = flex_ctx.axis.margin_main(metrics.edges().margin());
     let outer_basis = basis.saturating_add(inner_main).saturating_add(margin_main);
     Ok(ResolvedItem {
-        id,
+        content: ItemContent::Box(id),
         flex: style.flex(),
         metrics,
         basis,
         outer_basis,
+        floor: Au::ZERO,
     })
+}
+
+/// The anonymous item around the text of `nodes`: a box with no edges and the
+/// initial flex properties, which its text nodes carry, sized by its content.
+fn resolve_text_item<M: TextMeasurer>(
+    flex_ctx: FlexContext<'_, M>,
+    nodes: Vec<SnapshotId>,
+) -> Result<ResolvedItem, CssError> {
+    let Some(first) = nodes.first().copied() else {
+        return Err(CssError::unsupported(
+            CssStage::Layout,
+            "a flex text run holds no text".to_owned(),
+        ));
+    };
+    let style = flex_ctx.context.node(first)?.style();
+    let metrics = box_model::resolve(style, flex_ctx.font_size, flex_ctx.inner.width())?;
+    let text = TextSequence::collect(flex_ctx.context, nodes, flex_ctx.font_size)?;
+    let (basis, floor) = if flex_ctx.axis.is_row() {
+        (text.max_content_width(), text.min_content_width())
+    } else {
+        let height = text.height_at(flex_ctx.inner.width());
+        (height, height)
+    };
+    Ok(ResolvedItem {
+        content: ItemContent::Text(Rc::new(text)),
+        flex: style.flex(),
+        metrics,
+        basis,
+        outer_basis: basis,
+        floor,
+    })
+}
+
+/// A text item laid out at its used main size.
+fn text_result<M: TextMeasurer>(
+    flex_ctx: FlexContext<'_, M>,
+    text: &TextSequence,
+    main_size: Au,
+) -> Result<BlockResult, CssError> {
+    let row = flex_ctx.axis.is_row();
+    let width = if row {
+        main_size
+    } else {
+        flex_ctx.inner.width()
+    };
+    let flow = text.lay_out(flex_ctx.context, width, flex_ctx.text_align)?;
+    let height = if row { flow.height() } else { main_size };
+    Ok(BlockResult::new(
+        BorderBoxSize::new(width, height),
+        BoxEdges::ZERO,
+        (CollapsedMargin::ZERO, CollapsedMargin::ZERO),
+        MarginFlow::Separated,
+        flow.into_fragments(),
+    ))
 }
 
 /// CSS Flexbox L1 §9.2 step 3: a fixed `flex-basis` wins; otherwise the
@@ -367,7 +435,7 @@ fn pack_lines(
             current_main = Au::ZERO;
         }
         current_main = current_main.saturating_add(item.outer_basis);
-        current.push(*item);
+        current.push(item.clone());
     }
     if !current.is_empty() {
         lines.push(current);
@@ -393,7 +461,7 @@ struct LineLayout {
 }
 
 /// An item with its used main size and main-axis position, not yet laid out.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Sized {
     item: ResolvedItem,
     main_size: Au,
@@ -420,7 +488,7 @@ impl LineRun {
         );
         let sized: Vec<Sized> = line
             .iter()
-            .copied()
+            .cloned()
             .zip(resolved_mains)
             .zip(positions)
             .map(|((item, main_size), (main_origin, border_main))| Sized {
@@ -442,9 +510,17 @@ impl LineRun {
     }
 
     fn accept<M: TextMeasurer>(&mut self, flex_ctx: FlexContext<'_, M>, result: BlockResult) {
-        let Some(sized) = self.asked.take() else {
-            return;
-        };
+        if let Some(sized) = self.asked.take() {
+            self.record(flex_ctx, sized, result);
+        }
+    }
+
+    fn record<M: TextMeasurer>(
+        &mut self,
+        flex_ctx: FlexContext<'_, M>,
+        sized: Sized,
+        result: BlockResult,
+    ) {
         let line = &mut self.laid_out;
         line.cross_size = line.cross_size.larger(flex_ctx.axis.outer_cross(&result));
         line.main_extent = line
@@ -459,14 +535,28 @@ impl LineRun {
         });
     }
 
-    fn next_request<M: TextMeasurer>(&mut self, flex_ctx: FlexContext<'_, M>) -> Option<Request> {
-        let sized = self.queued.next()?;
-        self.asked = Some(sized);
-        let child_input = flex_ctx.axis.force_main(
-            BlockInput::new(flex_ctx.inner, flex_ctx.font_size),
-            sized.main_size,
-        );
-        Some(Request::Remembered(sized.item.id, child_input))
+    /// The next box the line needs laid out; a text item is laid out here.
+    fn next_request<M: TextMeasurer>(
+        &mut self,
+        flex_ctx: FlexContext<'_, M>,
+    ) -> Result<Option<Request>, CssError> {
+        while let Some(sized) = self.queued.next() {
+            let id = match &sized.item.content {
+                ItemContent::Box(id) => *id,
+                ItemContent::Text(text) => {
+                    let result = text_result(flex_ctx, text, sized.main_size)?;
+                    self.record(flex_ctx, sized, result);
+                    continue;
+                }
+            };
+            let child_input = flex_ctx.axis.force_main(
+                BlockInput::new(flex_ctx.inner, flex_ctx.font_size),
+                sized.main_size,
+            );
+            self.asked = Some(sized);
+            return Ok(Some(Request::Remembered(id, child_input)));
+        }
+        Ok(None)
     }
 
     fn finish<M: TextMeasurer>(self, flex_ctx: FlexContext<'_, M>) -> LineLayout {
@@ -489,34 +579,37 @@ pub struct Measuring<'tree, M> {
 }
 
 impl<'tree, M: TextMeasurer> Measuring<'tree, M> {
-    fn resume(&mut self, mut answer: Option<BlockResult>) -> Step<()> {
+    fn resume(&mut self, mut answer: Option<BlockResult>) -> Result<Step<()>, CssError> {
         let flex_ctx = self.flex_ctx;
         loop {
             if self.line.is_none() {
                 let Some(line) = self.lines.next() else {
-                    return Step::Done(());
+                    return Ok(Step::Done(()));
                 };
                 self.line = Some(LineRun::new(flex_ctx, &line));
             }
-            if let Some(request) = self.advance(answer.take()) {
-                return Step::Need(request);
+            if let Some(request) = self.advance(answer.take())? {
+                return Ok(Step::Need(request));
             }
         }
     }
 
     /// Moves the current line along; `None` once it is fully measured.
-    fn advance(&mut self, answer: Option<BlockResult>) -> Option<Request> {
+    fn advance(&mut self, answer: Option<BlockResult>) -> Result<Option<Request>, CssError> {
         let flex_ctx = self.flex_ctx;
-        let line = self.line.as_mut()?;
+        let Some(line) = self.line.as_mut() else {
+            return Ok(None);
+        };
         if let Some(result) = answer {
             line.accept(flex_ctx, result);
         }
-        if let Some(request) = line.next_request(flex_ctx) {
-            return Some(request);
+        if let Some(request) = line.next_request(flex_ctx)? {
+            return Ok(Some(request));
         }
-        let done = self.line.take()?;
-        self.measured.push(done.finish(flex_ctx));
-        None
+        if let Some(done) = self.line.take() {
+            self.measured.push(done.finish(flex_ctx));
+        }
+        Ok(None)
     }
 
     /// The lines' cross sizes are known: distribute them over the container.
@@ -610,19 +703,54 @@ fn resolve_main_sizes(line: &[ResolvedItem], main_available: Option<Au>) -> (Vec
         return (bases, Au::ZERO);
     }
     if free.is_negative() {
-        let weights: Vec<i64> = line.iter().map(shrink_weight).collect();
-        let total = weights
-            .iter()
-            .fold(0_i64, |acc, weight| acc.saturating_add(*weight));
-        if total <= 0 {
-            return (bases, free);
-        }
-        return (apply_deltas(&bases, &distribute(free, &weights)), Au::ZERO);
+        return shrink_to_floors(line, avail);
     }
     let weights: Vec<i64> = line
         .iter()
         .map(|item| factor_weight_raw(item.flex.grow()))
         .collect();
+    let total = weights
+        .iter()
+        .fold(0_i64, |acc, weight| acc.saturating_add(*weight));
+    if total <= 0 {
+        return (bases, free);
+    }
+    (apply_deltas(&bases, &distribute(free, &weights)), Au::ZERO)
+}
+
+/// Shrinks a line that overflows `available`. An item the share would take
+/// below its floor is frozen there and the rest share what is left (CSS Flexbox
+/// L1 §9.7, for the only floor this cut has: a text item's).
+fn shrink_to_floors(line: &[ResolvedItem], available: Au) -> (Vec<Au>, Au) {
+    let mut frozen = vec![false; line.len()];
+    loop {
+        let (sizes, leftover) = shrink_once(line, &frozen, available);
+        let mut froze_more = false;
+        for ((item, size), frozen) in line.iter().zip(&sizes).zip(&mut frozen) {
+            let below = !*frozen && *size < item.floor;
+            *frozen |= below;
+            froze_more |= below;
+        }
+        if !froze_more {
+            return (sizes, leftover);
+        }
+    }
+}
+
+/// One distribution of the overflow over the items not yet frozen, and the
+/// overflow none of them could take.
+fn shrink_once(line: &[ResolvedItem], frozen: &[bool], available: Au) -> (Vec<Au>, Au) {
+    let mut bases = Vec::with_capacity(line.len());
+    let mut weights = Vec::with_capacity(line.len());
+    let mut used = Au::ZERO;
+    for (item, &frozen) in line.iter().zip(frozen) {
+        let size = if frozen { item.floor } else { item.basis };
+        let around = item.outer_basis.saturating_sub(item.basis);
+        used = used.saturating_add(size).saturating_add(around);
+        bases.push(size);
+        weights.push(if frozen { 0 } else { shrink_weight(item) });
+    }
+    let free = available.saturating_sub(used);
     let total = weights
         .iter()
         .fold(0_i64, |acc, weight| acc.saturating_add(*weight));
@@ -820,12 +948,20 @@ impl<M: TextMeasurer> Placing<'_, M> {
         // Stretch only overrides an item's cross size when that item's own
         // cross-size property (`height`, on a row) is `auto` — an explicit
         // height wins over stretch (CSS Flexbox L1 §8.3).
-        let stretch = axis.is_row()
-            && matches!(effective_align, AlignItems::Stretch)
-            && entry.item.metrics.height().is_none();
+        // A text item has no box of its own to stretch: its lines stay put.
+        let stretched_box = match entry.item.content {
+            ItemContent::Box(id)
+                if axis.is_row()
+                    && matches!(effective_align, AlignItems::Stretch)
+                    && entry.item.metrics.height().is_none() =>
+            {
+                Some(id)
+            }
+            _ => None,
+        };
         let main_origin =
             mirror_main_origin(axis, self.main_extent, entry.main_origin, entry.border_main);
-        let offset = if stretch {
+        let offset = if stretched_box.is_some() {
             Au::ZERO
         } else {
             let free_cross = self
@@ -838,8 +974,8 @@ impl<M: TextMeasurer> Placing<'_, M> {
             .saturating_add(leading_cross)
             .saturating_add(offset);
         let point = axis.point(main_origin, cross_origin);
-        if stretch {
-            return self.stretch(entry, point);
+        if let Some(id) = stretched_box {
+            return self.stretch(id, entry, point);
         }
         self.put(entry.result, point);
         Ok(None)
@@ -847,7 +983,12 @@ impl<M: TextMeasurer> Placing<'_, M> {
 
     /// A `row` item stretched to its line's cross size: its first-pass result
     /// when that already is the answer, a second layout otherwise.
-    fn stretch(&mut self, entry: Entry, point: Point) -> Result<Option<Request>, CssError> {
+    fn stretch(
+        &mut self,
+        id: SnapshotId,
+        entry: Entry,
+        point: Point,
+    ) -> Result<Option<Request>, CssError> {
         let flex_ctx = self.flex_ctx;
         let metrics = entry.item.metrics;
         let margin = metrics.edges().margin();
@@ -858,7 +999,7 @@ impl<M: TextMeasurer> Placing<'_, M> {
             .saturating_sub(inner_cross)
             .larger(Au::ZERO);
         let same_height = entry.result.height() == target.saturating_add(inner_cross);
-        if same_height && !reads_definite_height(flex_ctx.context, entry.item.id)? {
+        if same_height && !reads_definite_height(flex_ctx.context, id)? {
             self.put(entry.result, point);
             return Ok(None);
         }
@@ -866,7 +1007,7 @@ impl<M: TextMeasurer> Placing<'_, M> {
             .with_forced_content_width(entry.main_size)
             .with_forced_content_height(target);
         self.asked = Some(point);
-        Ok(Some(Request::Remembered(entry.item.id, child_input)))
+        Ok(Some(Request::Remembered(id, child_input)))
     }
 
     fn put(&mut self, result: BlockResult, point: Point) {

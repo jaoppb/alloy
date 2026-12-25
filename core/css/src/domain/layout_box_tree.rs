@@ -103,9 +103,9 @@ impl FragmentText {
 /// has one fragment per line it touches (#134), so a node may own several
 /// `LayoutBox`es; [`LayoutBoxTree::fragments_of`] lists them. A box that lays
 /// its own text out — an `<input>`'s or `<select>`'s label, an unavailable
-/// `<img>`'s `alt` text, a text node a flex container blockified — owns its box
-/// fragment plus that text's line fragments. Every fragment of a node carries
-/// the node's full [`Self::children`], whichever line they are on.
+/// `<img>`'s `alt` text — owns its box fragment plus that text's line
+/// fragments. Every fragment of a node carries the node's full
+/// [`Self::children`], whichever line they are on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct LayoutBox {

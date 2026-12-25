@@ -11,6 +11,8 @@
 
 use html::TagName;
 
+use crate::domain::dom_snapshot::SnapshotNodeKind;
+
 /// An element's role in layout, decided by its tag when the styled tree is
 /// built.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -22,17 +24,27 @@ pub enum NodeRole {
     /// A `<br>`: a forced line break inside the inline formatting context
     /// (WHATWG HTML §15.3.4, `br { display-outside: newline }`).
     LineBreak,
+    /// A text node. A flex container wraps a contiguous run of them in one
+    /// anonymous item (CSS Flexbox L1 §4, issue #234).
+    Text,
 }
 
 impl NodeRole {
-    /// The role an element with `tag` plays; every non-element node is
-    /// [`NodeRole::Ordinary`].
+    /// The role a node of `kind` with `tag` plays; the document, a comment and
+    /// an element layout knows nothing special of are [`NodeRole::Ordinary`].
     #[must_use]
-    pub(crate) const fn for_tag(tag: Option<&TagName>) -> Self {
-        match tag {
-            Some(TagName::Br) => Self::LineBreak,
+    pub(crate) const fn for_node(kind: SnapshotNodeKind, tag: Option<&TagName>) -> Self {
+        match (kind, tag) {
+            (SnapshotNodeKind::Text, _) => Self::Text,
+            (_, Some(TagName::Br)) => Self::LineBreak,
             _ => Self::Ordinary,
         }
+    }
+
+    /// Whether this node is a text node.
+    #[must_use]
+    pub const fn is_text(self) -> bool {
+        matches!(self, Self::Text)
     }
 
     /// Whether this node forces a line break.
@@ -48,9 +60,13 @@ mod tests {
 
     #[test]
     fn only_br_is_a_line_break() {
-        assert_eq!(NodeRole::for_tag(Some(&TagName::Br)), NodeRole::LineBreak);
-        assert_eq!(NodeRole::for_tag(Some(&TagName::Span)), NodeRole::Ordinary);
-        assert_eq!(NodeRole::for_tag(None), NodeRole::Ordinary);
+        let element = |tag| NodeRole::for_node(SnapshotNodeKind::Element, Some(tag));
+        assert_eq!(element(&TagName::Br), NodeRole::LineBreak);
+        assert_eq!(element(&TagName::Span), NodeRole::Ordinary);
+        let comment = NodeRole::for_node(SnapshotNodeKind::Comment, None);
+        assert_eq!(comment, NodeRole::Ordinary);
+        let text = NodeRole::for_node(SnapshotNodeKind::Text, None);
+        assert!(text.is_text() && !text.is_line_break());
         assert!(NodeRole::LineBreak.is_line_break());
         assert!(!NodeRole::Ordinary.is_line_break());
     }
