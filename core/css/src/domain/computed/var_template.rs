@@ -1,7 +1,8 @@
-//! A value parsed once into its `var()` calls (CSS Variables L1 §3).
+//! A value parsed into its `var()` calls (CSS Variables L1 §3).
 //!
-//! Walking the template never searches the text again, so nesting costs
-//! linear time (#457). The calls are a flat list rather than a tree of owners:
+//! Parsing is a single pass and walking the template never searches the text
+//! again, so each reading of a value costs linear time (#457); the cascade
+//! reads one a few times over. The calls are a flat list rather than a tree of owners:
 //! neither walking nor dropping a template recurses, however deep it nests.
 
 use core::ops::Range;

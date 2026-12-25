@@ -390,3 +390,17 @@ first child reading "Details", appended after the document's nodes, so its `Snap
 parent. Every other child of a closed `<details>` than its first `<summary>` is `display: none`, whatever the author
 rules say. That `<summary>` is the first child of its `<details>` wherever the document has it. A replacement cascade
 adapter that builds through `StyledTree::recompute_in_document_order` gets all of this.
+
+### `27 → 28` — Issue #464: typed numeric tokens
+
+**Not additive.**
+
+- **`Token::Number` and `Token::Dimension` carry a `NumericType`** (`Integer` or `Number`, CSS Syntax L3 §4.3.12). A
+  token prints so that it reads back with the same type.
+- **An `<integer>` is one written as such.** `order`, `z-index`, grid lines and spans and `an+b` refuse `1.0` and `1e2`.
+- **A `<line-width>` is a non-negative length or a keyword.** Every border and outline property refuses a negative value
+  or a percentage, and the earlier declaration stays.
+- **A `column` item whose percentage `flex-basis` has nothing to resolve against is measured without its `height`**, so
+  content that depends on that height no longer leaks into the basis.
+
+A replacement resolver or layout adapter has to do the same.
