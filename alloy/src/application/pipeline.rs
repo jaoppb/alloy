@@ -235,7 +235,8 @@ fn render_document<F: FontProvider + 'static>(
 
 /// One whole frame on a long-lived backend. The frame is ended even when the
 /// submit fails: a backend left recording refuses every later `begin_frame`,
-/// which would turn one failed frame into all of them (#236).
+/// which would turn one failed frame into all of them (#236). The submit's error
+/// is the cause, so it wins over one from ending the frame.
 pub(crate) fn raster_frame(
     backend: &mut impl RenderBackend,
     size: SurfaceSize,
@@ -243,8 +244,9 @@ pub(crate) fn raster_frame(
 ) -> Result<Framebuffer, GraphicsError> {
     backend.begin_frame(size)?;
     let submitted = backend.submit(display_list);
-    backend.end_frame()?;
+    let ended = backend.end_frame();
     submitted?;
+    ended?;
     backend.read_back()
 }
 

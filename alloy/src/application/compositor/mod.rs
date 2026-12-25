@@ -115,8 +115,8 @@ impl Rendered {
         self.presented
     }
 
-    /// Hands over what happened to the content layer, so the caller can commit
-    /// the links only after the frame that shows them is out.
+    /// Hands over what happened to the content layer. The frame that shows it
+    /// may not be out yet ([`Self::presented`]).
     #[must_use]
     pub fn into_layout(self) -> Layout {
         self.layout
@@ -128,6 +128,8 @@ pub struct Compositor<B> {
     chrome_backend: B,
     content_backend: B,
     chrome: LayerSlot,
+    /// The last chrome raster failed, so the next damage draws it again.
+    chrome_stale: bool,
     content: LayerSlot,
     frame: Option<ComposedFrame>,
     present_failures: PresentFailures,
@@ -143,6 +145,7 @@ impl<B: RenderBackend> Compositor<B> {
             chrome_backend,
             content_backend,
             chrome: LayerSlot::Pending,
+            chrome_stale: false,
             content: LayerSlot::Pending,
             frame: None,
             present_failures: PresentFailures::NONE,
@@ -157,7 +160,9 @@ impl<B: RenderBackend> Compositor<B> {
     /// until both layers have been rastered at least once. Content damage with no document in the scene is dropped.
     ///
     /// Nothing here fails the caller (#236): a failure is logged and the frame
-    /// goes out with what could be drawn.
+    /// goes out with what could be drawn. A chrome strip that failed is drawn
+    /// again with the next damage of any kind, a failed page only with content
+    /// damage.
     pub fn render<F: FontProvider + 'static, R: Presenter>(
         &mut self,
         damage: PendingDamage,
@@ -170,7 +175,7 @@ impl<B: RenderBackend> Compositor<B> {
                 layout: Layout::Untouched,
             };
         }
-        if damage.needs_chrome() {
+        if damage.needs_chrome() || self.chrome_stale {
             trace_span!(target: PHASE, "chrome").in_scope(|| self.redraw_chrome(scene));
         }
         let layout = if damage.needs_content() {
@@ -206,7 +211,9 @@ impl<B: RenderBackend> Compositor<B> {
     }
 
     fn redraw_chrome<F: FontProvider + 'static>(&mut self, scene: &Scene<'_, F>) {
-        if let Err(error) = self.raster_chrome(scene) {
+        let rastered = self.raster_chrome(scene);
+        self.chrome_stale = rastered.is_err();
+        if let Err(error) = rastered {
             tracing::error!(%error, "the chrome could not be rastered");
             self.chrome = self.chrome.kept_or_blank(scene.chrome().size());
         }
@@ -221,7 +228,7 @@ impl<B: RenderBackend> Compositor<B> {
     }
 
     /// Draws the error page into the content layer only: the document stays
-    /// loaded, so the next damage tries the real page again.
+    /// loaded, so the next content damage tries the real page again.
     fn show_error_card<F: FontProvider + 'static>(
         &mut self,
         scene: &Scene<'_, F>,

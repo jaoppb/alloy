@@ -8,7 +8,8 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Damage {
     /// The chrome strip changed (omnibox text, focus, selection). Re-rasters
-    /// the chrome only and never counts as a relayout.
+    /// the chrome only and lays nothing out. Its present counts a relayout only
+    /// when a refused one left a page uncounted (ADR-0019).
     Chrome,
     /// The document changed (navigation, stylesheet, image). Relayouts the
     /// content — the only damage that does.

@@ -16,7 +16,9 @@ use window::{
 };
 
 use super::test_support::{FakeWeb, SoftwareBackend, TestApp, app_with_backends, deliver, load};
+use crate::application::compositor::Damage;
 use crate::application::event_loop::pump_once;
+use crate::application::pipeline::raster_frame;
 use crate::composition::initial_window_attributes;
 
 const PAGE: &str =
@@ -46,6 +48,7 @@ impl Failures {
 struct FailingBackend {
     inner: SoftwareBackend,
     failures: Failures,
+    end_failures: Failures,
 }
 
 impl RenderBackend for FailingBackend {
@@ -69,7 +72,11 @@ impl RenderBackend for FailingBackend {
     }
 
     fn end_frame(&mut self) -> Result<(), GraphicsError> {
-        self.inner.end_frame()
+        let ended = self.inner.end_frame();
+        if self.end_failures.take_one() {
+            return Err(GraphicsError::ReadbackFailed { tier: self.tier() });
+        }
+        ended
     }
 
     fn read_back(&self) -> Result<Framebuffer, GraphicsError> {
@@ -116,6 +123,7 @@ impl Session {
             FailingBackend {
                 inner,
                 failures: failures.next().unwrap(),
+                end_failures: Failures::default(),
             }
         });
         load(&mut app, PAGE, URL);
@@ -204,6 +212,18 @@ fn a_page_that_fails_to_raster_shows_the_error_card_under_the_chrome() {
 }
 
 #[test]
+fn the_error_card_takes_over_from_a_shown_page_with_no_links() {
+    let mut session = Session::new();
+    session.pump();
+    assert!(session.app.browsing.content_regions().next().is_some());
+
+    session.content.next(1);
+    session.resize(640, 480);
+
+    assert_eq!(session.app.browsing.content_regions().count(), 0);
+}
+
+#[test]
 fn the_real_page_is_tried_again_only_when_new_damage_arrives() {
     let mut session = Session::new();
     session.content.next(1);
@@ -259,6 +279,95 @@ fn chrome_that_fails_to_raster_again_keeps_the_last_strip_at_the_new_width() {
         .flat_map(|row| row[..640].to_vec())
         .collect();
     assert_eq!(after, kept);
+}
+
+#[test]
+fn a_failed_chrome_is_drawn_again_by_any_later_damage_but_not_by_a_redraw() {
+    let mut session = Session::new();
+    session.chrome.next(1);
+    session.settle();
+
+    session.system.schedule(WindowEvent::RedrawRequested);
+    session.settle();
+    assert!(session.screen().0.iter().all(|&pixel| pixel == 0xFFFF_FFFF));
+
+    session.app.damage.record(Damage::Content);
+    session.pump();
+    assert_eq!(session.screen(), healthy_screen());
+}
+
+#[test]
+fn a_kept_strip_is_padded_blank_when_the_window_widens() {
+    let mut session = Session::new();
+    session.pump();
+    let (before, _) = session.screen();
+    let width =
+        usize::try_from(initial_window_attributes().unwrap().initial_size().width()).unwrap();
+
+    session.chrome.next(1);
+    session.resize(1024, 600);
+
+    let (after, _) = session.screen();
+    for (kept, row) in before.chunks(width).zip(after.chunks(1024)) {
+        assert_eq!(&row[..width], kept);
+        assert!(row[width..].iter().all(|&pixel| pixel == 0xFFFF_FFFF));
+    }
+}
+
+#[test]
+fn links_take_effect_only_once_their_page_is_on_screen() {
+    let mut session = Session::new();
+    session.pump();
+    session.presenter.refusals = usize::MAX;
+    load(
+        &mut session.app,
+        r#"<html><body><a href="/a">a</a> <a href="/b">b</a></body></html>"#,
+        "http://example.com/second",
+    );
+    session.settle();
+    assert_eq!(session.app.browsing.content_regions().count(), 0);
+
+    session.presenter.refusals = 0;
+    session.system.schedule(WindowEvent::RedrawRequested);
+    session.pump();
+
+    // Two links, each a region for its box and one for its text.
+    assert_eq!(session.app.browsing.content_regions().count(), 4);
+}
+
+#[test]
+fn a_page_never_shown_is_not_counted_once_the_card_replaces_it() {
+    let mut session = Session::new();
+    session.presenter.refusals = usize::MAX;
+    session.settle();
+
+    session.presenter.refusals = 0;
+    session.content.next(1);
+    session.resize(640, 480);
+
+    assert_eq!(session.app.stats().relayouts(), 0);
+    assert_eq!(session.app.browsing.content_regions().count(), 0);
+}
+
+#[test]
+fn the_submit_error_outlives_one_from_ending_the_frame() {
+    let failures = Failures::default();
+    failures.next(1);
+    let end_failures = Failures::default();
+    end_failures.next(1);
+    let mut backend = FailingBackend {
+        inner: SoftwareBackend::new(),
+        failures,
+        end_failures,
+    };
+
+    let outcome = raster_frame(
+        &mut backend,
+        LayerSize::new(2, 2).unwrap(),
+        &DisplayList::empty(),
+    );
+
+    assert_eq!(outcome.unwrap_err(), GraphicsError::SurfaceLost);
 }
 
 #[test]
