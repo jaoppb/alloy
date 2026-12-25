@@ -23,6 +23,8 @@ thiserror = { workspace = true }
 # uses) lives in this crate too, so `--no-default-features` still needs the type
 # even with `software-backend` off.
 ttf-parser = { workspace = true }
+# Owns a parsed face with its bytes (#235, ADR-0018 exception).
+owned_ttf_parser = { workspace = true }
 # Phase X image support: reexport of network::inflate (RFC 1951 / zlib for PNG IDAT).
 # default-features = false links no socket and no crypto.
 network = { path = "../network", default-features = false }
@@ -32,3 +34,11 @@ platform = { path = "../platform" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+criterion = "0.5"
+
+[[bench]]
+name = "draw_text"
+harness = false
+required-features = ["software-backend"]

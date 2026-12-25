@@ -1,0 +1,2 @@
+# Binary test fonts live in Git LFS (#235).
+core/graphics/tests/data/fonts/*.ttf filter=lfs diff=lfs merge=lfs -text
