@@ -7,6 +7,8 @@ use core::fmt;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::domain::computed::var_openings::VarOpenings;
+
 /// A validated CSS custom property name (e.g. `--main-color`).
 ///
 /// Per CSS Custom Properties Level 1 §2, custom property names are case-sensitive
@@ -141,10 +143,10 @@ impl VariableValue {
         self.text.is_empty()
     }
 
-    /// Whether this value contains a `var(` reference.
+    /// Whether this value contains a `var()` call, in any ASCII case.
     #[must_use]
     pub fn contains_var(&self) -> bool {
-        self.text.contains("var(")
+        VarOpenings::new(&self.text).next().is_some()
     }
 }
 

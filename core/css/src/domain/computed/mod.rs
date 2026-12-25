@@ -16,6 +16,7 @@ pub mod sizing;
 pub mod sizing_constraints;
 pub mod style;
 pub mod text_advance;
+pub(crate) mod var_openings;
 pub mod variables;
 pub mod visibility;
 pub mod visual;

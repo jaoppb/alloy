@@ -53,8 +53,10 @@ fn size_component(token: &Token) -> Option<Sizing> {
 #[must_use]
 pub fn parse_background_repeat(tokens: &[Token]) -> Option<BackgroundRepeat> {
     match tokens {
-        [Token::Ident(name)] => BackgroundRepeat::from_keyword(name),
-        [Token::Ident(first), Token::Ident(second)] => parse_two_repeats(first, second),
+        [Token::Ident(name)] => BackgroundRepeat::from_keyword(&name.to_ascii_lowercase()),
+        [Token::Ident(first), Token::Ident(second)] => {
+            parse_two_repeats(&first.to_ascii_lowercase(), &second.to_ascii_lowercase())
+        }
         _ => None,
     }
 }

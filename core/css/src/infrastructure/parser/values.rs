@@ -322,7 +322,7 @@ pub(crate) fn parse_display(tokens: &[Token]) -> Option<Display> {
 // ---- v0.5 B4: the properties the real layout engine reads -----------------
 
 /// The single, lowercased identifier a keyword-valued property expects.
-fn keyword(tokens: &[Token]) -> Option<String> {
+pub(crate) fn keyword(tokens: &[Token]) -> Option<String> {
     let [Token::Ident(name)] = tokens else {
         return None;
     };

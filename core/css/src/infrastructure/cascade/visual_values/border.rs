@@ -3,14 +3,11 @@
 use crate::domain::computed::visual::{BorderColor, BorderStyle};
 use crate::domain::length::Length;
 use crate::infrastructure::parser::token::Token;
-use crate::infrastructure::parser::values::{parse_color, parse_length};
+use crate::infrastructure::parser::values::{keyword, parse_color, parse_length};
 
 #[must_use]
 pub fn parse_border_style(tokens: &[Token]) -> Option<BorderStyle> {
-    match tokens {
-        [Token::Ident(name)] => BorderStyle::from_keyword(name),
-        _ => None,
-    }
+    BorderStyle::from_keyword(&keyword(tokens)?)
 }
 
 /// One border colour — any form the canonical colour parser reads, `rgb()` /
