@@ -24,7 +24,7 @@ impl Quoting {
 /// A character outside any string that shapes `var()` calls.
 #[derive(Clone, Copy)]
 pub enum Punctuation {
-    /// The `(` of `var(`, matched ASCII case-insensitively (CSS Values L4 §2:
+    /// The `(` of `var(`, matched ASCII case-insensitively (CSS Values L4 §9:
     /// function names are). The tail of a longer name such as `myvar(` is not
     /// one.
     OpensCall,

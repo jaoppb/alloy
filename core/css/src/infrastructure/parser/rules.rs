@@ -15,7 +15,7 @@
 use crate::domain::computed::variables::VariableName;
 use crate::domain::declaration::{Declaration, DeclarationBlock, DeclarationValue, Importance};
 use crate::domain::error::{CssError, SourceSpan};
-use crate::domain::identifier::Identifier;
+use crate::domain::identifier::{Identifier, is_identifier_char};
 use crate::domain::media::MediaQuery;
 use crate::domain::parse_notes::ParseNote;
 use crate::domain::stylesheet_set::{Origin, StyleRule, StyleSheetSet};
@@ -414,10 +414,20 @@ fn read_declaration_value(tokens: &mut TokenStream, sheets: &mut StyleSheetSet) 
         }
         depth = adjust_depth(depth, &token);
         tokens.advance();
+        keep_apart(&mut text, &token);
         text.push_str(&token.to_string());
     }
     note_bad_tokens(&text, span, sheets);
     text
+}
+
+/// Puts back the comment that separated a name or number from a function: the
+/// two cannot touch otherwise, and glued `solid/**/var(--c)` would read as one
+/// call of `solidvar`.
+fn keep_apart(text: &mut String, next: &Token) {
+    if matches!(next, Token::Function(_)) && text.ends_with(is_identifier_char) {
+        text.push_str("/**/");
+    }
 }
 
 const fn ends_declaration(token: &Token, depth: usize) -> bool {

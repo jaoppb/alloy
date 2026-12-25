@@ -82,12 +82,14 @@ pub(crate) fn parse_length(tokens: &[Token]) -> Option<Length> {
     }
 }
 
-/// One `<line-width>` component: a length, or `thin` / `medium` / `thick`.
+/// One `<line-width>` component: a non-negative length, or `thin` / `medium` /
+/// `thick` (CSS Backgrounds 3 §3.3; a percentage is not one).
 #[must_use]
 pub(crate) fn line_width_from_token(token: &Token) -> Option<Length> {
     match token {
         Token::Ident(name) => LineWidth::from_keyword(name).map(LineWidth::length),
-        _ => length_from_token(token),
+        _ => length_from_token(token)
+            .filter(|length| !length.is_percentage() && length.magnitude() >= 0.0),
     }
 }
 
@@ -290,19 +292,29 @@ pub(crate) fn parse_background_shorthand(tokens: &[Token]) -> Option<CssColor> {
     first_color(tokens).or_else(|| names_keyword(tokens, "none").then_some(CssColor::TRANSPARENT))
 }
 
-/// The `border` (and `border-top` / … ) shorthand (same spec, §4.3), narrowed
-/// to the one component that is geometry: the border **width**. A
-/// `<line-style>` keyword and a colour are scanned past; `none` and `0` mean no
-/// border.
+/// The `border-block` and `border-inline` shorthands, narrowed to the one
+/// component that is geometry: the border **width**, the first length or width
+/// keyword of the value. A `<line-style>` keyword and a colour are scanned
+/// past; `none` and `0` mean no border. `border` and the per-side shorthands
+/// are read whole, by `visual_values::parse_border_shorthand` (#303).
 ///
-/// `None` when the value carries no width and is not `none` — CSS would compute
-/// `medium` there, which this cut has no representation for.
+/// `None` when that first width is not a `<line-width>`, or the value carries
+/// none and is not `none` — CSS would compute `medium` there, which this cut
+/// does not do.
 #[must_use]
 pub(crate) fn parse_border_shorthand(tokens: &[Token]) -> Option<Length> {
     if names_keyword(tokens, "none") {
         return Some(Length::ZERO);
     }
-    tokens.iter().find_map(length_from_token)
+    tokens
+        .iter()
+        .find(|token| is_width_like(token))
+        .and_then(line_width_from_token)
+}
+
+/// Whether `token` is written as a width, valid or not.
+fn is_width_like(token: &Token) -> bool {
+    length_from_token(token).is_some() || line_width_from_token(token).is_some()
 }
 
 /// Whether `tokens` contains the bare identifier `keyword`, case-insensitively.
@@ -420,20 +432,6 @@ pub(crate) fn parse_outline_style(tokens: &[Token]) -> Option<OutlineStyle> {
     keyword(tokens).and_then(|name| name.parse().ok())
 }
 
-/// `outline-width` (CSS UI 4 §3.2).
-#[must_use]
-pub(crate) fn parse_outline_width(tokens: &[Token]) -> Option<Length> {
-    if let Some(name) = keyword(tokens) {
-        return match name.as_str() {
-            "thin" => Some(Length::Pixels(1.0)),
-            "medium" => Some(Length::Pixels(3.0)),
-            "thick" => Some(Length::Pixels(5.0)),
-            _ => None,
-        };
-    }
-    parse_length(tokens)
-}
-
 fn classify_outline_component(
     chunk: &[Token],
     color: &mut Option<CssColor>,
@@ -454,7 +452,7 @@ fn classify_outline_component(
         *style = Some(s);
         return true;
     }
-    if let Some(w) = parse_outline_width(chunk) {
+    if let Some(w) = parse_line_width(chunk) {
         if width.is_some() {
             return false;
         }

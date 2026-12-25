@@ -667,7 +667,7 @@ fn the_legacy_gap_and_word_wrap_aliases_reach_the_cascade() {
     );
 }
 
-// ---- ASCII case-insensitive keywords and var() (CSS Values L4 §2) ----------
+// ---- ASCII case-insensitive keywords and var() (CSS Values L4 §4.1, §9) ----
 
 /// The computed style of `<p>` under `p { {declarations} }`.
 fn paragraph_style(declarations: &str) -> ComputedStyle {
@@ -906,4 +906,116 @@ fn the_initial_border_width_is_medium_even_without_a_style() {
         medium
     );
     assert_eq!(border_widths("border-left-width: initial"), medium);
+}
+
+// ---- comments before var(), line widths (#464) -----------------------------
+
+#[test]
+fn a_comment_before_var_does_not_glue_it_to_what_precedes() {
+    let paragraph = style_of(
+        "p { --c: #f00; --m: 7px; border: 4px solid/**/var(--c); margin: 0/**/var(--m) }",
+        "p",
+    );
+    assert_eq!(paragraph.border().top(), Length::Pixels(4.0));
+    assert_eq!(
+        paragraph.visual().border_colors().top(),
+        BorderColor::Color(RED)
+    );
+    assert_eq!(
+        paragraph.margin().right(),
+        Sizing::Fixed(Length::Pixels(7.0))
+    );
+}
+
+/// Every border and outline property that takes a `<line-width>`, with the
+/// edge to read it back from.
+const WIDTH_PROPERTIES: [&str; 12] = [
+    "border",
+    "border-top",
+    "border-width",
+    "border-top-width",
+    "border-block",
+    "border-inline",
+    "border-block-width",
+    "border-inline-width",
+    "border-block-start",
+    "border-block-start-width",
+    "border-inline-start-width",
+    "border-block-end-width",
+];
+
+#[test]
+fn a_negative_or_percentage_line_width_keeps_the_earlier_declaration() {
+    for property in WIDTH_PROPERTIES {
+        for invalid in ["5%", "-6px"] {
+            let sheet = format!("p {{ border: 4px solid blue; {property}: {invalid} solid red }}");
+            let paragraph = style_of(&sheet, "p");
+            let border = paragraph.border();
+            assert_eq!(
+                [border.top(), border.right(), border.bottom(), border.left()],
+                [Length::Pixels(4.0); 4],
+                "{property}: {invalid}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_negative_or_percentage_outline_width_keeps_the_earlier_declaration() {
+    for declaration in [
+        "outline-width: 5%",
+        "outline-width: -6px",
+        "outline: 5% solid red",
+        "outline: -6px solid red",
+    ] {
+        let sheet = format!("p {{ outline: 4px solid blue; {declaration} }}");
+        let outline = style_of(&sheet, "p").outline();
+        assert_eq!(outline.width(), Length::Pixels(4.0), "{declaration}");
+    }
+}
+
+/// Width, style and colour of the four sides, top first.
+const fn sides_of(style: &ComputedStyle) -> [(Length, BorderStyle, BorderColor); 4] {
+    let widths = style.border();
+    let styles = style.visual().border_styles();
+    let colors = style.visual().border_colors();
+    [
+        (widths.top(), styles.top(), colors.top()),
+        (widths.right(), styles.right(), colors.right()),
+        (widths.bottom(), styles.bottom(), colors.bottom()),
+        (widths.left(), styles.left(), colors.left()),
+    ]
+}
+
+const SIDE_SHORTHANDS: [&str; 4] = ["border-top", "border-right", "border-bottom", "border-left"];
+
+#[test]
+fn each_side_shorthand_sets_its_own_side_only() {
+    let base = "p { border: 1px solid blue }";
+    let untouched = sides_of(&style_of(base, "p"))[0];
+    let expected = (
+        Length::Pixels(7.0),
+        BorderStyle::Dashed,
+        BorderColor::Color(RED),
+    );
+    for (side, property) in SIDE_SHORTHANDS.iter().enumerate() {
+        let sheet = format!("{base} p {{ {property}: 7px dashed red }}");
+        let mut sides = [untouched; 4];
+        sides[side] = expected;
+        assert_eq!(sides_of(&style_of(&sheet, "p")), sides, "{property}");
+    }
+}
+
+#[test]
+fn each_side_shorthand_inherits_its_own_side_only() {
+    let base = "div { border-style: solid dashed dotted double; border-width: 1px 2px 3px 4px; \
+                border-color: red blue green red } p { border: 9px solid blue }";
+    let parent = sides_of(&style_of(base, "div"));
+    let own = sides_of(&style_of(base, "p"))[0];
+    for (side, property) in SIDE_SHORTHANDS.iter().enumerate() {
+        let sheet = format!("{base} p {{ {property}: inherit }}");
+        let mut sides = [own; 4];
+        sides[side] = parent[side];
+        assert_eq!(sides_of(&style_of(&sheet, "p")), sides, "{property}");
+    }
 }
