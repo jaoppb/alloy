@@ -11,6 +11,7 @@ use super::buffer::{CursorPosition, OmniboxBuffer};
 pub struct OmniboxState {
     is_focused: bool,
     is_all_selected: bool,
+    is_invalid: bool,
     buffer: OmniboxBuffer,
     active_url: Option<Url>,
 }
@@ -22,6 +23,7 @@ impl OmniboxState {
         Self {
             is_focused: false,
             is_all_selected: false,
+            is_invalid: false,
             buffer: OmniboxBuffer::new(),
             active_url: None,
         }
@@ -34,6 +36,7 @@ impl OmniboxState {
         Self {
             is_focused: false,
             is_all_selected: false,
+            is_invalid: false,
             buffer,
             active_url: Some(url),
         }
@@ -49,6 +52,12 @@ impl OmniboxState {
     #[must_use]
     pub const fn is_all_selected(&self) -> bool {
         self.is_all_selected
+    }
+
+    /// Whether the last submit of the current text was rejected.
+    #[must_use]
+    pub const fn is_invalid(&self) -> bool {
+        self.is_invalid
     }
 
     /// The active canonical URL of the loaded page, if any.
@@ -80,10 +89,16 @@ impl OmniboxState {
         self.is_focused = true;
     }
 
-    /// Remove focus from the omnibox and clear selection.
+    /// Remove focus from the omnibox, clear selection and drop the rejected mark.
     pub const fn blur(&mut self) {
         self.is_focused = false;
         self.is_all_selected = false;
+        self.is_invalid = false;
+    }
+
+    /// Mark the current text as rejected, until it changes or editing ends.
+    pub const fn mark_invalid(&mut self) {
+        self.is_invalid = true;
     }
 
     /// Select all text in the buffer.
@@ -98,31 +113,45 @@ impl OmniboxState {
 
     /// Insert text into the omnibox, replacing any active selection.
     pub fn insert_text(&mut self, text: &str) {
-        if self.is_all_selected {
-            self.buffer.clear();
-            self.is_all_selected = false;
-        }
-        self.buffer.insert_text(text);
+        self.change_text(|state| {
+            state.take_selection();
+            state.buffer.insert_text(text);
+        });
     }
 
     /// Backspace deletion, removing all text if selected or one char preceding caret.
     pub fn backspace(&mut self) {
-        if self.is_all_selected {
-            self.buffer.clear();
-            self.is_all_selected = false;
-            return;
-        }
-        self.buffer.backspace();
+        self.change_text(|state| {
+            if !state.take_selection() {
+                state.buffer.backspace();
+            }
+        });
     }
 
     /// Forward delete, removing all text if selected or one char following caret.
     pub fn delete(&mut self) {
-        if self.is_all_selected {
-            self.buffer.clear();
-            self.is_all_selected = false;
-            return;
+        self.change_text(|state| {
+            if !state.take_selection() {
+                state.buffer.delete();
+            }
+        });
+    }
+
+    /// Runs `edit`, dropping the rejected mark if it changed the text.
+    fn change_text(&mut self, edit: impl FnOnce(&mut Self)) {
+        let before = self.buffer.text().into_owned();
+        edit(self);
+        self.is_invalid = self.is_invalid && self.buffer.text() == before;
+    }
+
+    /// Removes selected text, answering whether there was a selection.
+    const fn take_selection(&mut self) -> bool {
+        if !self.is_all_selected {
+            return false;
         }
-        self.buffer.delete();
+        self.buffer.clear();
+        self.is_all_selected = false;
+        true
     }
 
     /// Move cursor left, clearing selection and placing cursor at start if selected.
@@ -161,8 +190,7 @@ impl OmniboxState {
     pub fn reset_to_url(&mut self, url: &Url) {
         self.active_url = Some(url.clone());
         self.buffer.set_text(&url.to_text());
-        self.is_focused = false;
-        self.is_all_selected = false;
+        self.blur();
     }
 
     /// Revert any in-progress edits to the active page URL and clear focus.

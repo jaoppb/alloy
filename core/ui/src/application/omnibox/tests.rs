@@ -453,3 +453,86 @@ fn only_editing_submit_and_cancel_keys_become_edit_keys() {
     assert_eq!(EditKey::from_logical(&LogicalKey::PageUp), None);
     assert_eq!(EditKey::from_logical(&LogicalKey::Shift), None);
 }
+
+/// A focused controller on a loaded page, after Enter on `typed` was rejected.
+fn rejected(typed: &str) -> OmniboxController {
+    let url = Url::parse("https://example.com/").expect("valid url");
+    let mut controller = OmniboxController::with_url(url);
+    controller.focus();
+    controller.handle_text_input(typed);
+    assert!(matches!(
+        controller.handle_enter(),
+        UiEffect::SubmitRejected(_)
+    ));
+    controller
+}
+
+#[test]
+fn a_rejected_submit_keeps_focus_and_text_and_reports_the_cause_only() {
+    for typed in [
+        "https://alice:hunter2@example.com",
+        "ftp://example.org/file",
+        "javascript://alert(1)",
+    ] {
+        let mut controller = rejected(typed);
+        assert!(controller.is_focused());
+        assert!(controller.state().is_invalid());
+        assert_eq!(controller.text(), typed);
+        assert_eq!(
+            controller.state().cursor_position(),
+            CursorPosition::new(typed.len())
+        );
+
+        let UiEffect::SubmitRejected(error) = controller.handle_enter() else {
+            panic!("a second Enter is rejected again");
+        };
+        let report = format!("{error} {error:?}");
+        for secret in ["alice", "hunter2", "example"] {
+            assert!(!report.contains(secret), "{report} repeats {secret}");
+        }
+    }
+}
+
+#[test]
+fn the_rejected_mark_lasts_until_the_text_changes() {
+    let mut controller = rejected("ftp://example.org");
+    for key in [
+        EditKey::Delete,
+        EditKey::ArrowLeft,
+        EditKey::Home,
+        EditKey::ArrowRight,
+        EditKey::End,
+    ] {
+        controller.handle_edit_key(key);
+        assert!(controller.state().is_invalid(), "{key:?} changes no text");
+    }
+    controller.focus();
+    assert!(controller.state().is_invalid());
+
+    controller.handle_edit_key(EditKey::End);
+    controller.handle_edit_key(EditKey::Backspace);
+    assert!(!controller.state().is_invalid());
+
+    let mut controller = rejected("ftp://example.org");
+    controller.handle_edit_key(EditKey::Home);
+    controller.handle_edit_key(EditKey::Delete);
+    assert!(!controller.state().is_invalid());
+
+    let mut controller = rejected("ftp://example.org");
+    controller.handle_text_input("x");
+    assert!(!controller.state().is_invalid());
+}
+
+#[test]
+fn ending_the_edit_drops_the_rejected_mark_and_shows_the_page_url() {
+    let mut controller = rejected("ftp://example.org");
+    controller.handle_escape();
+    assert!(!controller.state().is_invalid());
+    assert_eq!(controller.text(), "https://example.com/");
+
+    let mut controller = rejected("ftp://example.org");
+    let next = Url::parse("https://example.net/").expect("valid url");
+    controller.reset_to_url(&next);
+    assert!(!controller.state().is_invalid());
+    assert!(!controller.is_focused());
+}

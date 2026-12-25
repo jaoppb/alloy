@@ -1,6 +1,6 @@
 //! [`UiEffect`] — what handling input asks the executor to do.
 
-use network::Url;
+use network::{NetworkError, Url};
 use region::RegionId;
 
 /// The effect of one input on the chrome. `core/ui` mutates nothing outside
@@ -13,6 +13,9 @@ pub enum UiEffect {
     ChromeDamaged,
     /// The user submitted an address or search to navigate to.
     Navigate(Url),
+    /// The submitted text is not an address the engine accepts. The omnibox
+    /// keeps focus and is marked invalid; the cause never repeats the text.
+    SubmitRejected(NetworkError),
     /// The user activated a link; the browser owns what it points at.
     FollowLink(RegionId),
 }

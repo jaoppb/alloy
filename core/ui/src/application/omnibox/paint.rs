@@ -5,8 +5,8 @@
 //! (ADR-0010) without third-party GUI dependencies.
 
 use graphics::{
-    Au, DisplayListBuilder, FaceMetrics, FontId, FontProvider, GlyphId, GlyphInstance, GlyphRun,
-    GraphicsError, Point, Px, PxRect, Rect, Size,
+    Au, Color, DisplayListBuilder, FaceMetrics, FontId, FontProvider, GlyphId, GlyphInstance,
+    GlyphRun, GraphicsError, Point, Px, PxRect, Rect, Size,
 };
 
 use crate::domain::omnibox::OmniboxState;
@@ -240,21 +240,25 @@ fn paint_input_chrome(
     builder: &mut DisplayListBuilder,
 ) -> Result<(), GraphicsError> {
     if state.is_focused() {
-        return paint_focused_borders(bounds, theme, builder);
+        return paint_focused_borders(bounds, ring_color(state, theme), theme, builder);
     }
     paint_unfocused_border(bounds, theme, builder)
 }
 
+const fn ring_color(state: &OmniboxState, theme: &OmniboxTheme) -> Color {
+    if state.is_invalid() {
+        return theme.invalid_border_color();
+    }
+    theme.focus_border_color()
+}
+
 fn paint_focused_borders(
     bounds: Rect,
+    ring: Color,
     theme: &OmniboxTheme,
     builder: &mut DisplayListBuilder,
 ) -> Result<(), GraphicsError> {
-    builder.draw_rounded_rect(
-        rect_to_px_rect(bounds),
-        theme.focus_border_color(),
-        theme.input_box_radius(),
-    )?;
+    builder.draw_rounded_rect(rect_to_px_rect(bounds), ring, theme.input_box_radius())?;
     let Some(inner_bounds) = inset_rect(bounds, theme.focus_border_width()) else {
         return Ok(());
     };

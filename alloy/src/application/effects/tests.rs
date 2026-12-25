@@ -154,3 +154,17 @@ fn only_the_latest_title_is_kept_when_two_documents_load_in_one_cycle() {
 
     assert_eq!(fixture.title.take(), Some(WindowTitle::from("second")));
 }
+
+#[test]
+fn a_rejected_submit_redraws_the_chrome_and_fetches_nothing() {
+    let mut fixture = Fixture::new();
+    let error = Url::parse("ftp://example.com/").unwrap_err();
+
+    fixture
+        .executor()
+        .execute_ui(UiEffects::from(UiEffect::SubmitRejected(error)));
+
+    assert!(fixture.damage.needs_chrome());
+    assert!(!fixture.damage.needs_content());
+    assert!(fixture.fetcher.started.borrow().is_empty());
+}

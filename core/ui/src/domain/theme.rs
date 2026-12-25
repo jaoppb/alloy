@@ -84,6 +84,9 @@ pub const INPUT_BACKGROUND_COLOR: Color = Color::WHITE;
 /// Active focus border ring color (#3B82F6).
 pub const FOCUS_BORDER_COLOR: Color = Color::rgb(59, 130, 246);
 
+/// Focus ring color while the typed address is rejected (#DC2626).
+pub const INVALID_BORDER_COLOR: Color = Color::rgb(220, 38, 38);
+
 /// Primary text color for typed input or active URL (#111827).
 pub const TEXT_COLOR: Color = Color::rgb(17, 24, 39);
 
@@ -104,6 +107,7 @@ pub struct OmniboxTheme {
     chrome_background_color: Color,
     input_background_color: Color,
     focus_border_color: Color,
+    invalid_border_color: Color,
     text_color: Color,
     caret_color: Color,
 }
@@ -122,6 +126,7 @@ impl OmniboxTheme {
         chrome_background_color: CHROME_BACKGROUND_COLOR,
         input_background_color: INPUT_BACKGROUND_COLOR,
         focus_border_color: FOCUS_BORDER_COLOR,
+        invalid_border_color: INVALID_BORDER_COLOR,
         text_color: TEXT_COLOR,
         caret_color: CARET_COLOR,
     };
@@ -209,6 +214,13 @@ impl OmniboxTheme {
         self
     }
 
+    /// Set a custom border ring color for rejected input.
+    #[must_use]
+    pub const fn with_invalid_border_color(mut self, color: Color) -> Self {
+        self.invalid_border_color = color;
+        self
+    }
+
     /// Set a custom text color.
     #[must_use]
     pub const fn with_text_color(mut self, color: Color) -> Self {
@@ -287,6 +299,12 @@ impl OmniboxTheme {
     #[must_use]
     pub const fn focus_border_color(&self) -> Color {
         self.focus_border_color
+    }
+
+    /// Returns the border ring color for rejected input.
+    #[must_use]
+    pub const fn invalid_border_color(&self) -> Color {
+        self.invalid_border_color
     }
 
     /// Returns the primary text color.
