@@ -8,7 +8,8 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Damage {
     /// The chrome strip changed (omnibox text, focus, selection). Re-rasters
-    /// the chrome only and never counts as a relayout.
+    /// the chrome only and lays nothing out. Its present counts a relayout only
+    /// when a refused one left a page uncounted (ADR-0019).
     Chrome,
     /// The document changed (navigation, stylesheet, image). Relayouts the
     /// content — the only damage that does.
@@ -50,12 +51,6 @@ impl PendingDamage {
             content: false,
         };
         taken
-    }
-
-    /// Puts back damage a failed render took, so the next cycle retries it.
-    pub const fn restore(&mut self, damage: Self) {
-        self.chrome |= damage.chrome;
-        self.content |= damage.content;
     }
 
     #[must_use]
@@ -106,18 +101,5 @@ mod tests {
 
         assert!(taken.needs_content());
         assert!(pending.is_empty());
-    }
-
-    #[test]
-    fn restoring_failed_damage_keeps_what_arrived_meanwhile() {
-        let mut pending = PendingDamage::default();
-        pending.record(Damage::Content);
-        let failed = pending.take();
-        pending.record(Damage::Chrome);
-
-        pending.restore(failed);
-
-        assert!(pending.needs_chrome());
-        assert!(pending.needs_content());
     }
 }

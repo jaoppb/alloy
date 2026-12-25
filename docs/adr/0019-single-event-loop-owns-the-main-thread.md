@@ -200,3 +200,22 @@ place that knows how a viewport divides into layers.
 `browser_app/dispatch.rs`, where the type it extends lives; the fetch-inbox drain stayed in `pump_once`. `event_loop/`
 is only the loop and its fold (`run_loop`/`pump_once`, `Cycle`, `PumpEvents`, `KeyboardInput`), as #115's acceptance
 asked.
+
+## Amendment — 2026-12-25: one failed frame never ends the session (#236)
+
+A raster or present error used to leave `pump_once` and close the browser.
+
+**Decision.** Only the window system ends the loop with an error: `pump_once` returns `Err` for a failing
+`WindowSystem::pump_events` and for nothing else.
+
+- **A failed content raster** is logged and shows the error card in the content layer, or nothing when the card fails
+  too. The next content damage tries the real page again.
+- **A failed chrome raster** keeps the last strip, or a blank one, and is tried again with the next damage of any kind,
+  never by a `RedrawRequested` alone.
+- **A refused present** is logged and keeps the composed frame. The loop asks for a redraw up to 3 times in a row, then
+  waits for the next redraw or damage. A successful present starts the count over.
+
+This changes two statements of the 2026-10-27 amendment. A layout takes effect only once a frame showing it is
+presented: until then its link regions are not clickable and it is not counted. So after a refused present, the present
+that finally shows the page bumps `stats.relayouts`, even when a `RedrawRequested` or `Damage::Chrome` asked for it.
+Each layout still counts at most once, and neither signal lays anything out.

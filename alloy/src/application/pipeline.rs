@@ -15,8 +15,8 @@ use css::{
     MonospaceMetrics, StyleSheetSet, TextMeasurer, UaCascade, ViewportConstraints,
 };
 use graphics::{
-    Au, DisplayListBuilder, FontProvider, Framebuffer, RenderBackend, SoftwareCpuBackend,
-    SurfaceSize, SyntheticFontProvider,
+    Au, DisplayList, DisplayListBuilder, FontProvider, Framebuffer, GraphicsError, RenderBackend,
+    SoftwareCpuBackend, SurfaceSize, SyntheticFontProvider,
 };
 use tracing::trace_span;
 
@@ -228,12 +228,26 @@ fn render_document<F: FontProvider + 'static>(
 
     let framebuffer = trace_span!(target: PHASE, "raster").in_scope(|| {
         backend.bind_images(Arc::new(images.snapshot()));
-        backend.begin_frame(surface_size)?;
-        backend.submit(&display_list)?;
-        backend.end_frame()?;
-        backend.read_back()
+        raster_frame(backend, surface_size, &display_list)
     })?;
     Ok((framebuffer, link_targets))
+}
+
+/// One whole frame on a long-lived backend. The frame is ended even when the
+/// submit fails: a backend left recording refuses every later `begin_frame`,
+/// which would turn one failed frame into all of them (#236). The submit's error
+/// is the cause, so it wins over one from ending the frame.
+pub(crate) fn raster_frame(
+    backend: &mut impl RenderBackend,
+    size: SurfaceSize,
+    display_list: &DisplayList,
+) -> Result<Framebuffer, GraphicsError> {
+    backend.begin_frame(size)?;
+    let submitted = backend.submit(display_list);
+    let ended = backend.end_frame();
+    submitted?;
+    ended?;
+    backend.read_back()
 }
 
 /// How much author CSS actually reached the cascade. `rules` is what survived

@@ -19,6 +19,8 @@ mod coalescing_tests;
 #[cfg(test)]
 mod damage_tests;
 #[cfg(test)]
+mod failure_tests;
+#[cfg(test)]
 mod keyboard_tests;
 #[cfg(test)]
 mod test_support;
@@ -34,7 +36,7 @@ use window::{InputText, KeyEvent, PhysicalPosition, Presenter, SurfaceSize, Wind
 
 use self::render::ui_tree_for;
 use crate::application::browser_services::BrowserServices;
-use crate::application::compositor::{Compositor, Damage, PendingDamage};
+use crate::application::compositor::{Compositor, Damage, Layout, PendingDamage, Presented};
 use crate::application::effects::EffectExecutor;
 use crate::application::event_loop;
 use crate::application::keymap::resolve_keymap;
@@ -55,6 +57,8 @@ pub struct BrowserApp<F, X, W, B> {
     viewport: SurfaceSize,
     compositor: Compositor<B>,
     stats: LoopStats,
+    /// A layout no presented frame has shown yet.
+    unshown_layout: Option<Layout>,
     /// Focus, key routing and the omnibox.
     ui: UiController,
     /// The one source of chrome geometry: the chrome is painted with it and
@@ -91,6 +95,7 @@ where
             viewport,
             compositor,
             stats: LoopStats::default(),
+            unshown_layout: None,
             ui: UiController::new(keymap, HostPlatform::new().os()),
             theme,
             ui_tree,
@@ -134,6 +139,9 @@ where
 
     /// [`Self::run_until`], stopping as soon as the first frame has been laid
     /// out and presented.
+    ///
+    /// It does not return if the first page raster fails: the error card counts
+    /// no relayout.
     pub fn run_until_first_frame<S, R>(
         &mut self,
         url: &Url,
@@ -217,10 +225,12 @@ where
         self.services.pause_idle();
     }
 
-    /// Presents the last composed frame again, with no raster work and without
-    /// touching the relayout count.
-    pub fn repaint<R: Presenter>(&self, presenter: &mut R) -> Result<(), AlloyError> {
-        self.compositor.repaint(presenter)
+    /// Presents the last composed frame again, with no raster work. The first
+    /// present of a layout makes it take effect and counts its relayout.
+    pub fn repaint<R: Presenter>(&mut self, presenter: &mut R) -> Presented {
+        let shown = self.compositor.repaint(presenter);
+        self.commit_shown_layout(shown);
+        shown
     }
 
     const fn executor(&mut self) -> EffectExecutor<'_, X> {

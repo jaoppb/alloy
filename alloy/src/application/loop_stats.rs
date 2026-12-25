@@ -26,9 +26,10 @@ pub struct LoopStats {
 }
 
 impl LoopStats {
-    /// Counts one relayout that was laid out and presented. A bare
-    /// `RedrawRequested` repaint re-blits the cached frame and is not one — the
-    /// I4 coalescing proof is about relayouts only.
+    /// Counts one relayout that was laid out and presented. A
+    /// `RedrawRequested` repaint re-blits the cached frame and is not one, except
+    /// when it is the first present of a page a refused present left uncounted
+    /// (ADR-0019).
     pub(crate) const fn record_relayout(&mut self) {
         self.relayouts.increment();
     }

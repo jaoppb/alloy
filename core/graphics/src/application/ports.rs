@@ -26,6 +26,11 @@
 //! order is [`GraphicsError::FrameOutOfOrder`], never a panic and never
 //! undefined output. A backend is reusable: a new `begin_frame` after
 //! `read_back` starts a fresh frame.
+//!
+//! A `submit` that fails leaves the frame in progress: `end_frame` is still
+//! valid. It may report a failure of its own, but either way the backend must
+//! then accept a new `begin_frame`, so one failed frame never becomes all of
+//! them. What `read_back` returns for the failed frame is unspecified.
 
 use std::sync::Arc;
 

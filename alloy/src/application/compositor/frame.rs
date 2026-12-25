@@ -1,10 +1,11 @@
 //! The pixels of one layer, and the frame composed from the layers.
 
 use graphics::Framebuffer;
+use graphics::SurfaceSize as LayerSize;
 use tracing::trace_span;
 use window::{FrameView, Presenter, SurfaceSize};
 
-use super::pixel::frame_pixels;
+use super::pixel::{BLANK, frame_pixels};
 use crate::application::phase::PHASE;
 use crate::error::AlloyError;
 
@@ -24,6 +25,36 @@ impl Layer {
             pixels: frame_pixels(framebuffer),
         }
     }
+
+    /// A layer of `size` with nothing drawn on it.
+    pub fn blank(size: LayerSize) -> Self {
+        Self {
+            width: size.width(),
+            pixels: vec![BLANK; pixel_count(size.width(), size.height())],
+        }
+    }
+
+    /// This layer cut or padded to `size`, for a layer kept across a viewport
+    /// change.
+    pub fn fitted(&self, size: LayerSize) -> Self {
+        let mut fitted = Self::blank(size);
+        let old_rows = self.pixels.chunks_exact(pixel_count(self.width, 1).max(1));
+        let new_rows = fitted
+            .pixels
+            .chunks_exact_mut(pixel_count(size.width(), 1).max(1));
+        new_rows.zip(old_rows).for_each(|(new_row, old_row)| {
+            new_row
+                .iter_mut()
+                .zip(old_row)
+                .for_each(|(pixel, kept)| *pixel = *kept);
+        });
+        fitted
+    }
+}
+
+fn pixel_count(width: u32, height: u32) -> usize {
+    let width = usize::try_from(width).unwrap_or(usize::MAX);
+    width.saturating_mul(usize::try_from(height).unwrap_or(usize::MAX))
 }
 
 /// The pixels of the last frame the layers composed to, kept so a

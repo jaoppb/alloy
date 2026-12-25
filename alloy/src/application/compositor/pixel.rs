@@ -2,6 +2,9 @@
 
 use graphics::Framebuffer;
 
+/// What a layer with nothing drawn on it shows: opaque white.
+pub const BLANK: u32 = 0xFFFF_FFFF;
+
 /// Straight-alpha `RGBA8` (`core/graphics`'s wire format) to premultiplied
 /// `0xAARRGGBB` (`window::FrameView`'s — see its own doc comment).
 pub fn frame_pixels(framebuffer: &Framebuffer) -> Vec<u32> {

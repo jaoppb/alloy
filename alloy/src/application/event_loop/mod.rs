@@ -29,6 +29,7 @@ use window::{Presenter, PumpStatus, WindowSystem};
 
 use self::pump_events::PumpEvents;
 use crate::application::browser_app::BrowserApp;
+use crate::application::compositor::Presented;
 use crate::application::loop_stats::LoopStats;
 use crate::application::phase::PHASE;
 use crate::application::ports::{FetchExecutor, IdlePause};
@@ -103,15 +104,19 @@ where
         system.set_title(title);
     }
 
-    let shown = app.render(presenter)?;
-    if shown.is_shown() {
+    let shown = app.render(presenter);
+    let outcome = match shown {
+        Presented::Unchanged | Presented::NotYet if events.needs_repaint() => {
+            app.repaint(presenter)
+        }
+        other => other,
+    };
+    // A failed present asks for a redraw too, which retries it (#236).
+    if shown.is_shown() || outcome.wants_retry() {
         // Re-arm the platform redraw: on Wayland the present just made can be
         // dropped by a not-yet-configured surface, and the RedrawRequested
         // this schedules re-blits the composed frame once it is live.
         system.request_redraw();
-    }
-    if events.needs_repaint() && !shown.is_shown() {
-        app.repaint(presenter)?;
     }
 
     Ok(Cycle {

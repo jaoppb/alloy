@@ -24,23 +24,28 @@ where
     /// layers and presents once.
     ///
     /// Chrome damage re-rasters the chrome strip only. Content damage is the
-    /// relayout — the only path that counts a relayout, and only once a frame
-    /// laid out from a document was actually presented (the I4 coalescing proof
-    /// and `run_until_first_frame` both rest on that). With no document yet
-    /// there is nothing to lay out, and that damage is dropped. A render that
-    /// fails puts its damage back, so nothing it consumed is lost.
-    pub fn render<R: Presenter>(&mut self, presenter: &mut R) -> Result<Presented, AlloyError> {
+    /// relayout. A layout takes effect, its links clickable and its relayout
+    /// counted, only once a frame showing it was actually presented (the I4
+    /// coalescing proof and `run_until_first_frame` rest on the count). With no
+    /// document yet there is nothing to lay out, and that damage is dropped.
+    ///
+    /// A failed frame never ends the session (#236). The damage is consumed
+    /// either way: a failed raster is tried again by later damage (see
+    /// [`Compositor::render`](crate::Compositor::render)), and a failed present
+    /// by [`Self::repaint`].
+    pub fn render<R: Presenter>(&mut self, presenter: &mut R) -> Presented {
         let damage = self.damage.take();
         let rendered = match self.render_damage(damage, presenter) {
             Ok(rendered) => rendered,
             Err(error) => {
-                self.damage.restore(damage);
-                return Err(error);
+                tracing::error!(%error, "the frame could not be rendered");
+                return Presented::NotYet;
             }
         };
         let shown = rendered.presented();
-        self.commit_layout(rendered.into_layout(), shown);
-        Ok(shown)
+        self.hold_layout(rendered.into_layout());
+        self.commit_shown_layout(shown);
+        shown
     }
 
     fn render_damage<R: Presenter>(
@@ -58,30 +63,34 @@ where
             self.services.font_provider(),
             self.viewport,
         );
-        self.compositor.render(damage, &scene, presenter)
+        Ok(self.compositor.render(damage, &scene, presenter))
     }
 
-    /// Adopts a rastered layout in one step, so the link regions and the UI
-    /// tree hit-testing them never describe a different layout than the
-    /// content layer. Nothing here can fail: everything fallible ran before the
-    /// frame was shown.
-    fn commit_layout(&mut self, layout: Layout, shown: Presented) {
-        let links = match layout {
-            Layout::Untouched => return,
-            Layout::NoRows => LinkTargets::default(),
-            Layout::Done(links) => {
-                self.count_relayout(shown);
+    /// Keeps a rastered layout until a frame shows it, replacing one that
+    /// never reached the screen.
+    fn hold_layout(&mut self, layout: Layout) {
+        if !matches!(layout, Layout::Untouched) {
+            self.unshown_layout = Some(layout);
+        }
+    }
+
+    /// Adopts the held layout once its frame is on screen, so the link regions
+    /// and the UI tree hit-testing them never describe a page the user cannot
+    /// see. A failed present can put that off to a later frame.
+    pub(super) fn commit_shown_layout(&mut self, shown: Presented) {
+        if !shown.is_shown() {
+            return;
+        }
+        let links = match self.unshown_layout.take() {
+            None | Some(Layout::Untouched) => return,
+            Some(Layout::NoRows | Layout::Failed) => LinkTargets::default(),
+            Some(Layout::Done(links)) => {
+                self.stats.record_relayout();
                 links
             }
         };
         self.browsing.layout_completed(links);
         self.ui_tree = ui_tree_for(self.viewport, &self.theme, self.browsing.content_regions());
-    }
-
-    const fn count_relayout(&mut self, shown: Presented) {
-        if shown.is_shown() {
-            self.stats.record_relayout();
-        }
     }
 }
 

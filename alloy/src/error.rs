@@ -44,6 +44,10 @@ pub enum AlloyError {
     #[error("could not serialize the DOM: {0}")]
     Dom(#[from] DomError),
 
+    /// The embedded error page could not be built.
+    #[error(transparent)]
+    ErrorPage(#[from] browser::ErrorPageError),
+
     /// Parsing HTML failed.
     #[error(transparent)]
     Html(#[from] html::HtmlError),
