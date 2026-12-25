@@ -5,6 +5,7 @@
 use css::DomSnapshot;
 use network::Url;
 
+use crate::application::document_elements;
 use crate::domain::Subresources;
 
 /// Finds the subresources a document references.
@@ -24,16 +25,14 @@ pub trait SubresourceDiscoverer {
 
 /// The URL every relative reference of the document resolves against.
 ///
-/// Subresources and link targets alike use it: the first `<base href>` in
-/// document order resolved against the navigation URL (WHATWG HTML §4.2.3),
+/// Subresources and link targets alike use it: the document's first `<base href>`
+/// (one in a `<template>` or in SVG is not the document's) in document order resolved against the navigation URL (WHATWG HTML §4.2.3),
 /// or the navigation URL itself when there is none. Performance-tuned sites
 /// point `<base>` at a CDN, so ignoring it fetches every subresource (and
 /// follows every relative link) from the wrong origin.
 #[must_use]
 pub fn document_base_url(snapshot: &DomSnapshot, navigation_url: &Url) -> Url {
-    let declared_href = snapshot
-        .nodes_in_document_order()
-        .filter_map(|id| snapshot.node(id))
+    let declared_href = document_elements(snapshot)
         .filter(|node| node.tag_str() == Some("base"))
         .find_map(|node| node.attribute("href"));
     declared_href
