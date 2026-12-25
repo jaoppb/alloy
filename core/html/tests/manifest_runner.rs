@@ -285,6 +285,19 @@ fn test_syntax_rawtext_and_omissions() {
         "template content must not end <head>"
     );
 
+    // text ends head
+    let events = events_of("<head><title>t</title>Hello");
+    let body = elements_named(&events, "body")[0].0;
+    let hello = events.iter().find_map(|event| match event {
+        MockEvent::CreateText { id, content } if content == "Hello" => Some(*id),
+        _ => None,
+    });
+    assert_eq!(
+        parent_of(&events, hello.expect("text node")),
+        Some(body),
+        "text must end <head>"
+    );
+
     // 5. p tag omission
     let events = events_of("<p>First<p>Second");
     let paragraphs = elements_named(&events, "p");

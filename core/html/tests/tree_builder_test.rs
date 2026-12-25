@@ -259,3 +259,146 @@ fn a_head_end_tag_inside_a_head_template_is_ignored() {
         Some(head)
     );
 }
+
+fn texts_in(source: &str, parent: &str) -> Vec<String> {
+    let events = events_of(source);
+    text_children_of(&events, only_element_named(&events, parent))
+}
+
+fn parent_name_of<'events>(events: &'events [MockEvent], child: &str) -> &'events str {
+    let parent = parent_of(events, only_element_named(events, child));
+    events
+        .iter()
+        .find_map(|event| match event {
+            MockEvent::CreateElement { id, tag, .. } if Some(*id) == parent => Some(tag.as_str()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("<{child}> has no element parent"))
+}
+
+#[test]
+fn text_after_head_content_ends_the_head() {
+    let source = "<head><title>t</title>Hello<p>x";
+
+    assert_eq!(texts_in(source, "body"), ["Hello"]);
+    assert!(texts_in(source, "head").is_empty());
+}
+
+#[test]
+fn leading_whitespace_stays_in_head_and_the_rest_goes_to_body() {
+    let source = "<head><meta charset=utf-8> \t\r\n\x0cHello <b>x</b>";
+
+    assert_eq!(texts_in(source, "head"), [" \t\r\n\x0c"]);
+    assert_eq!(texts_in(source, "body"), ["Hello "]);
+}
+
+#[test]
+fn text_in_a_head_noscript_ends_the_head() {
+    let source = "<head><noscript> Hello";
+
+    assert_eq!(texts_in(source, "noscript"), [" "]);
+    assert_eq!(texts_in(source, "body"), ["Hello"]);
+}
+
+#[test]
+fn a_non_breaking_space_before_the_body_is_kept() {
+    for source in [
+        "&nbsp;",
+        "<html>&nbsp;",
+        "<head></head>&nbsp;",
+        "<head>&nbsp;",
+    ] {
+        assert_eq!(texts_in(source, "body"), ["\u{a0}"], "{source}");
+    }
+}
+
+#[test]
+fn leading_whitespace_before_the_body_is_dropped() {
+    assert_eq!(texts_in("  Hello", "body"), ["Hello"]);
+    assert_eq!(texts_in("<head></head> \n Hello", "body"), ["Hello"]);
+}
+
+#[test]
+fn text_of_head_elements_stays_inside_them() {
+    for name in ["title", "style", "script", "template"] {
+        let source = format!("<head><{name}>Hello</{name}>");
+        let events = events_of(&source);
+
+        assert_eq!(texts_in(&source, name), ["Hello"], "{name}");
+        assert!(elements_named(&events, "body").is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn a_button_or_template_shields_the_open_paragraph() {
+    for boundary in ["button", "template", "object", "marquee"] {
+        let events = events_of(&format!("<p><{boundary}><div>x"));
+
+        assert_eq!(parent_name_of(&events, boundary), "p");
+        assert_eq!(parent_name_of(&events, "div"), boundary);
+    }
+}
+
+#[test]
+fn a_paragraph_end_tag_does_not_close_a_button() {
+    let events = events_of("<p><button></p>x");
+    let button = only_element_named(&events, "button");
+    let inserted = elements_named(&events, "p")[1];
+
+    assert_eq!(parent_of(&events, inserted), Some(button));
+    assert_eq!(text_children_of(&events, button), ["x"]);
+}
+
+#[test]
+fn a_lone_paragraph_end_tag_in_body_inserts_an_empty_paragraph() {
+    let events = events_of("<div></p></div>");
+
+    assert_eq!(parent_name_of(&events, "p"), "div");
+}
+
+#[test]
+fn a_paragraph_end_tag_before_the_body_is_ignored() {
+    for source in [
+        "</p>",
+        "<head></p>",
+        "<head><noscript></p>",
+        "<head></head></p>",
+    ] {
+        assert!(
+            elements_named(&events_of(source), "p").is_empty(),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn every_added_start_tag_closes_an_open_paragraph() {
+    for name in ["li", "summary", "center", "dir", "listing", "search", "xmp"] {
+        let events = events_of(&format!("<p>a<{name}>b"));
+
+        assert_eq!(parent_name_of(&events, name), "body", "{name}");
+    }
+}
+
+#[test]
+fn foreign_content_breaks_out_on_the_spec_tags_only() {
+    for (source, name) in [
+        ("<svg><listing>", "listing"),
+        ("<svg><menu>", "menu"),
+        ("<svg><font color=red>", "font"),
+    ] {
+        assert_eq!(parent_name_of(&events_of(source), name), "body", "{source}");
+    }
+    for name in ["main", "font"] {
+        let events = events_of(&format!("<svg><{name}>"));
+        assert_eq!(parent_name_of(&events, name), "svg", "{name}");
+    }
+}
+
+#[test]
+fn a_head_tag_after_the_body_started_is_ignored() {
+    let events = events_of("<p>x<head>Hello");
+
+    assert!(elements_named(&events, "head").is_empty());
+    assert_eq!(texts_in("<p>x<head>Hello", "p"), ["x", "Hello"]);
+}

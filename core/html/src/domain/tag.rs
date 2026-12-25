@@ -1,6 +1,8 @@
 //! Vocabulary of HTML tags and their structural semantics.
 
+use crate::domain::attribute::AttributeList;
 use crate::domain::error::InvalidTagName;
+use crate::domain::namespace::Namespace;
 use core::fmt;
 
 macro_rules! define_tags {
@@ -338,9 +340,15 @@ impl TagName {
     }
 
     /// Checks whether an open `<p>` tag should be automatically closed before inserting this tag
-    /// (the block-level elements of the HTML content model, WHATWG §13.2.6.4.7).
+    /// (WHATWG §13.2.6.4.7). `plaintext` is left out: it needs a tokenizer state.
     #[must_use]
     pub const fn closes_paragraph(&self) -> bool {
+        if let Self::Custom(name) = self {
+            return matches!(
+                name.as_str().as_bytes(),
+                b"center" | b"dir" | b"listing" | b"search" | b"xmp"
+            );
+        }
         matches!(
             self,
             Self::Address
@@ -367,6 +375,7 @@ impl TagName {
                 | Self::Header
                 | Self::Hgroup
                 | Self::Hr
+                | Self::Li
                 | Self::Main
                 | Self::Menu
                 | Self::Nav
@@ -374,8 +383,94 @@ impl TagName {
                 | Self::P
                 | Self::Pre
                 | Self::Section
+                | Self::Summary
                 | Self::Table
                 | Self::Ul
+        )
+    }
+
+    /// Whether this open element in `namespace` ends "button scope"
+    /// (WHATWG §13.2.4.2).
+    #[must_use]
+    pub fn is_button_scope_boundary(&self, namespace: Namespace) -> bool {
+        let name = self.as_str();
+        match namespace {
+            Namespace::Html => matches!(
+                name,
+                "applet"
+                    | "button"
+                    | "caption"
+                    | "html"
+                    | "marquee"
+                    | "object"
+                    | "table"
+                    | "td"
+                    | "template"
+                    | "th"
+            ),
+            Namespace::MathMl => {
+                matches!(name, "annotation-xml" | "mi" | "mn" | "mo" | "ms" | "mtext")
+            }
+            // Tag names are lowercased, `foreignObject` included.
+            Namespace::Svg => matches!(name, "desc" | "foreignobject" | "title"),
+        }
+    }
+
+    /// Whether this start tag ends foreign (SVG, `MathML`) content
+    /// (WHATWG §13.2.6.5). `font` does so only with a presentational attribute.
+    #[must_use]
+    pub fn breaks_out_of_foreign_content(&self, attributes: &AttributeList) -> bool {
+        if self.as_str() == "font" {
+            let presentational = ["color", "face", "size"];
+            return presentational
+                .iter()
+                .any(|name| attributes.get(name).is_some());
+        }
+        matches!(
+            self.as_str(),
+            "b" | "big"
+                | "blockquote"
+                | "body"
+                | "br"
+                | "center"
+                | "code"
+                | "dd"
+                | "div"
+                | "dl"
+                | "dt"
+                | "em"
+                | "embed"
+                | "h1"
+                | "h2"
+                | "h3"
+                | "h4"
+                | "h5"
+                | "h6"
+                | "head"
+                | "hr"
+                | "i"
+                | "img"
+                | "li"
+                | "listing"
+                | "menu"
+                | "meta"
+                | "nobr"
+                | "ol"
+                | "p"
+                | "pre"
+                | "ruby"
+                | "s"
+                | "small"
+                | "span"
+                | "strike"
+                | "strong"
+                | "sub"
+                | "sup"
+                | "table"
+                | "tt"
+                | "u"
+                | "ul"
+                | "var"
         )
     }
 
@@ -678,8 +773,15 @@ mod tests {
             "header",
             "hgroup",
             "hr",
+            "li",
+            "listing",
             "main",
             "menu",
+            "center",
+            "dir",
+            "search",
+            "summary",
+            "xmp",
             "nav",
             "ol",
             "p",
@@ -694,6 +796,33 @@ mod tests {
             );
         }
         assert!(!tag("span").closes_paragraph());
+        assert!(!tag("plaintext").closes_paragraph());
+    }
+
+    #[test]
+    fn button_scope_boundaries_depend_on_the_namespace() {
+        for name in ["button", "template", "object", "marquee", "td", "html"] {
+            assert!(
+                tag(name).is_button_scope_boundary(Namespace::Html),
+                "{name}"
+            );
+        }
+        assert!(!tag("div").is_button_scope_boundary(Namespace::Html));
+        assert!(tag("foreignObject").is_button_scope_boundary(Namespace::Svg));
+        assert!(tag("title").is_button_scope_boundary(Namespace::Svg));
+        assert!(!tag("title").is_button_scope_boundary(Namespace::Html));
+        assert!(tag("mtext").is_button_scope_boundary(Namespace::MathMl));
+    }
+
+    #[test]
+    fn foreign_breakout_follows_the_spec_list() {
+        let none = AttributeList::new();
+        for name in ["div", "p", "listing", "menu", "nobr", "tt"] {
+            assert!(tag(name).breaks_out_of_foreign_content(&none), "{name}");
+        }
+        for name in ["main", "font", "a", "path"] {
+            assert!(!tag(name).breaks_out_of_foreign_content(&none), "{name}");
+        }
     }
 
     #[test]

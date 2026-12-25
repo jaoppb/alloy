@@ -37,6 +37,17 @@ impl Text {
         self.0.len()
     }
 
+    /// Splits off the leading HTML ASCII whitespace (TAB, LF, FF, CR, SPACE).
+    /// U+00A0 and other non-ASCII spaces are text.
+    #[must_use]
+    pub fn split_leading_whitespace(&self) -> (Self, Self) {
+        let rest = self
+            .0
+            .trim_start_matches(|character: char| character.is_ascii_whitespace());
+        let (whitespace, rest) = self.0.split_at(self.0.len().saturating_sub(rest.len()));
+        (Self::from(whitespace), Self::from(rest))
+    }
+
     /// Append a character to this text.
     pub fn push(&mut self, character: char) {
         self.0.push(character);

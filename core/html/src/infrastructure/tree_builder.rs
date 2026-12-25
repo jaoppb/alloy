@@ -165,7 +165,10 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
 
     fn handle_start_tag(&mut self, tag: &TagToken) -> Result<TokenSinkResult, HtmlError> {
         let current_ns = self.current_namespace();
-        if current_ns.is_foreign() && !is_html_breakout_tag(tag.name()) {
+        let breaks_out = tag
+            .tag_name()
+            .breaks_out_of_foreign_content(tag.attributes());
+        if current_ns.is_foreign() && !breaks_out {
             return self.process_foreign_start_tag(tag, current_ns);
         }
         if current_ns.is_foreign() {
@@ -242,7 +245,8 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
 
     fn process_head_start_tag(&mut self, tag: &TagToken) -> Result<TokenSinkResult, HtmlError> {
         self.ensure_html_element()?;
-        if self.head_handle.is_some() {
+        // Once the body has started, a late `<head>` would hide what follows it.
+        if self.head_handle.is_some() || self.body_handle.is_some() {
             self.report(ParseErrorCode::UnexpectedHeadStartTag, tag.location());
             return Ok(TokenSinkResult::Continue);
         }
@@ -310,7 +314,7 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
 
     fn apply_omission_rules(&mut self, tag_name: &TagName, location: SourceLocation) {
         if tag_name.closes_paragraph() {
-            self.pop_matching_tag("p", ParseErrorCode::ElementClosedImplicitly, location);
+            self.close_paragraph(location);
         }
         if tag_name.closes_list_item() {
             self.close_list_item(location);
@@ -346,15 +350,43 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
         }
     }
 
-    fn pop_matching_tag(
-        &mut self,
-        target_tag: &str,
-        code: ParseErrorCode,
-        location: SourceLocation,
-    ) {
-        if let Some(position) = self.open_elements.iter().rposition(|e| e.tag == target_tag) {
-            self.close_through(position, code, location);
+    /// WHATWG §13.2.4.2 "has a `p` element in button scope": the position of
+    /// the nearest open `<p>` with no scope boundary above it.
+    fn paragraph_in_button_scope(&self) -> Option<usize> {
+        self.open_elements
+            .iter()
+            .enumerate()
+            .rev()
+            .take_while(|(_, open)| !open.tag.is_button_scope_boundary(open.namespace))
+            .find(|(_, open)| open.tag == TagName::P)
+            .map(|(position, _)| position)
+    }
+
+    fn close_paragraph(&mut self, location: SourceLocation) {
+        if let Some(position) = self.paragraph_in_button_scope() {
+            self.close_through(position, ParseErrorCode::ElementClosedImplicitly, location);
         }
+    }
+
+    /// `</p>` (§13.2.6.4.7). With no `<p>` in button scope, body content gets
+    /// an empty paragraph; before the body the tag is only reported.
+    fn handle_paragraph_end_tag(&mut self, location: SourceLocation) -> Result<(), HtmlError> {
+        if let Some(position) = self.paragraph_in_button_scope() {
+            let code = ParseErrorCode::EndTagDoesNotMatchCurrentNode;
+            self.close_through(position, code, location);
+            return Ok(());
+        }
+        self.report(ParseErrorCode::StrayEndTag, location);
+        let in_head_template = self.in_head && !self.head_can_end();
+        if self.body_handle.is_none() && !in_head_template {
+            return Ok(());
+        }
+        let parent = self.current_parent();
+        let attributes = AttributeList::new();
+        let handle = self
+            .sink
+            .create_element(TagName::P, Namespace::Html, &attributes)?;
+        self.sink.append_child(parent, handle)
     }
 
     /// Closes the element at `position` and everything above it. Anything above it that the spec
@@ -371,18 +403,21 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
         self.open_elements.truncate(position);
     }
 
-    fn handle_end_tag(&mut self, tag: &TagToken) {
+    fn handle_end_tag(&mut self, tag: &TagToken) -> Result<(), HtmlError> {
+        if *tag.tag_name() == TagName::P {
+            return self.handle_paragraph_end_tag(tag.location());
+        }
         let name = tag.name();
         let location = tag.location();
         if *tag.tag_name() == TagName::Head && self.in_head {
             self.close_head(location);
-            return;
+            return Ok(());
         }
 
         let matched = self.open_elements.iter().rposition(|e| e.tag == name);
         let Some(position) = matched else {
             self.report(ParseErrorCode::StrayEndTag, location);
-            return;
+            return Ok(());
         };
         self.close_through(
             position,
@@ -398,6 +433,7 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
         {
             self.in_head = false;
         }
+        Ok(())
     }
 
     /// `</head>`: ends the head, except inside a head `<template>`, where it
@@ -418,24 +454,40 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
         }
     }
 
+    /// Character data. In `<head>` or before `<body>`, leading HTML whitespace
+    /// stays outside the body and anything else starts it (§13.2.6.4.3–.6).
     fn handle_character(&mut self, text: &Text) -> Result<(), HtmlError> {
+        let head_level = self.is_at_head_level();
+        // Text of `<title>`, `<style>`, `<script>` or `<template>` stays in it.
+        if !head_level && (self.in_head || self.body_handle.is_some()) {
+            return self.insert_text(text);
+        }
+
+        let (whitespace, rest) = text.split_leading_whitespace();
+        if head_level {
+            self.insert_text(&whitespace)?;
+        }
+        if rest.is_empty() {
+            return Ok(());
+        }
+        self.ensure_body_element()?;
+        self.insert_text(&rest)
+    }
+
+    /// Whether the current node is `<head>` itself or a `<noscript>` in it.
+    fn is_at_head_level(&self) -> bool {
+        let current = self.open_elements.last();
+        self.head_can_end()
+            && current.is_some_and(|open| matches!(open.tag, TagName::Head | TagName::Noscript))
+    }
+
+    fn insert_text(&mut self, text: &Text) -> Result<(), HtmlError> {
         if text.is_empty() {
             return Ok(());
         }
-
-        let is_all_whitespace = text.as_str().chars().all(char::is_whitespace);
-        if is_all_whitespace && self.body_handle.is_none() && !self.in_head {
-            return Ok(());
-        }
-
-        if !self.in_head && self.body_handle.is_none() {
-            self.ensure_body_element()?;
-        }
-
         let parent = self.current_parent();
         let handle = self.sink.create_text(text)?;
-        self.sink.append_child(parent, handle)?;
-        Ok(())
+        self.sink.append_child(parent, handle)
     }
 
     fn handle_comment(&mut self, text: &Text) -> Result<(), HtmlError> {
@@ -451,7 +503,7 @@ impl<S: TreeSink + ?Sized> TokenSink for TreeBuilder<'_, S> {
         match token {
             Token::StartTag(ref tag) => self.handle_start_tag(tag),
             Token::EndTag(ref tag) => {
-                self.handle_end_tag(tag);
+                self.handle_end_tag(tag)?;
                 Ok(TokenSinkResult::Continue)
             }
             Token::ParseError(diagnostic) => {
@@ -486,52 +538,4 @@ fn namespace_for_tag(name: &str) -> Namespace {
         "math" => Namespace::MathMl,
         _ => Namespace::Html,
     }
-}
-
-fn is_html_breakout_tag(name: &str) -> bool {
-    matches!(
-        name,
-        "b" | "big"
-            | "blockquote"
-            | "body"
-            | "br"
-            | "center"
-            | "code"
-            | "dd"
-            | "div"
-            | "dl"
-            | "dt"
-            | "em"
-            | "embed"
-            | "h1"
-            | "h2"
-            | "h3"
-            | "h4"
-            | "h5"
-            | "h6"
-            | "head"
-            | "hr"
-            | "i"
-            | "img"
-            | "li"
-            | "main"
-            | "meta"
-            | "nobr"
-            | "ol"
-            | "p"
-            | "pre"
-            | "ruby"
-            | "s"
-            | "small"
-            | "span"
-            | "strong"
-            | "strike"
-            | "sub"
-            | "sup"
-            | "table"
-            | "tt"
-            | "u"
-            | "ul"
-            | "var"
-    )
 }

@@ -84,10 +84,11 @@ Syntactic constructs handled by the HTML5 tokenizer state machine and tree build
 | `<textarea> rcdata`         | #87   | rcdata mode in `<textarea>`: inner markup is text, entities are decoded       |
 | `<title> rcdata`            | #87   | rcdata mode in `<title>`: inner markup is text, entities are decoded          |
 | `head content keeps head open` | #84 | `base`, `link`, `meta`, `noscript`, `script`, `style`, `template`, `title` stay in `<head>`; obsolete `basefont`/`bgsound` still end it |
-| `p tag omission`            | B5    | open `<p>` is implicitly closed before opening another `<p>` or block element |
+| `text ends head` | #178 | in `<head>` or a head `<noscript>`, leading HTML whitespace stays and other text ends the head and goes to `<body>`; U+00A0 is text |
+| `p tag omission` | B5 | a `<p>` in button scope is closed by `</p>` and by the §13.2.6.4.7 start tags except `plaintext`; a `</p>` with none inserts an empty `<p>` (#178) |
 | `li tag omission`           | B5    | open `<li>` is implicitly closed before opening another `<li>`                |
 | `void tags auto-close`      | B5    | void tags do not trap subsequent elements as children                         |
-| `foreign content`           | #86   | foreign content elements (`<svg>`, `<math>`) and children retain their namespace; HTML elements break out to HTML namespace |
+| `foreign content`           | #86   | foreign content elements (`<svg>`, `<math>`) and children retain their namespace; HTML elements break out to HTML namespace; breakout start tags follow §13.2.6.5, `</p>` and `</br>` do not break out |
 
 ## Parse errors
 
@@ -121,12 +122,12 @@ probe in `manifest_runner.rs` asserting the exact code and location.
 | `eof-in-doctype`                                   | #36   | end of input inside a doctype                                                     |
 | `missing-doctype-name`                             | #36   | `<!DOCTYPE>` without a name; forces quirks                                        |
 | `invalid-tag-name`                                 | #36   | tag name outside `[A-Za-z][A-Za-z0-9-]*`; the tag is dropped, its content is kept |
-| `stray-end-tag`                                    | #36   | end tag with no matching open element; ignored                                    |
+| `stray-end-tag` | #36 | end tag with no matching open element; ignored, except `</p>` in body, which inserts an empty `<p>` |
 | `end-tag-does-not-match-current-node`              | #36   | end tag closing over an element the spec does not imply-close                     |
 | `element-closed-implicitly`                        | #36   | tag omission closing a non-implied element                                        |
 | `unexpected-html-start-tag`                        | #36   | repeated `<html>`; attributes merged                                              |
 | `unexpected-body-start-tag`                        | #36   | repeated `<body>`; attributes merged                                              |
-| `unexpected-head-start-tag`                        | #36   | repeated `<head>`; ignored                                                        |
+| `unexpected-head-start-tag`                        | #36   | repeated `<head>`, or `<head>` after the body started; ignored                                                        |
 | `quirks-mode-doctype`                              | #36   | doctype that forces quirks mode (consumed, not stored: no DocumentType node)      |
 | `missing-semicolon-after-character-reference`      | #31   | reference without `;`; still resolved                                             |
 | `control-character-reference`                      | #31   | numeric reference to a control character; the C1 ones are remapped (Windows-1252) |
