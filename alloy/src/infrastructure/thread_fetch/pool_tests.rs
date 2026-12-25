@@ -10,13 +10,14 @@
 
 use std::collections::HashSet;
 use std::io;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
 use browser::{
     DocumentRequest, FetchRequest, FetchResult, ImageRequest, NavigationId, Navigations,
-    SubresourceRequest,
+    StylesheetRequest, SubresourceRequest,
 };
 use graphics::ImageId;
 use network::{
@@ -26,13 +27,17 @@ use network::{
 use region::ContextId;
 
 use super::{
-    DOCUMENT_FETCH_WORKERS, GENERAL_FETCH_WORKERS, ThreadFetchExecutor, WorkerBody, spawn_thread,
+    DOCUMENT_FETCH_WORKERS, GENERAL_FETCH_WORKERS, STYLESHEET_FETCH_WORKERS, ThreadFetchExecutor,
+    WorkerBody, spawn_thread,
 };
 use crate::application::fetch_channel::{FetchInbox, fetch_channel};
 use crate::application::ports::FetchExecutor;
 use crate::infrastructure::{HttpFetcher, PngImageDecoder};
 
 const PATIENCE: Duration = Duration::from_secs(30);
+
+const ALL_WORKERS: usize =
+    GENERAL_FETCH_WORKERS + STYLESHEET_FETCH_WORKERS + DOCUMENT_FETCH_WORKERS;
 
 /// What the transport has seen.
 #[derive(Default)]
@@ -110,6 +115,11 @@ fn document(path: &str) -> FetchRequest {
     FetchRequest::Document(DocumentRequest::get(url(path)))
 }
 
+fn stylesheet(path: &str) -> FetchRequest {
+    let sheet = StylesheetRequest::new(url(path), css::MediaQuery::always());
+    FetchRequest::Subresource(SubresourceRequest::Stylesheet(sheet))
+}
+
 fn next_navigation(navigations: &mut Navigations) -> NavigationId {
     navigations.supersede();
     navigations.latest()
@@ -167,6 +177,80 @@ fn a_new_document_starts_while_every_general_worker_is_blocked() {
     gate.wait_for_started(GENERAL_FETCH_WORKERS + DOCUMENT_FETCH_WORKERS);
     assert_eq!(gate.started().last(), Some(&url("next.html").to_string()));
     gate.open();
+}
+
+#[test]
+fn a_stylesheet_starts_while_slow_images_hold_every_general_worker() {
+    let (executor, _inbox, gate) = gated();
+    let navigation = navigation();
+    for index in 0..GENERAL_FETCH_WORKERS * 2 {
+        executor.execute(image(&format!("{index}.png")), navigation);
+    }
+    gate.wait_for_started(GENERAL_FETCH_WORKERS);
+
+    executor.execute(stylesheet("page.css"), navigation);
+
+    gate.wait_for_started(GENERAL_FETCH_WORKERS + STYLESHEET_FETCH_WORKERS);
+    assert_eq!(gate.started().last(), Some(&url("page.css").to_string()));
+    gate.open();
+}
+
+#[test]
+fn a_slow_stylesheet_never_holds_the_document_worker() {
+    let (executor, _inbox, gate) = gated();
+    let mut navigations = Navigations::new(ContextId::ROOT);
+    let old = next_navigation(&mut navigations);
+    for index in 0..GENERAL_FETCH_WORKERS {
+        executor.execute(image(&format!("{index}.png")), old);
+    }
+    gate.wait_for_started(GENERAL_FETCH_WORKERS);
+    executor.execute(stylesheet("old.css"), old);
+    gate.wait_for_started(GENERAL_FETCH_WORKERS + STYLESHEET_FETCH_WORKERS);
+
+    executor.execute(document("next.html"), next_navigation(&mut navigations));
+
+    gate.wait_for_started(ALL_WORKERS);
+    assert_eq!(gate.started().last(), Some(&url("next.html").to_string()));
+    gate.open();
+}
+
+/// A new image must reach a worker allowed to take it: waking only one could
+/// wake a reserved worker, which goes back to sleep, and strand the image.
+#[test]
+fn images_sent_one_at_a_time_are_all_answered() {
+    let (executor, inbox) =
+        ThreadFetchExecutor::connected(MockTransport::new(), AllowAllPolicy::new());
+    let navigation = navigation();
+    for index in 0..200 {
+        executor.execute(image(&format!("{index}.png")), navigation);
+        assert_eq!(results(&inbox, 1).len(), 1);
+    }
+}
+
+/// Dropped with the last worker, which closes the channel.
+struct Alive(#[allow(dead_code)] mpsc::Sender<()>);
+
+impl HttpTransport for Alive {
+    fn execute(
+        &self,
+        request: &HttpRequest,
+        policy: &dyn RequestPolicy,
+    ) -> Result<HttpResponse, NetworkError> {
+        MockTransport::new().execute(request, policy)
+    }
+}
+
+#[test]
+fn the_workers_leave_when_the_executor_is_dropped() {
+    let (sender, receiver) = mpsc::channel();
+    let (executor, _inbox) = ThreadFetchExecutor::connected(Alive(sender), AllowAllPolicy::new());
+
+    drop(executor);
+
+    assert_eq!(
+        receiver.recv_timeout(PATIENCE),
+        Err(RecvTimeoutError::Disconnected)
+    );
 }
 
 #[test]
@@ -245,12 +329,12 @@ fn short_staffed(
 fn the_pool_starts_exactly_its_configured_threads() {
     let (_executor, _inbox, asked) = short_staffed(0);
 
-    assert_eq!(asked, GENERAL_FETCH_WORKERS + DOCUMENT_FETCH_WORKERS);
+    assert_eq!(asked, ALL_WORKERS);
 }
 
 #[test]
 fn a_request_no_thread_can_run_is_answered_with_a_failure() {
-    let (executor, inbox, _) = short_staffed(GENERAL_FETCH_WORKERS + DOCUMENT_FETCH_WORKERS);
+    let (executor, inbox, _) = short_staffed(ALL_WORKERS);
 
     executor.execute(document("a.html"), navigation());
 
@@ -259,7 +343,7 @@ fn a_request_no_thread_can_run_is_answered_with_a_failure() {
 }
 
 #[test]
-fn with_only_the_document_worker_a_subresource_fails_instead_of_waiting() {
+fn with_only_the_reserved_workers_an_image_fails_instead_of_waiting() {
     let (executor, inbox, _) = short_staffed(GENERAL_FETCH_WORKERS);
 
     executor.execute(image("a.png"), navigation());

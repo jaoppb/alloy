@@ -15,7 +15,9 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 use std::thread;
 
-use browser::{FetchFailure, FetchPayload, FetchRequest, FetchResult, NavigationId};
+use browser::{
+    FetchFailure, FetchPayload, FetchRequest, FetchResult, NavigationId, SubresourceRequest,
+};
 use network::{HttpTransport, RequestPolicy};
 
 use super::fetch_queue::{FetchJob, SharedQueue, WorkerRole};
@@ -24,14 +26,22 @@ use super::png_decoder::PngImageDecoder;
 use crate::application::fetch_channel::{FetchInbox, FetchOutbox, fetch_channel};
 use crate::application::ports::{FetchExecutor, ImageDecoder};
 
-/// Workers that take any fetch. Six is the per-host connection count browsers
-/// use. A busy worker can hold a wire body, its decompressed form
+/// Workers that take any fetch.
+///
+/// Six is the count browsers open to one host; here it is the total for all
+/// hosts and pages. A busy worker can hold a wire body, its decompressed form
 /// (`network::WireLimits`) and a decoded image at once.
 pub const GENERAL_FETCH_WORKERS: usize = 6;
 
+/// Workers that take only stylesheets, so slow images cannot leave a page
+/// unstyled.
+pub const STYLESHEET_FETCH_WORKERS: usize = 1;
+
 /// Workers that take only documents, so leaving a page does not wait behind its
-/// subresources. At most `GENERAL_FETCH_WORKERS + DOCUMENT_FETCH_WORKERS`
-/// fetch threads are ever alive.
+/// subresources.
+///
+/// At most `GENERAL_FETCH_WORKERS + STYLESHEET_FETCH_WORKERS +
+/// DOCUMENT_FETCH_WORKERS` fetch threads are ever alive.
 pub const DOCUMENT_FETCH_WORKERS: usize = 1;
 
 /// Runs fetches on a fixed pool of threads over a shared [`HttpFetcher`].
@@ -49,6 +59,7 @@ type Parts<T, P, D> = fn() -> (T, P, D);
 #[derive(Clone, Copy, Debug, Default)]
 struct Crew {
     general: bool,
+    stylesheets: bool,
     documents: bool,
 }
 
@@ -56,6 +67,7 @@ impl Crew {
     const fn hire(&mut self, role: WorkerRole) {
         match role {
             WorkerRole::General => self.general = true,
+            WorkerRole::Stylesheets => self.stylesheets = true,
             WorkerRole::Documents => self.documents = true,
         }
     }
@@ -63,7 +75,10 @@ impl Crew {
     const fn can_run(self, request: &FetchRequest) -> bool {
         match request {
             FetchRequest::Document(_) => self.general || self.documents,
-            FetchRequest::Subresource(_) => self.general,
+            FetchRequest::Subresource(SubresourceRequest::Stylesheet(_)) => {
+                self.general || self.stylesheets
+            }
+            FetchRequest::Subresource(SubresourceRequest::Image(_)) => self.general,
         }
     }
 }
@@ -107,9 +122,15 @@ where
         let fetcher = Arc::new(fetcher);
         let queue = Arc::new(SharedQueue::default());
         let mut crew = Crew::default();
-        let roles = iter::repeat_n(WorkerRole::General, GENERAL_FETCH_WORKERS).chain(
-            iter::repeat_n(WorkerRole::Documents, DOCUMENT_FETCH_WORKERS),
-        );
+        let roles = iter::repeat_n(WorkerRole::General, GENERAL_FETCH_WORKERS)
+            .chain(iter::repeat_n(
+                WorkerRole::Stylesheets,
+                STYLESHEET_FETCH_WORKERS,
+            ))
+            .chain(iter::repeat_n(
+                WorkerRole::Documents,
+                DOCUMENT_FETCH_WORKERS,
+            ));
         for role in roles {
             let queue = Arc::clone(&queue);
             let fetcher = Arc::clone(&fetcher);

@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
-use browser::{FetchRequest, NavigationId};
+use browser::{FetchRequest, NavigationId, SubresourceRequest};
 
 /// One fetch waiting to start.
 #[derive(Debug)]
@@ -18,9 +18,11 @@ pub(super) struct FetchJob {
 /// What a worker is allowed to take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WorkerRole {
-    /// Documents first, then subresources.
+    /// Documents first, then stylesheets, then images.
     General,
-    /// Documents only, so a new page starts while every general worker is busy.
+    /// Stylesheets only, so slow images cannot leave a page unstyled.
+    Stylesheets,
+    /// Documents only, so a new page starts while every other worker is busy.
     Documents,
 }
 
@@ -30,17 +32,22 @@ pub(super) enum WorkerRole {
 #[derive(Debug, Default)]
 struct FetchQueue {
     documents: VecDeque<FetchJob>,
-    subresources: VecDeque<FetchJob>,
+    stylesheets: VecDeque<FetchJob>,
+    images: VecDeque<FetchJob>,
 }
 
 impl FetchQueue {
     fn push(&mut self, job: FetchJob) {
-        if matches!(job.request, FetchRequest::Document(_)) {
-            self.drop_superseded(job.navigation);
-            self.documents.push_back(job);
-            return;
+        match &job.request {
+            FetchRequest::Document(_) => {
+                self.drop_superseded(job.navigation);
+                self.documents.push_back(job);
+            }
+            FetchRequest::Subresource(SubresourceRequest::Stylesheet(_)) => {
+                self.stylesheets.push_back(job);
+            }
+            FetchRequest::Subresource(SubresourceRequest::Image(_)) => self.images.push_back(job),
         }
-        self.subresources.push_back(job);
     }
 
     fn drop_superseded(&mut self, latest: NavigationId) {
@@ -49,7 +56,8 @@ impl FetchQueue {
             job.navigation == latest || job.navigation.context() != latest.context()
         };
         self.documents.retain(current);
-        self.subresources.retain(current);
+        self.stylesheets.retain(current);
+        self.images.retain(current);
         let dropped = waiting.saturating_sub(self.len());
         if dropped > 0 {
             tracing::debug!(dropped, navigation = %latest, "discarded superseded fetches");
@@ -59,15 +67,20 @@ impl FetchQueue {
     fn pop(&mut self, role: WorkerRole) -> Option<FetchJob> {
         match role {
             WorkerRole::Documents => self.documents.pop_front(),
+            WorkerRole::Stylesheets => self.stylesheets.pop_front(),
             WorkerRole::General => self
                 .documents
                 .pop_front()
-                .or_else(|| self.subresources.pop_front()),
+                .or_else(|| self.stylesheets.pop_front())
+                .or_else(|| self.images.pop_front()),
         }
     }
 
     fn len(&self) -> usize {
-        self.documents.len().saturating_add(self.subresources.len())
+        let pages = self.documents.len();
+        pages
+            .saturating_add(self.stylesheets.len())
+            .saturating_add(self.images.len())
     }
 }
 
@@ -124,7 +137,8 @@ impl SharedQueue {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use browser::{
-        DocumentRequest, FetchRequest, ImageRequest, NavigationId, Navigations, SubresourceRequest,
+        DocumentRequest, FetchRequest, ImageRequest, NavigationId, Navigations, StylesheetRequest,
+        SubresourceRequest,
     };
     use graphics::ImageId;
     use network::Url;
@@ -147,6 +161,15 @@ mod tests {
     fn image(navigation: NavigationId) -> FetchJob {
         let image = ImageRequest::new(ImageId::new(1), url());
         let request = FetchRequest::Subresource(SubresourceRequest::Image(image));
+        FetchJob {
+            request,
+            navigation,
+        }
+    }
+
+    fn stylesheet(navigation: NavigationId) -> FetchJob {
+        let sheet = StylesheetRequest::new(url(), css::MediaQuery::always());
+        let request = FetchRequest::Subresource(SubresourceRequest::Stylesheet(sheet));
         FetchJob {
             request,
             navigation,
@@ -201,12 +224,40 @@ mod tests {
     }
 
     #[test]
-    fn the_document_worker_leaves_subresources_alone() {
+    fn a_general_worker_takes_a_stylesheet_before_earlier_images() {
+        let (navigation, _) = two_navigations();
+        let mut queue = FetchQueue::default();
+        queue.push(image(navigation));
+        queue.push(stylesheet(navigation));
+
+        let first = queue.pop(WorkerRole::General).unwrap();
+
+        assert!(matches!(
+            first.request,
+            FetchRequest::Subresource(SubresourceRequest::Stylesheet(_))
+        ));
+    }
+
+    #[test]
+    fn the_reserved_workers_take_only_their_own_kind() {
         let (navigation, _) = two_navigations();
         let mut queue = FetchQueue::default();
         queue.push(image(navigation));
 
         assert!(queue.pop(WorkerRole::Documents).is_none());
-        assert!(queue.pop(WorkerRole::General).is_some());
+        assert!(queue.pop(WorkerRole::Stylesheets).is_none());
+        queue.push(stylesheet(navigation));
+        assert!(queue.pop(WorkerRole::Documents).is_none());
+        assert!(queue.pop(WorkerRole::Stylesheets).is_some());
+    }
+
+    #[test]
+    fn a_new_document_discards_queued_stylesheets_too() {
+        let (old, new) = two_navigations();
+        let mut queue = FetchQueue::default();
+        queue.push(stylesheet(old));
+        queue.push(document(new));
+
+        assert!(queue.pop(WorkerRole::Stylesheets).is_none());
     }
 }

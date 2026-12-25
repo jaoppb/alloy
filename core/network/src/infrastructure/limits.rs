@@ -7,8 +7,8 @@
 //! test asserts the discriminant rather than a message.
 //!
 //! These bound one exchange. What bounds a whole page lives with its enforcer:
-//! `alloy`'s `GENERAL_FETCH_WORKERS` and `DOCUMENT_FETCH_WORKERS` (exchanges in
-//! flight) and `browser`'s `ImageBudget::DEFAULT` (decoded images kept).
+//! `alloy`'s `GENERAL_FETCH_WORKERS`, `STYLESHEET_FETCH_WORKERS` and
+//! `DOCUMENT_FETCH_WORKERS` (exchanges in flight) and `browser`'s `ImageBudget::DEFAULT` (decoded images kept).
 //!
 //! [`NetworkError::LimitExceeded`]: crate::domain::error::NetworkError::LimitExceeded
 
