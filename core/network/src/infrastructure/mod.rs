@@ -5,7 +5,7 @@
 //! The rule is precise: **anything that opens a socket or links crypto is
 //! gated; a pure byte transform is not.**
 //!
-//! - Gated ([`dns`], [`tls`], [`stream`], [`http1::pool`],
+//! - Gated ([`dns`], [`tls`], [`socket`], [`stream`], [`http1::pool`],
 //!   [`real_transport`]): `std::net`, `rustls`, `webpki-roots`, `ring`.
 //! - Ungated ([`inflate`], [`charset`], [`decode`], [`redirect`],
 //!   [`limits`], [`deadline`], the rest of [`http1`], [`mock`]): pure
@@ -29,6 +29,8 @@ pub mod redirect;
 pub mod dns;
 #[cfg(feature = "real-transport")]
 pub mod real_transport;
+#[cfg(feature = "real-transport")]
+pub mod socket;
 #[cfg(feature = "real-transport")]
 pub mod stream;
 #[cfg(feature = "real-transport")]

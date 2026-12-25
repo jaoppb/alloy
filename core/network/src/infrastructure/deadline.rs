@@ -3,13 +3,17 @@
 //!
 //! A socket read timeout alone is not enough: a peer that dribbles one byte
 //! every half second never trips a one-second read timeout and still holds the
-//! connection open for hours. So every read loop also checks a wall-clock
-//! deadline for the whole exchange, and gives up with
-//! [`NetworkError::Timeout`] naming the phase it was in.
+//! connection open for hours. So the whole exchange runs under one wall-clock
+//! deadline — the only hard limit: every read loop checks it, and every socket
+//! operation is re-armed with no more than what is left of it. The handshake,
+//! header and body budgets only limit how long a single socket operation may
+//! wait. Either way the failure is a [`NetworkError::Timeout`] naming the phase
+//! it was in.
 //!
 //! Pure `std::time`: no socket, so this module is not gated behind
 //! `real-transport` and the ungated readers can enforce a deadline too.
 
+use std::io;
 use std::time::{Duration, Instant};
 
 use crate::domain::error::NetworkError;
@@ -83,6 +87,15 @@ impl PhaseTimeouts {
     }
 }
 
+#[cfg(all(test, feature = "real-transport"))]
+impl PhaseTimeouts {
+    /// These budgets with a different head budget, to tell it from the body's.
+    pub(crate) const fn with_header(mut self, header: Duration) -> Self {
+        self.header = header;
+        self
+    }
+}
+
 impl Default for PhaseTimeouts {
     fn default() -> Self {
         Self::DEFAULT
@@ -129,5 +142,19 @@ impl Deadline {
             return Ok(());
         }
         Err(NetworkError::timeout(phase, self.elapsed_millis()))
+    }
+
+    /// Name a failed socket operation: a timeout, or else a transport failure.
+    ///
+    /// An expired `SO_RCVTIMEO` surfaces as `WouldBlock` on Unix and as
+    /// `TimedOut` on Windows.
+    pub(crate) fn failure(&self, phase: ProtocolPhase, error: &io::Error) -> NetworkError {
+        if matches!(
+            error.kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+        ) {
+            return NetworkError::timeout(phase, self.elapsed_millis());
+        }
+        NetworkError::transport(phase, error.to_string())
     }
 }

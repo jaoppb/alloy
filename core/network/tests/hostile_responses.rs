@@ -13,16 +13,19 @@
 
 mod support;
 
-use std::io::Read;
-use std::net::TcpListener;
+use std::io::{BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use network::infrastructure::http1::message::read_line;
+use network::infrastructure::socket::BoundedSocket;
+use network::infrastructure::tls::TlsConnector;
 use network::{
-    ByteCap, FramingDefect, HttpRequest, HttpTransport, MalformedPart, NetworkError, PhaseTimeouts,
-    ProtocolPhase, RealHttpTransport, RedirectDefect, Url, WireLimit, WireLimits,
+    ByteCap, Deadline, FramingDefect, HttpRequest, HttpTransport, MalformedPart, NetworkError,
+    PhaseTimeouts, ProtocolPhase, RealHttpTransport, RedirectDefect, Url, WireLimit, WireLimits,
 };
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::{ServerConfig, ServerConnection};
@@ -180,8 +183,8 @@ fn an_endless_chunk_size_line_is_reported_in_the_body_phase() {
     );
 }
 
-/// A peer that sends `head` and then nothing: the exchange must end, in the
-/// phase it stalled in. The error variant is deliberately not pinned (#206).
+/// A peer that sends `head` and then nothing: the exchange must end in a
+/// timeout naming the phase it stalled in.
 fn assert_stall_is_bounded(head: &'static str, phase: ProtocolPhase) {
     let server =
         LoopbackServer::start(move |_| Reply::send(head).then_pause(Duration::from_secs(30)));
@@ -191,10 +194,18 @@ fn assert_stall_is_bounded(head: &'static str, phase: ProtocolPhase) {
         .execute(&HttpRequest::get(server.url("/")))
         .unwrap_err();
 
-    assert_eq!(error.phase(), phase, "{error:?}");
+    assert_timeout(&error, phase);
     assert!(
         started.elapsed() < Duration::from_secs(10),
         "unbounded: {error:?}"
+    );
+}
+
+#[track_caller]
+fn assert_timeout(error: &NetworkError, expected: ProtocolPhase) {
+    assert!(
+        matches!(error, NetworkError::Timeout { phase, .. } if *phase == expected),
+        "expected a timeout in {expected}, got {error:?}"
     );
 }
 
@@ -209,6 +220,118 @@ fn a_peer_that_stalls_in_the_body_is_abandoned() {
         "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc",
         ProtocolPhase::Body,
     );
+}
+
+#[test]
+fn a_peer_that_stalls_between_chunks_is_abandoned_in_the_body() {
+    for head in [
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na",
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n",
+        "HTTP/1.1 200 OK\r\n\r\nabc",
+    ] {
+        assert_stall_is_bounded(head, ProtocolPhase::Body);
+    }
+}
+
+/// A reader that yields one `a` per call, slowly, and never a newline.
+struct Dribble(Duration);
+
+impl Read for Dribble {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        thread::sleep(self.0);
+        buffer.fill(b'a');
+        Ok(buffer.len().min(1))
+    }
+}
+
+#[test]
+fn a_line_that_dribbles_in_is_abandoned_mid_line_at_the_deadline() {
+    let mut reader = BufReader::with_capacity(1, Dribble(Duration::from_millis(10)));
+    let deadline = Deadline::starting_now(Duration::from_millis(100));
+
+    let error = read_line(
+        &mut reader,
+        ByteCap::of_bytes(8 * 1024),
+        WireLimit::HeaderLineLength,
+        &deadline,
+    )
+    .unwrap_err();
+
+    assert_timeout(&error, ProtocolPhase::Header);
+}
+
+/// Every byte arrives well inside the per-read budget, so only the total can
+/// end this.
+#[test]
+fn a_header_line_that_dribbles_over_the_wire_is_abandoned() {
+    let server = LoopbackServer::start(|_| {
+        (0..100).fold(Reply::send("HTTP/1.1 200 OK\r\nX-Slow: "), |reply, _| {
+            reply.then_pause(Duration::from_millis(100)).then_send("a")
+        })
+    });
+    let started = Instant::now();
+
+    let error = transport()
+        .execute(&HttpRequest::get(server.url("/")))
+        .unwrap_err();
+
+    assert_timeout(&error, ProtocolPhase::Header);
+    assert!(started.elapsed() < Duration::from_secs(9), "{error:?}");
+}
+
+/// A TLS peer that announces a 16 KiB handshake record and then sends it a byte
+/// at a time, or not at all.
+fn slow_handshake_peer(pause: Duration) -> TcpStream {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (mut peer, _) = listener.accept().unwrap();
+    thread::spawn(move || {
+        let mut sent = peer.write_all(&[0x16, 0x03, 0x03, 0x40, 0x00]);
+        while sent.is_ok() {
+            thread::sleep(pause);
+            sent = peer.write_all(&[0]);
+        }
+    });
+    client
+}
+
+fn handshake_failure(pause: Duration, total: Duration, idle: Duration) -> NetworkError {
+    let url = Url::parse("https://localhost/").unwrap();
+    let deadline = Deadline::starting_now(total);
+    let socket = BoundedSocket::new(slow_handshake_peer(pause), deadline, idle);
+    TlsConnector::new()
+        .unwrap()
+        .connect(url.host(), socket, &deadline)
+        .unwrap_err()
+}
+
+#[test]
+fn a_dribbled_handshake_ends_when_the_total_deadline_expires() {
+    let started = Instant::now();
+
+    let error = handshake_failure(
+        Duration::from_millis(20),
+        Duration::from_millis(300),
+        Duration::from_secs(30),
+    );
+
+    assert_timeout(&error, ProtocolPhase::Handshake);
+    assert!(started.elapsed() < Duration::from_secs(5), "{error:?}");
+}
+
+#[test]
+fn a_silent_handshake_ends_at_the_idle_budget() {
+    let started = Instant::now();
+
+    let error = handshake_failure(
+        Duration::from_secs(30),
+        Duration::from_secs(30),
+        Duration::from_millis(200),
+    );
+
+    assert_timeout(&error, ProtocolPhase::Handshake);
+    assert!(started.elapsed() < Duration::from_secs(10), "{error:?}");
 }
 
 #[test]

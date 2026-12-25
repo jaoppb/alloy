@@ -254,6 +254,21 @@ fn a_get_survives_a_pooled_connection_the_server_closed() {
     assert_eq!(connections(&server), [0, 1]);
 }
 
+/// The socket is pooled with the deadline of the exchange that opened it, which
+/// the next exchange must replace.
+#[test]
+fn a_connection_pooled_longer_than_the_total_budget_is_still_usable() {
+    let server = LoopbackServer::start(|_| Reply::send(ok("again")));
+    let transport = transport();
+    let request = HttpRequest::get(server.url("/"));
+    transport.execute(&request).unwrap();
+    std::thread::sleep(PhaseTimeouts::FAST.total() + Duration::from_millis(100));
+
+    transport.execute(&request).unwrap();
+
+    assert_eq!(connections(&server), [0, 0]);
+}
+
 #[test]
 fn a_post_or_patch_never_takes_a_pooled_connection() {
     for method in [Method::Post, Method::Patch] {
@@ -340,6 +355,7 @@ fn refused_without_reconnecting(reply: impl Fn() -> Reply + Send + Sync + 'stati
 fn a_pooled_exchange_that_times_out_is_not_resent() {
     let error =
         refused_without_reconnecting(|| Reply::default().then_pause(Duration::from_secs(3)));
+    assert!(matches!(error, NetworkError::Timeout { .. }), "{error}");
     assert_eq!(error.phase(), ProtocolPhase::Header);
 }
 

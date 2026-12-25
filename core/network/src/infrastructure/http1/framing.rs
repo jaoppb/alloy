@@ -152,7 +152,7 @@ pub fn read_exactly<R: BufRead>(
             .ok_or_else(|| NetworkError::framing(FramingDefect::BodyShorterThanDeclared))?;
         let read = reader
             .read(window)
-            .map_err(|error| NetworkError::transport(ProtocolPhase::Body, error.to_string()))?;
+            .map_err(|error| deadline.failure(ProtocolPhase::Body, &error))?;
         if read == 0 {
             return Err(NetworkError::framing(
                 FramingDefect::BodyShorterThanDeclared,
@@ -177,7 +177,7 @@ fn read_until_close<R: BufRead>(
         deadline.check(ProtocolPhase::Body)?;
         let read = reader
             .read(&mut buffer)
-            .map_err(|error| NetworkError::transport(ProtocolPhase::Body, error.to_string()))?;
+            .map_err(|error| deadline.failure(ProtocolPhase::Body, &error))?;
         if read == 0 {
             return Ok(collected);
         }

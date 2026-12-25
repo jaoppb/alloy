@@ -12,7 +12,7 @@
 //! `MockTransport::from_wire` and the hostile-fixture tests can drive it
 //! directly.
 
-use std::io::{BufRead, Read};
+use std::io::{self, BufRead};
 
 use crate::domain::defect::{MalformedPart, WireLimit};
 use crate::domain::error::NetworkError;
@@ -260,21 +260,28 @@ pub fn parse_field_line(line: &[u8]) -> Result<(HeaderName, HeaderValue), Networ
 ///
 /// [`NetworkError::LimitExceeded`] when no `\n` arrived within `cap`,
 /// [`NetworkError::Transport`] for an I/O failure,
-/// [`NetworkError::Timeout`] when the header budget is spent.
+/// [`NetworkError::Timeout`] when the exchange deadline passes, mid-line
+/// included, or a single read waits too long.
 pub fn read_line<R: BufRead>(
     reader: &mut R,
     cap: ByteCap,
     limit: WireLimit,
     deadline: &Deadline,
 ) -> Result<Option<Vec<u8>>, NetworkError> {
-    deadline.check(ProtocolPhase::Header)?;
-    let ceiling = u64::try_from(cap.bytes().saturating_add(2)).unwrap_or(u64::MAX);
+    let ceiling = cap.bytes().saturating_add(2);
     let mut buffer = Vec::new();
-    let mut limited = Read::take(reader, ceiling);
-    let read = limited
-        .read_until(b'\n', &mut buffer)
-        .map_err(|error| NetworkError::transport(ProtocolPhase::Header, error.to_string()))?;
-    if read == 0 {
+    // Not `read_until`: it loops internally, so a peer sending a byte at a time
+    // would never give the deadline a turn.
+    while !buffer.ends_with(b"\n") && buffer.len() < ceiling {
+        deadline.check(ProtocolPhase::Header)?;
+        let room = ceiling.saturating_sub(buffer.len());
+        let taken = take_buffered(reader, room, &mut buffer)
+            .map_err(|error| deadline.failure(ProtocolPhase::Header, &error))?;
+        if taken == 0 {
+            break;
+        }
+    }
+    if buffer.is_empty() {
         return Ok(None);
     }
     if !buffer.ends_with(b"\n") {
@@ -285,6 +292,26 @@ pub fn read_line<R: BufRead>(
         ));
     }
     Ok(Some(trim_line_ending(&buffer)))
+}
+
+/// Move at most `room` bytes of one `fill_buf` into `line`, stopping after a
+/// newline. Zero means end of stream.
+fn take_buffered(reader: &mut impl BufRead, room: usize, line: &mut Vec<u8>) -> io::Result<usize> {
+    let available = match reader.fill_buf() {
+        Ok(available) => available,
+        Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+            return take_buffered(reader, room, line);
+        }
+        Err(error) => return Err(error),
+    };
+    let window = available.get(..room).unwrap_or(available);
+    let taken = window
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .map_or(window.len(), |at| at.saturating_add(1));
+    line.extend_from_slice(window.get(..taken).unwrap_or(window));
+    reader.consume(taken);
+    Ok(taken)
 }
 
 fn trim_line_ending(line: &[u8]) -> Vec<u8> {
