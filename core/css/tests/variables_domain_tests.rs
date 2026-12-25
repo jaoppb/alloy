@@ -402,6 +402,18 @@ fn detect_two_step_cycle() {
 }
 
 #[test]
+fn a_cycle_through_a_shared_member_names_only_references_that_exist() {
+    let map =
+        parse_custom_properties_block("--a: var(--b) var(--c); --b: var(--a); --c: var(--a);")
+            .expect("valid block");
+    let cycle_of = |name: &str| detect_cycle(&VariableName::new(name).expect("name"), &map);
+    let names = |path: &[&str]| Some(path.iter().map(|name| (*name).to_owned()).collect());
+
+    assert_eq!(cycle_of("--a"), names(&["--a", "--b", "--a"]));
+    assert_eq!(cycle_of("--c"), names(&["--c", "--a", "--c"]));
+}
+
+#[test]
 fn detect_three_step_cycle() {
     let mut map = CustomPropertiesMap::new();
     let a = VariableName::new("--a").unwrap();
