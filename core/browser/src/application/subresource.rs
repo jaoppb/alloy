@@ -25,11 +25,12 @@ pub trait SubresourceDiscoverer {
 
 /// The URL every relative reference of the document resolves against.
 ///
-/// Subresources and link targets alike use it: the document's first `<base href>`
-/// (one in a `<template>` or in SVG is not the document's) in document order resolved against the navigation URL (WHATWG HTML §4.2.3),
-/// or the navigation URL itself when there is none. Performance-tuned sites
-/// point `<base>` at a CDN, so ignoring it fetches every subresource (and
-/// follows every relative link) from the wrong origin.
+/// Subresources and link targets alike use it: the document's first
+/// `<base href>` in tree order, resolved against the navigation URL (WHATWG
+/// HTML §4.2.3), or the navigation URL itself when there is none. One in a
+/// `<template>` or in SVG is not the document's. Performance-tuned sites point
+/// `<base>` at a CDN, so ignoring it fetches every subresource (and follows
+/// every relative link) from the wrong origin.
 #[must_use]
 pub fn document_base_url(snapshot: &DomSnapshot, navigation_url: &Url) -> Url {
     let declared_href = document_elements(snapshot)

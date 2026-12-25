@@ -13,7 +13,10 @@ pub fn document_elements(snapshot: &DomSnapshot) -> impl Iterator<Item = NodeRef
     snapshot
         .nodes_in_document_order()
         .filter_map(|id| snapshot.node(id))
-        .filter(move |&node| !contents.record(node))
+        .filter(move |&node| {
+            contents.record(node);
+            !contents.is_inside(node)
+        })
         .filter(|node| node.tag().is_some() && !node.is_foreign())
 }
 
@@ -24,14 +27,17 @@ pub fn document_elements(snapshot: &DomSnapshot) -> impl Iterator<Item = NodeRef
 struct TemplateContents(Vec<bool>);
 
 impl TemplateContents {
-    /// Records `node`, which must be the next one in document order, and says
-    /// whether it is itself inside template contents.
-    fn record(&mut self, node: NodeRef<'_>) -> bool {
-        let inside = node
-            .parent()
-            .is_some_and(|parent| self.0.get(parent.index()) == Some(&true));
-        self.0.push(inside || is_html_template(node));
-        inside
+    /// Records `node`, which must be the next one in document order.
+    fn record(&mut self, node: NodeRef<'_>) {
+        let holds_contents = self.is_inside(node) || is_html_template(node);
+        self.0.push(holds_contents);
+    }
+
+    /// Whether `node` is itself inside template contents. Its parent must have
+    /// been recorded.
+    fn is_inside(&self, node: NodeRef<'_>) -> bool {
+        node.parent()
+            .is_some_and(|parent| self.0.get(parent.index()) == Some(&true))
     }
 }
 
@@ -70,11 +76,20 @@ mod tests {
         assert_eq!(found, ["p"]);
     }
 
+    // Built by hand: the parser closes foreign content at a `<p>`, so markup
+    // cannot put an HTML element inside an SVG `<template>`.
     #[test]
-    fn an_element_named_template_in_svg_hides_nothing() {
-        let found = ids_in_document(
-            "<body><svg><template><foreignObject><p id=p></p></foreignObject></template></svg>",
-        );
+    fn an_svg_template_does_not_hide_the_html_elements_it_holds() {
+        let mut tree = dom::DomTree::new();
+        let template = tree.create_element_ns(html::TagName::Template, html::Namespace::Svg);
+        let paragraph = tree.create_element(html::TagName::P);
+        tree.append_child(tree.document(), template).unwrap();
+        tree.append_child(template, paragraph).unwrap();
+        let snapshot = css::snapshot(&tree, tree.document());
+
+        let found: Vec<_> = document_elements(&snapshot)
+            .filter_map(css::NodeRef::tag_str)
+            .collect();
 
         assert_eq!(found, ["p"]);
     }
