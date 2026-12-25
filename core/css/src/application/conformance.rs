@@ -30,6 +30,7 @@ use graphics::Au;
 use crate::application::ports::{CascadeResolver, LayoutEngine};
 use crate::application::snapshot::snapshot;
 use crate::domain::dom_snapshot::DomSnapshot;
+use crate::domain::styled_tree::StyledNode;
 use crate::domain::stylesheet_set::StyleSheetSet;
 use crate::domain::viewport::ViewportConstraints;
 
@@ -59,8 +60,9 @@ const fn whole_px(pixels: i32) -> Au {
     Au::from_whole_px(pixels).expect("a small pixel count is always a valid Au")
 }
 
-/// `html > body > (h1 > "Title") + (p > "Hello, world")` — enough nodes for
-/// inheritance, `display: none` (none here) and multiple siblings to matter.
+/// `html > body > (h1 > "Title") + (p > "Hello, world") + details` — enough
+/// nodes for inheritance and multiple siblings to matter, and a `<details>`
+/// with no `<summary>`, whose built-in one the styled tree generates.
 fn fixture_snapshot() -> DomSnapshot {
     let mut tree = dom::DomTree::new();
     let document = tree.document();
@@ -70,6 +72,7 @@ fn fixture_snapshot() -> DomSnapshot {
     append_text(&mut tree, heading, "Title");
     let paragraph = append_element(&mut tree, body, "p");
     append_text(&mut tree, paragraph, "Hello, world");
+    append_element(&mut tree, body, "details");
     snapshot(&tree, document)
 }
 
@@ -134,9 +137,12 @@ fn check_the_whole_tree_is_styled_in_one_call(cascade: &dyn CascadeResolver) {
     let styled = cascade
         .resolve(&dom, &empty_sheets())
         .expect("the reference input must resolve");
-    assert_eq!(
-        styled.len(),
-        dom.len(),
+    let styled_ids = styled
+        .nodes_in_document_order()
+        .filter(|node| !node.is_generated())
+        .map(StyledNode::node);
+    assert!(
+        styled_ids.eq(dom.nodes_in_document_order()),
         "one resolve() call must produce one computed style per snapshot node"
     );
 }

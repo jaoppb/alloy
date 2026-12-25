@@ -79,6 +79,25 @@ fn only_the_first_summary_survives_closing() {
 }
 
 #[test]
+fn the_first_summary_comes_first_wherever_it_is_written() {
+    let body = "<p>before</p><summary>S</summary><summary>second</summary>";
+    let open = Styled::new(&format!("<details open>{body}</details>"));
+    assert_eq!(open.painted(), ["S", "before", "second"]);
+    let closed = Styled::new(&format!("<details>{body}</details>"));
+    assert_eq!(closed.painted(), ["S"]);
+
+    let details = open.element("details");
+    let children: Vec<SnapshotId> = details.children().iter().collect();
+    let written: Vec<SnapshotId> = open
+        .dom
+        .node(details.node())
+        .expect("a document node")
+        .children()
+        .collect();
+    assert_eq!(children, [written[1], written[0], written[2]]);
+}
+
+#[test]
 fn author_css_cannot_reveal_closed_content() {
     let styled = Styled::new(
         "<style>details p { display: block } details * { display: inline }</style>\

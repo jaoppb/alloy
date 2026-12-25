@@ -388,4 +388,5 @@ used the item's `height` before. A replacement layout adapter has to do the same
 first child reading "Details", appended after the document's nodes, so its `SnapshotId` answers no `DomSnapshot::node`.
 `StyledNode::is_generated` marks it; a consumer that maps a styled or laid-out node back to the document goes to its
 parent. Every other child of a closed `<details>` than its first `<summary>` is `display: none`, whatever the author
-rules say. A replacement cascade adapter that builds through `StyledTree::recompute_in_document_order` gets both.
+rules say. That `<summary>` is the first child of its `<details>` wherever the document has it. A replacement cascade
+adapter that builds through `StyledTree::recompute_in_document_order` gets all of this.

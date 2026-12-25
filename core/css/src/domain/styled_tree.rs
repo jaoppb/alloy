@@ -199,7 +199,8 @@ impl StyledTree {
     /// `rem` is never resolved against itself (CSS Values L4 §6.1.1).
     ///
     /// Every child of a closed `<details>` but its first `<summary>` is then
-    /// `display: none`, and a `<details>` with no `<summary>` gets a first
+    /// `display: none`. That `<summary>` is the first child of its `<details>`
+    /// wherever the document has it, and a `<details>` without one gets a first
     /// child of its own reading "Details" (WHATWG HTML §15.5.5, issue #92).
     #[must_use]
     pub fn recompute_in_document_order(
@@ -226,7 +227,8 @@ impl StyledTree {
                 style = style.with_font_size(Length::Pixels(size.to_px().get()));
             }
             let style = disclosures.apply(style, node_ref.parent(), id);
-            let needs_summary = disclosures.record(node_ref, id) && !is_foreign_descendant;
+            disclosures.record(node_ref, id);
+            let needs_summary = disclosures.needs_default_summary(id) && !is_foreign_descendant;
             let default_summary = needs_summary.then(|| {
                 let summary_id =
                     SnapshotId::from_index(snapshot.len().saturating_add(default_summaries.len()));
@@ -236,9 +238,7 @@ impl StyledTree {
             nodes.push(StyledNode {
                 node: id,
                 parent: node_ref.parent(),
-                children: ChildIds::from_ids(
-                    default_summary.into_iter().chain(node_ref.children()),
-                ),
+                children: summary_first(node_ref, disclosures.summary_of(id), default_summary),
                 style,
                 text: character_data_of(node_ref, is_foreign_descendant),
                 replaced: ReplacedElement::for_node(node_ref),
@@ -255,6 +255,17 @@ impl StyledTree {
             root_font_size: first_root.unwrap_or(RootFontSize::INITIAL),
         }
     }
+}
+
+/// The children of `node_ref`, a `<details>`'s summary (its own or the built-in
+/// one) ahead of the rest, as the spec slots it (WHATWG HTML §15.5.5).
+fn summary_first(
+    node_ref: NodeRef<'_>,
+    own: Option<SnapshotId>,
+    built_in: Option<SnapshotId>,
+) -> ChildIds {
+    let rest = node_ref.children().filter(|&child| Some(child) != own);
+    ChildIds::from_ids(own.or(built_in).into_iter().chain(rest))
 }
 
 /// Whether an ancestor is foreign content, from what the parent already knows:

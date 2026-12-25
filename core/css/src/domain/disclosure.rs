@@ -57,14 +57,25 @@ pub struct Disclosures {
 }
 
 impl Disclosures {
-    /// Records `node_ref` if it is a `<details>`, and says whether it needs the
-    /// built-in summary.
-    pub fn record(&mut self, node_ref: NodeRef<'_>, id: SnapshotId) -> bool {
-        let Some(disclosure) = Disclosure::of(node_ref) else {
-            return false;
-        };
-        self.by_details.insert(id, disclosure);
-        disclosure.summary.is_none()
+    /// Records `node_ref` if it is a `<details>`.
+    pub fn record(&mut self, node_ref: NodeRef<'_>, id: SnapshotId) {
+        if let Some(disclosure) = Disclosure::of(node_ref) {
+            self.by_details.insert(id, disclosure);
+        }
+    }
+
+    /// Whether `id` is a recorded `<details>` with no `<summary>` of its own.
+    pub fn needs_default_summary(&self, id: SnapshotId) -> bool {
+        self.by_details
+            .get(&id)
+            .is_some_and(|disclosure| disclosure.summary.is_none())
+    }
+
+    /// The `<summary>` child of `id`, if it is a recorded `<details>` with one.
+    pub fn summary_of(&self, id: SnapshotId) -> Option<SnapshotId> {
+        self.by_details
+            .get(&id)
+            .and_then(|disclosure| disclosure.summary)
     }
 
     /// `style`, with no box if a closed parent hides `child`.

@@ -204,7 +204,8 @@ pub mod infrastructure;
 /// `<summary>` has a first child the styled tree made up, whose id no
 /// [`DomSnapshot`] node answers to; [`StyledNode::is_generated`] marks it. The
 /// other children of a closed `<details>` are `display: none` for every
-/// resolver. `PRD-007` §6 carries the migration note.
+/// resolver, and its `<summary>` is its first child wherever it is written.
+/// `PRD-007` §6 carries the migration note.
 pub const PORT_SCHEMA_VERSION: u32 = 27;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
