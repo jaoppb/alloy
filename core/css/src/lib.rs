@@ -146,7 +146,15 @@ pub mod infrastructure;
 /// replaced element with `display: inline` is an atomic inline, so `ua.css`
 /// no longer gives `img`, `video`, `canvas`, `iframe`, `object`, `embed` or
 /// `svg` a `display`. `PRD-007` §6 carries the migration note.
-pub const PORT_SCHEMA_VERSION: u32 = 15;
+///
+/// `19` is **not additive**: the initial border width is `medium` (3px)
+/// instead of `0`, so `ComputedStyle::initial().border()` and a border
+/// shorthand with no width answer 3px even where the style is `none` (layout
+/// still uses `0` there). The `border-top` / `-right` / `-bottom` / `-left`
+/// shorthands join [`SUPPORTED_PROPERTIES`] (143 to 147), and every border
+/// `*-width` property accepts `thin` / `medium` / `thick` (issue #65).
+/// `16`–`18` belong to other changes. `PRD-007` §6 carries the migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 19;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///
@@ -164,13 +172,18 @@ pub const PORT_SCHEMA_VERSION: u32 = 15;
 /// and `grid-column-gap`, which real sites still write), 138 in the
 /// issue #63 increment (`visibility`), and 143 in the issue #64 increment
 /// (`outline`, `outline-offset`, `outline-color`, `outline-width`,
-/// `outline-style`).
-pub const SUPPORTED_PROPERTIES: [&str; 143] = [
+/// `outline-style`), and 147 in the issue #65 increment (`border-top`,
+/// `border-right`, `border-bottom`, `border-left`).
+pub const SUPPORTED_PROPERTIES: [&str; 147] = [
     "display",
     "color",
     "background-color",
     "background",
     "border",
+    "border-top",
+    "border-right",
+    "border-bottom",
+    "border-left",
     "margin",
     "margin-top",
     "margin-right",

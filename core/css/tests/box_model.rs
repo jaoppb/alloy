@@ -241,6 +241,31 @@ fn border_width_with_no_border_style_computes_zero_used_border_width() {
     );
 }
 
+/// The used width of an initial `medium` border appears as soon as a style is
+/// set, on the styled side only (#65).
+#[test]
+fn a_border_style_alone_lays_out_a_medium_border() {
+    let mut tree = dom::DomTree::new();
+    let root = tree.document();
+    element(&mut tree, root, "a");
+    element(&mut tree, root, "b");
+
+    let source = "
+        #a { border-bottom-style: solid; }
+        #b { border: none; border-style: solid; }
+    ";
+    let dom = snapshot(&tree, root);
+    let boxes = layout_boxes(&tree, root, source);
+    let a = box_of(&boxes, &dom, "a").border();
+    let b = box_of(&boxes, &dom, "b").border();
+
+    assert_eq!(
+        [a.top(), a.right(), a.bottom(), a.left()],
+        [Au::ZERO, Au::ZERO, au(3), Au::ZERO]
+    );
+    assert_eq!(b.top(), au(3));
+}
+
 // ---- position: relative -----------------------------------------------------
 
 /// A box with `position: relative; top: 20px; left: 10px` stays in normal

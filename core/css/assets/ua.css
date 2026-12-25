@@ -424,10 +424,8 @@ th[nowrap] {
 
 /*
  * The `frame` and `rules` hints, case-sensitively like the `align` hints.
- * They set only the table's own border style and colour. The spec's initial
- * `border-width` is `medium`, so there they draw a medium border; here it is
- * 0 (MANIFEST: border simplifications), so they draw nothing until an author
- * gives the table a border width. The cell and
+ * They set only the table's own border style and colour, so a side they make
+ * solid draws the initial `medium` width. The cell and
  * group borders of `rules` need `border-collapse` and are left out
  * (MANIFEST: presentational hints). `rules` comes first so a `frame` on the
  * same table wins, as in the spec.

@@ -16,20 +16,21 @@
 //! property's own value grammar, because they are not part of it.
 
 use crate::domain::computed::edges::LengthEdges;
+use crate::domain::computed::line_width::LineWidth;
 use crate::domain::computed::style::ComputedStyle;
 use crate::domain::computed::text_advance::FontWeight;
 use crate::domain::computed::visual::{BorderColorEdges, BorderStyleEdges};
 use crate::domain::declaration::{Declaration, DeclarationValue};
 use crate::domain::length::Length;
 use crate::infrastructure::cascade::{
-    flex_values, font_values, grid_values, logical_values, outline_values, overflow_values,
-    position_values, sizing_constraints_values, text_values, visual_values,
+    border_side_values, flex_values, font_values, grid_values, logical_values, outline_values,
+    overflow_values, position_values, sizing_constraints_values, text_values, visual_values,
 };
 use crate::infrastructure::parser::token::Token;
 use crate::infrastructure::parser::values::{
     parse_background_shorthand, parse_box_sizing, parse_color, parse_display, parse_length,
-    parse_length_edges, parse_sizing, parse_text_align, parse_visibility, parse_white_space,
-    value_tokens,
+    parse_length_edges, parse_line_width, parse_line_width_edges, parse_sizing, parse_text_align,
+    parse_visibility, parse_white_space, value_tokens,
 };
 
 /// Which box property a `-top` / `-right` / `-bottom` / `-left` longhand edits.
@@ -138,7 +139,9 @@ fn apply_property_value(
             .map(|value| style.clone().with_background_color(value)),
         "font-size" => parse_length(tokens).map(|value| style.clone().with_font_size(value)),
         "margin" => parse_length_edges(tokens).map(|value| style.clone().with_margin(value)),
-        "border-width" => parse_length_edges(tokens).map(|value| style.clone().with_border(value)),
+        "border-width" => {
+            parse_line_width_edges(tokens).map(|value| style.clone().with_border(value))
+        }
         "border" => apply_border_shorthand(style, tokens),
         "padding" => parse_length_edges(tokens).map(|value| style.clone().with_padding(value)),
         "width" => parse_sizing(tokens).map(|value| style.clone().with_width(value)),
@@ -174,6 +177,7 @@ fn apply_edge_or_flex(
     tokens: &[Token],
 ) -> Option<ComputedStyle> {
     apply_edge_longhand(style, property, tokens)
+        .or_else(|| border_side_values::apply(style, property, tokens))
         .or_else(|| flex_values::apply(style, property, tokens))
         .or_else(|| font_values::apply(style, property, tokens))
         .or_else(|| position_values::apply(style, property, tokens))
@@ -230,7 +234,10 @@ fn apply_edge_longhand(
     tokens: &[Token],
 ) -> Option<ComputedStyle> {
     let (box_property, side) = split_edge_property(property)?;
-    let length = parse_length(tokens)?;
+    let length = match box_property {
+        BoxProperty::Border => parse_line_width(tokens),
+        BoxProperty::Margin | BoxProperty::Padding => parse_length(tokens),
+    }?;
     Some(set_edge(style.clone(), box_property, side, length))
 }
 
@@ -371,6 +378,7 @@ fn reset_to_initial(style: &ComputedStyle, property: &str) -> Option<ComputedSty
 
 fn reset_edge_or_flex(style: &ComputedStyle, property: &str) -> Option<ComputedStyle> {
     reset_edge_longhand(style, property)
+        .or_else(|| border_side_values::copy(style, &ComputedStyle::initial(), property))
         .or_else(|| flex_values::reset(style, property))
         .or_else(|| font_values::reset(style, property))
         .or_else(|| position_values::reset(style, property))
@@ -393,7 +401,11 @@ fn reset_edge_or_flex(style: &ComputedStyle, property: &str) -> Option<ComputedS
 
 fn reset_edge_longhand(style: &ComputedStyle, property: &str) -> Option<ComputedStyle> {
     let (box_property, side) = split_edge_property(property)?;
-    Some(set_edge(style.clone(), box_property, side, Length::ZERO))
+    let initial = match box_property {
+        BoxProperty::Border => LineWidth::Medium.length(),
+        BoxProperty::Margin | BoxProperty::Padding => Length::ZERO,
+    };
+    Some(set_edge(style.clone(), box_property, side, initial))
 }
 
 /// `style` with `property` copied from `parent`, forcing inheritance even for
@@ -457,6 +469,7 @@ fn copy_edge_or_flex(
     property: &str,
 ) -> Option<ComputedStyle> {
     copy_edge_longhand(style, parent, property)
+        .or_else(|| border_side_values::copy(style, parent, property))
         .or_else(|| flex_values::inherit(style, parent, property))
         .or_else(|| font_values::inherit(style, parent, property))
         .or_else(|| position_values::inherit(style, parent, property))

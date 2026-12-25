@@ -298,3 +298,18 @@ Additive; nothing a consumer has to change.
   `svg { display: inline-block }` rule: the computed `display` of those elements is now `inline`, and a hidden `<embed>`
   (`embed[hidden]`: `inline`, 0×0) gets a 0×0 atomic box where it got none. The `width` / `height` attributes are read
   with HTML's rules for parsing dimension values (§2.3.4.4) for both the hint and the ratio, so `100px` and `100` agree.
+
+### `15 → 19` — Issue #65: `medium` initial border width and per-side border shorthands
+
+**Not additive.** `16`, `17` and `18` belong to other changes (#167, #234, #441). What a consumer has to change, and
+what a replacement resolver has to reproduce:
+
+- **The initial border width is `medium` (3px)**, no longer `0`: `ComputedStyle::initial().border()` and
+  `LogicalStyle`'s recorded border answer 3px. A `border` shorthand with no width resets it to 3px too, `border: none`
+  included. The computed value is **not** zeroed by a `none` / `hidden` style; only the used width is, so a consumer
+  reads `LayoutBox::border()`, not `ComputedStyle::border()`. A styled border with no declared width now draws, the UA
+  sheet's `table[frame]` borders among them.
+- **`SUPPORTED_PROPERTIES` gains `border-top`, `border-right`, `border-bottom`, `border-left`** (143 → 147): the
+  `border` grammar applied to one side's width, style and colour.
+- **Every border `*-width` property accepts `thin` / `medium` / `thick`** (1px / 3px / 5px), physical and logical. The
+  logical `border-block` / `border-inline` shorthands are unchanged.

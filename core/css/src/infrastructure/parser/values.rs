@@ -9,6 +9,7 @@
 //! remains out of the cut. A value outside this set makes the declaration
 //! drop with a note, never a silently wrong colour.
 
+use crate::domain::computed::line_width::LineWidth;
 use graphics::Opacity;
 
 use crate::domain::color::CssColor;
@@ -79,6 +80,31 @@ pub(crate) fn parse_length(tokens: &[Token]) -> Option<Length> {
         [only] => length_from_token(only),
         _ => None,
     }
+}
+
+/// One `<line-width>` component: a length, or `thin` / `medium` / `thick`.
+#[must_use]
+pub(crate) fn line_width_from_token(token: &Token) -> Option<Length> {
+    match token {
+        Token::Ident(name) => LineWidth::from_keyword(name).map(LineWidth::length),
+        _ => length_from_token(token),
+    }
+}
+
+/// A single-component `<line-width>` — `border-top-width: thick`.
+#[must_use]
+pub(crate) fn parse_line_width(tokens: &[Token]) -> Option<Length> {
+    match tokens {
+        [only] => line_width_from_token(only),
+        _ => None,
+    }
+}
+
+/// `border-width`: one to four `<line-width>` components.
+#[must_use]
+pub(crate) fn parse_line_width_edges(tokens: &[Token]) -> Option<LengthEdges> {
+    let widths: Option<Vec<Length>> = tokens.iter().map(line_width_from_token).collect();
+    expand_edges(&widths?)
 }
 
 /// The one-to-four component shorthand of `margin` and `padding`

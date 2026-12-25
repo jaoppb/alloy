@@ -16,6 +16,7 @@
 //! [`crate::StyledNode`] was the cost of keeping data no layout reads yet
 //! (`display: grid` is rejected) inline in the hot aggregate.
 
+use super::line_width::LineWidth;
 use std::sync::Arc;
 
 use graphics::Au;
@@ -99,7 +100,7 @@ impl ComputedStyle {
             color: CssColor::BLACK,
             background_color: CssColor::TRANSPARENT,
             margin: LengthEdges::ZERO,
-            border: LengthEdges::ZERO,
+            border: LengthEdges::uniform(LineWidth::Medium.length()),
             padding: LengthEdges::ZERO,
             font_size: Length::Pixels(INITIAL_FONT_SIZE_PX),
             font_family: FontFamilyList::empty(),
