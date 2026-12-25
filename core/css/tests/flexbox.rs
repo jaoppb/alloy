@@ -504,10 +504,8 @@ fn comments_and_hidden_elements_do_not_split_a_text_run() {
     let two = page.text("two").content();
     assert_eq!(one.min_x(), au(0));
     assert_eq!(two.min_y(), one.min_y(), "both words share the item's line");
-    assert!(
-        two.min_x() > one.max_x(),
-        "a collapsed space separates them"
-    );
+    // 0.6 * 16px: one collapsed space. A split run would be spread apart.
+    assert_eq!(two.min_x().raw() - one.max_x().raw(), 614);
     assert_eq!(page.element("end").content().max_x(), au(300));
 }
 
@@ -561,6 +559,20 @@ fn a_column_text_item_never_shrinks_below_its_content() {
     );
 
     assert_eq!(page.element("after").content().min_y().raw(), LINE_HEIGHT);
+}
+
+#[test]
+fn a_text_item_takes_the_containers_text_align_and_font_size() {
+    let page = Parsed::new(
+        "#column { display: flex; flex-direction: column; width: 300px; \
+         text-align: right; font-size: 32px; }",
+        "<div id=column>Hi</div>",
+    );
+
+    let text = page.text("Hi").content();
+    assert_eq!(text.max_x(), au(300));
+    // Two glyphs of 0.6 * 32px, give or take rounding; 16px ones are half that.
+    assert!(text.max_x().raw() - text.min_x().raw() > au(38).raw());
 }
 
 #[test]
