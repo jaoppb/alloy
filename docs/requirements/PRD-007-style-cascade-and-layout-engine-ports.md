@@ -344,12 +344,11 @@ drops nothing; a replacement adapter has to size items the same way.
 
 ### `22 → 23` — Issue #221: `rem` resolves against the root font size
 
-**Not additive.** `Length::resolve_to_au`,
-`Sizing::resolve`, `LineHeight` / `LetterSpacing` / `WordSpacing::resolve_to_au`, `ComputedStyle::font_size_au` and
-`computed_font_size` take a `FontContext` (an `ElementFontSize` for `em`, a `RootFontSize` for `rem`) instead of a bare
-`Au`; while `font-size` itself is computed, the element size is the parent's. `StyledTree::root_font_size` is new, and
-`StyledTree::recompute_in_document_order` makes the root element's `font-size` absolute against the initial `16px` for
-every resolver. `BlockLayout` resolves every `rem` against that size, where it used the element's own. `rem` in the root
-element's `font-size` and `rem` / `em` in a media query keep resolving against `16px` (CSS Values L4 §6.1.1, Media
-Queries 4 §1.3). A caller builds the context from the sizes it already holds; a replacement layout adapter reads the
-root size from the `StyledTree`.
+**Not additive.** `Length::resolve_to_au`, `Sizing::resolve`, `LineHeight` / `LetterSpacing` /
+`WordSpacing::resolve_to_au`, `ComputedStyle::font_size_au` and `computed_font_size` take a `FontContext` (an
+`ElementFontSize` for `em`, a `RootFontSize` for `rem`) instead of a bare `Au`; while `font-size` itself is computed,
+the element size is the parent's. `StyledTree::root_font_size` is new, and `StyledTree::recompute_in_document_order`
+makes the root element's `font-size` absolute against the initial `16px` for every resolver. `BlockLayout` resolves
+every `rem` against that size, where it used the element's own. `rem` in the root element's `font-size` and `rem` / `em`
+in a media query keep resolving against `16px` (CSS Values L4 §6.1.1, Media Queries 4 §1.3). A caller builds the context
+from the sizes it already holds; a replacement layout adapter reads the root size from the `StyledTree`.

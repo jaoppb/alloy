@@ -192,3 +192,44 @@ fn a_tree_without_a_root_element_reads_the_initial_size() {
 
     assert_eq!(styled.root_font_size(), RootFontSize::INITIAL);
 }
+
+#[test]
+fn a_descendants_rem_font_size_reads_the_declared_root_size() {
+    let page =
+        Page::new("html { font-size: 20px } #a { font-size: 0.5rem } #b { font-size: 2rem }");
+
+    assert_eq!(page.font_size("a"), Length::Pixels(10.0));
+    assert_eq!(page.font_size("b"), Length::Pixels(40.0));
+}
+
+#[test]
+fn a_content_sized_row_reads_its_items_rem_sizes_from_the_root() {
+    for held in ["flex-basis: 5rem; flex-shrink: 0", "min-width: 5rem"] {
+        // `#a` is an item of the root's row, so it is as wide as `#b` asks.
+        let page = Page::new(&format!(
+            "html {{ font-size: 20px; display: flex }} #a {{ display: flex }} \
+             #b {{ font-size: 10px; {held} }}"
+        ));
+
+        assert_eq!(page.width_of("a"), au(100), "{held}");
+    }
+}
+
+#[test]
+fn the_first_top_level_element_sets_the_root_size() {
+    let mut tree = dom::DomTree::new();
+    let document = tree.document();
+    element(&mut tree, document, "div", "first");
+    element(&mut tree, document, "span", "second");
+    let dom = snapshot(&tree, document);
+
+    let styled = StyledTree::recompute_in_document_order(&dom, |node: NodeRef<'_>, _| {
+        let size = match node.attribute("id") {
+            Some("first") => 20.0,
+            _ => 10.0,
+        };
+        ComputedStyle::initial().with_font_size(Length::Pixels(size))
+    });
+
+    assert_eq!(styled.root_font_size(), RootFontSize::new(au(20)));
+}

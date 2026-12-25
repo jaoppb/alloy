@@ -290,7 +290,7 @@ fn source_span_and_stage_print_readably() {
 fn the_port_schema_version_and_support_registries_are_pinned() {
     assert_eq!(
         PORT_SCHEMA_VERSION, 23,
-        "version 18 sizes flex items by their content (issue #441, ADR-0011 item 3)"
+        "version 23 resolves `rem` against the root font size (issue #221, ADR-0011 item 3)"
     );
     assert_eq!(SUPPORTED_PROPERTIES.len(), 147);
     assert!(SUPPORTED_PROPERTIES.contains(&"outline"));

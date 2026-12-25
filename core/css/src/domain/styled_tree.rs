@@ -173,7 +173,9 @@ impl StyledTree {
         mut compute: impl FnMut(NodeRef<'_>, Option<&ComputedStyle>) -> ComputedStyle,
     ) -> Self {
         let mut nodes: Vec<StyledNode> = Vec::with_capacity(snapshot.len());
-        let mut root_font_size = RootFontSize::INITIAL;
+        // The first element under the document: a later sibling, which only a
+        // tree built outside the parser holds, never resizes the page.
+        let mut first_root = None;
         for id in snapshot.nodes_in_document_order() {
             let Some(node_ref) = snapshot.node(id) else {
                 continue;
@@ -184,7 +186,7 @@ impl StyledTree {
             let mut style = blockified_at_root(inline_when_line_break(computed, role), node_ref);
             if node_ref.is_root_element() {
                 let size = style.computed_font_size(FontContext::INITIAL);
-                root_font_size = RootFontSize::new(size);
+                first_root.get_or_insert_with(|| RootFontSize::new(size));
                 style = style.with_font_size(Length::Pixels(size.to_px().get()));
             }
             nodes.push(StyledNode {
@@ -202,7 +204,7 @@ impl StyledTree {
         Self {
             nodes,
             root: snapshot.root(),
-            root_font_size,
+            root_font_size: first_root.unwrap_or(RootFontSize::INITIAL),
         }
     }
 }

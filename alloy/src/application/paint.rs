@@ -118,7 +118,8 @@ fn paint_outline(
         return Ok(());
     }
 
-    let font_size = styled_node.style().computed_font_size(FontContext::INITIAL);
+    let inherited = FontContext::new(ElementFontSize::INITIAL, root_font_size);
+    let font_size = styled_node.style().computed_font_size(inherited);
     let fonts = FontContext::new(ElementFontSize::new(font_size), root_font_size);
     let container_width = laid_out.content().size().width();
 
