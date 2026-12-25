@@ -15,6 +15,31 @@ struct OpenElement {
     tag: TagName,
     namespace: Namespace,
     handle: NodeHandle,
+    template_mode: TemplateMode,
+}
+
+impl OpenElement {
+    const fn new(tag: TagName, namespace: Namespace, handle: NodeHandle) -> Self {
+        Self {
+            tag,
+            namespace,
+            handle,
+            template_mode: TemplateMode::Undecided,
+        }
+    }
+
+    fn is_html_template(&self) -> bool {
+        self.tag == TagName::Template && !self.namespace.is_foreign()
+    }
+}
+
+/// What an open `<template>` has seen (WHATWG §13.2.6.4.22 "in template"):
+/// until a body start tag decides its mode, it ignores end tags such as `</p>`.
+/// It means nothing on any other element.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TemplateMode {
+    Undecided,
+    Body,
 }
 
 /// Builds a tree structure by consuming tokens and applying HTML5 tree construction rules.
@@ -77,11 +102,8 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
         let root = self.sink.root_node();
         self.sink.append_child(root, handle)?;
         self.html_handle = Some(handle);
-        self.open_elements.push(OpenElement {
-            tag,
-            namespace: Namespace::Html,
-            handle,
-        });
+        self.open_elements
+            .push(OpenElement::new(tag, Namespace::Html, handle));
         Ok(handle)
     }
 
@@ -103,11 +125,8 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
             .create_element(tag.clone(), Namespace::Html, &empty_attributes)?;
         self.sink.append_child(html, handle)?;
         self.body_handle = Some(handle);
-        self.open_elements.push(OpenElement {
-            tag,
-            namespace: Namespace::Html,
-            handle,
-        });
+        self.open_elements
+            .push(OpenElement::new(tag, Namespace::Html, handle));
         Ok(handle)
     }
 
@@ -142,6 +161,29 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
         }
     }
 
+    /// A start tag that is not head content puts the innermost open
+    /// `<template>` in body mode.
+    fn decide_template_mode(&mut self, tag_name: &TagName) {
+        if tag_name.keeps_template_mode() {
+            return;
+        }
+        let template = self
+            .open_elements
+            .iter_mut()
+            .rev()
+            .find(|open| open.is_html_template());
+        if let Some(open) = template {
+            open.template_mode = TemplateMode::Body;
+        }
+    }
+
+    /// Whether the current node is a `<template>` no body start tag has reached.
+    fn is_in_undecided_template(&self) -> bool {
+        self.open_elements.last().is_some_and(|open| {
+            open.is_html_template() && open.template_mode == TemplateMode::Undecided
+        })
+    }
+
     fn process_foreign_start_tag(
         &mut self,
         tag: &TagToken,
@@ -154,11 +196,8 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
         self.sink.append_child(parent, handle)?;
 
         if !tag.is_self_closing() {
-            self.open_elements.push(OpenElement {
-                tag: tag.tag_name().clone(),
-                namespace,
-                handle,
-            });
+            self.open_elements
+                .push(OpenElement::new(tag.tag_name().clone(), namespace, handle));
         }
         Ok(TokenSinkResult::Continue)
     }
@@ -174,6 +213,7 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
         if current_ns.is_foreign() {
             self.pop_to_html_namespace();
         }
+        self.decide_template_mode(tag.tag_name());
 
         match tag.tag_name() {
             TagName::Html => return self.process_html_start_tag(tag),
@@ -192,6 +232,14 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
             self.ensure_body_element()?;
         }
 
+        if matches!(tag.tag_name(), TagName::Select | TagName::Input) {
+            let closed = self.close_open_select(tag.location());
+            // A `<select>` inside a `<select>` only closes it (§13.2.6.4.7).
+            if closed && *tag.tag_name() == TagName::Select {
+                return Ok(TokenSinkResult::Continue);
+            }
+        }
+
         self.apply_omission_rules(tag.tag_name(), tag.location());
 
         let namespace = namespace_for_tag(tag.name());
@@ -203,11 +251,8 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
 
         let is_void = tag.tag_name().is_void() || tag.is_self_closing();
         if !is_void {
-            self.open_elements.push(OpenElement {
-                tag: tag.tag_name().clone(),
-                namespace,
-                handle,
-            });
+            self.open_elements
+                .push(OpenElement::new(tag.tag_name().clone(), namespace, handle));
         }
 
         match tag.tag_name() {
@@ -235,11 +280,11 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
                 .create_element(tag.tag_name().clone(), Namespace::Html, tag.attributes())?;
         self.sink.append_child(root, handle)?;
         self.html_handle = Some(handle);
-        self.open_elements.push(OpenElement {
-            tag: tag.tag_name().clone(),
-            namespace: Namespace::Html,
+        self.open_elements.push(OpenElement::new(
+            tag.tag_name().clone(),
+            Namespace::Html,
             handle,
-        });
+        ));
         Ok(TokenSinkResult::Continue)
     }
 
@@ -257,11 +302,11 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
         self.sink.append_child(parent, handle)?;
         self.head_handle = Some(handle);
         self.in_head = true;
-        self.open_elements.push(OpenElement {
-            tag: tag.tag_name().clone(),
-            namespace: Namespace::Html,
+        self.open_elements.push(OpenElement::new(
+            tag.tag_name().clone(),
+            Namespace::Html,
             handle,
-        });
+        ));
         Ok(TokenSinkResult::Continue)
     }
 
@@ -288,11 +333,11 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
                 .create_element(tag.tag_name().clone(), Namespace::Html, tag.attributes())?;
         self.sink.append_child(parent, handle)?;
         self.body_handle = Some(handle);
-        self.open_elements.push(OpenElement {
-            tag: tag.tag_name().clone(),
-            namespace: Namespace::Html,
+        self.open_elements.push(OpenElement::new(
+            tag.tag_name().clone(),
+            Namespace::Html,
             handle,
-        });
+        ));
         Ok(TokenSinkResult::Continue)
     }
 
@@ -350,6 +395,30 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
         }
     }
 
+    /// Closes the `<select>` in element scope, if any, and says whether it did.
+    fn close_open_select(&mut self, location: SourceLocation) -> bool {
+        let Some(position) = self.select_in_scope() else {
+            return false;
+        };
+        self.report(ParseErrorCode::ElementClosedImplicitly, location);
+        self.open_elements.truncate(position);
+        true
+    }
+
+    /// The position of the nearest open HTML `<select>` with no element scope
+    /// boundary above it.
+    fn select_in_scope(&self) -> Option<usize> {
+        for (position, open) in self.open_elements.iter().enumerate().rev() {
+            if open.tag == TagName::Select && !open.namespace.is_foreign() {
+                return Some(position);
+            }
+            if open.tag.is_element_scope_boundary(open.namespace) {
+                return None;
+            }
+        }
+        None
+    }
+
     /// WHATWG §13.2.4.2 "has a `p` element in button scope": the position of
     /// the nearest open `<p>` with no scope boundary above it.
     fn paragraph_in_button_scope(&self) -> Option<usize> {
@@ -369,7 +438,8 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
     }
 
     /// `</p>` (§13.2.6.4.7). With no `<p>` in button scope, body content gets
-    /// an empty paragraph; before the body the tag is only reported.
+    /// an empty paragraph; before the body, and directly in a `<template>` not
+    /// yet in body mode, the tag is only reported.
     fn handle_paragraph_end_tag(&mut self, location: SourceLocation) -> Result<(), HtmlError> {
         if let Some(position) = self.paragraph_in_button_scope() {
             let code = ParseErrorCode::EndTagDoesNotMatchCurrentNode;
@@ -378,7 +448,8 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
         }
         self.report(ParseErrorCode::StrayEndTag, location);
         let in_head_template = self.in_head && !self.head_can_end();
-        if self.body_handle.is_none() && !in_head_template {
+        let before_body = self.body_handle.is_none() && !in_head_template;
+        if before_body || self.is_in_undecided_template() {
             return Ok(());
         }
         let parent = self.current_parent();

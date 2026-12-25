@@ -85,7 +85,7 @@ Syntactic constructs handled by the HTML5 tokenizer state machine and tree build
 | `<title> rcdata`            | #87   | rcdata mode in `<title>`: inner markup is text, entities are decoded          |
 | `head content keeps head open` | #84 | `base`, `link`, `meta`, `noscript`, `script`, `style`, `template`, `title` stay in `<head>`; obsolete `basefont`/`bgsound` still end it |
 | `text ends head` | #178 | in `<head>` or a head `<noscript>`, leading HTML whitespace stays and other text ends the head and goes to `<body>`; U+00A0 is text |
-| `p tag omission` | B5 | a `<p>` in button scope is closed by `</p>` and by the §13.2.6.4.7 start tags except `plaintext`; a `</p>` with none inserts an empty `<p>` (#178) |
+| `p tag omission` | B5 | a `<p>` in button scope is closed by `</p>` and by the §13.2.6.4.7 start tags except `plaintext`; a `</p>` with none inserts an empty `<p>` (#178), unless the current node is a `<template>` with no body start tag yet (#481) |
 | `li tag omission`           | B5    | open `<li>` is implicitly closed before opening another `<li>`                |
 | `void tags auto-close`      | B5    | void tags do not trap subsequent elements as children                         |
 | `foreign content`           | #86   | foreign content elements (`<svg>`, `<math>`) and children retain their namespace; HTML elements break out to HTML namespace; breakout start tags follow §13.2.6.5, `</p>` and `</br>` do not break out |

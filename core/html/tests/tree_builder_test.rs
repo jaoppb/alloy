@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use html::{MockEvent, MockTreeSink, NodeHandle, parse_with_sink};
+use html::{MockEvent, MockTreeSink, NodeHandle, ParseErrorCode, parse_with_sink};
 
 fn events_of(source: &str) -> Vec<MockEvent> {
     let mut sink = MockTreeSink::new();
@@ -401,4 +401,98 @@ fn a_head_tag_after_the_body_started_is_ignored() {
 
     assert!(elements_named(&events, "head").is_empty());
     assert_eq!(texts_in("<p>x<head>Hello", "p"), ["x", "Hello"]);
+}
+
+#[test]
+fn a_rule_between_options_keeps_the_rest_of_the_paragraph_and_the_page() {
+    let source = "<p><select><option>S<hr><option>L</select> Colour: <b>red</b></p><p>Next</p>";
+    let events = events_of(source);
+    let paragraphs = elements_named(&events, "p");
+
+    assert_eq!(
+        parent_of(&events, only_element_named(&events, "b")),
+        Some(paragraphs[0])
+    );
+    assert_eq!(
+        parent_of(&events, paragraphs[1]),
+        parent_of(&events, paragraphs[0])
+    );
+}
+
+#[test]
+fn a_font_with_a_presentational_attribute_breaks_out_of_foreign_content() {
+    for attribute in ["color", "face", "size"] {
+        let events = events_of(&format!("<svg><font {attribute}=1>"));
+
+        assert_eq!(parent_name_of(&events, "font"), "body", "{attribute}");
+    }
+}
+
+#[test]
+fn a_paragraph_end_tag_directly_in_a_new_template_is_ignored() {
+    for source in [
+        "<template></p></template>",
+        "<head><template></p></template>",
+        "<body><template></p></template>",
+        "<template><meta></p></template>",
+        "<template>text</p></template>",
+        "<template><div><template></p></template></div></template>",
+    ] {
+        assert!(
+            elements_named(&events_of(source), "p").is_empty(),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_paragraph_end_tag_in_a_template_in_body_mode_inserts_a_paragraph() {
+    for source in [
+        "<template><div></div></p></template>",
+        "<template><br></p></template>",
+        "<template><noscript></noscript></p></template>",
+        "<head><template><div></p></template>",
+    ] {
+        assert_eq!(elements_named(&events_of(source), "p").len(), 1, "{source}");
+    }
+}
+
+#[test]
+fn a_paragraph_end_tag_with_no_open_paragraph_is_reported() {
+    for source in ["<div></p>", "<template></p>", "</p>"] {
+        let reported = events_of(source).iter().any(|event| {
+            matches!(
+                event,
+                MockEvent::ParseError {
+                    code: ParseErrorCode::StrayEndTag,
+                    ..
+                }
+            )
+        });
+
+        assert!(reported, "{source}");
+    }
+}
+
+#[test]
+fn a_select_start_tag_inside_a_select_only_closes_it() {
+    let source = "<p><select><option>A<select> after</p>";
+    let events = events_of(source);
+
+    assert_eq!(elements_named(&events, "select").len(), 1);
+    assert_eq!(texts_in(source, "p"), [" after"]);
+}
+
+#[test]
+fn an_input_start_tag_closes_an_open_select_and_is_inserted() {
+    let events = events_of("<div><select><option>A<input>");
+
+    assert_eq!(parent_name_of(&events, "input"), "div");
+}
+
+#[test]
+fn a_select_behind_a_scope_boundary_stays_open() {
+    let events = events_of("<select><template><input></template></select>");
+
+    assert_eq!(parent_name_of(&events, "input"), "template");
 }
