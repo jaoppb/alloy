@@ -8,7 +8,9 @@
 //! real page renders unstyled: it logs each stylesheet fetch (URL, status,
 //! bytes), each parse (rules kept vs. `ParseNote`s dropped), the subresource
 //! count per navigation, and the final `css cascade input` (surviving rules
-//! vs. total drops). Add `alloy=trace` for the reason behind every drop.
+//! vs. total drops). Add `alloy=trace,alloy::phase=off` for the reason behind
+//! every drop; without `alloy::phase=off` the phase spans below, one set every
+//! few milliseconds, bury it.
 //!
 //! `ALLOY_LOG=info,alloy::phase=trace` times each phase of a pump cycle.
 
