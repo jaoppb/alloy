@@ -160,6 +160,7 @@ impl<'map> ComponentFinder<'map> {
         self.visits.insert(name.clone(), visit);
         self.stack.push(name.clone());
         let successors = referenced_variables(value.as_str())
+            .into_iter()
             .filter(|successor| self.map.contains(successor))
             .collect();
         Some(Frame {

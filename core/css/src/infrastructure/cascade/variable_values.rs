@@ -9,7 +9,8 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use crate::domain::computed::var_openings::{VAR_FUNCTION_OPENING, VarOpenings};
+use crate::domain::computed::var_openings::contains_var_call;
+use crate::domain::computed::var_template::VarTemplate;
 use crate::domain::computed::variables::{
     CustomPropertiesMap, VariableError, VariableName, VariableValue,
 };
@@ -23,6 +24,14 @@ use crate::infrastructure::cascade::variable_substitution::{Substitution, Substi
 /// instead of allocating `2^30` copies. CSS Variables L1 §3 lets a user agent
 /// treat such a value as invalid at computed-value time.
 pub const MAX_SUBSTITUTED_BYTES: usize = 65_536;
+
+/// The largest value carrying `var()` that is read at all: 128 KiB.
+///
+/// Substituting costs time and memory in proportion to the value, again for
+/// every element it applies to. A larger one is invalid at computed-value
+/// time, custom property or not, and references nothing. Values without `var()`
+/// are not limited.
+pub const MAX_VAR_VALUE_BYTES: usize = 2 * MAX_SUBSTITUTED_BYTES;
 
 /// The most substituted custom-property text one element may keep: 4 MiB.
 ///
@@ -122,7 +131,7 @@ pub fn inherit_custom_properties(
 /// Returns [`VariableError::UndefinedVariable`] if `name` is not defined,
 /// [`VariableError::CycleDetected`] if resolving `name` enters a reference cycle, or
 /// [`VariableError::ExpansionLimit`] if the substituted text outgrows
-/// [`MAX_SUBSTITUTED_BYTES`].
+/// [`MAX_SUBSTITUTED_BYTES`] or a value read outgrows [`MAX_VAR_VALUE_BYTES`].
 pub fn resolve_variable(
     name: &VariableName,
     map: &CustomPropertiesMap,
@@ -151,12 +160,13 @@ pub fn detect_cycle(name: &VariableName, map: &CustomPropertiesMap) -> Option<Ve
 /// Returns [`VariableError::UndefinedVariable`] if an unresolvable variable has no fallback,
 /// [`VariableError::CycleDetected`] if a cyclic reference is unhandled,
 /// [`VariableError::MalformedVarFunction`] if a `var()` function call has invalid syntax, or
-/// [`VariableError::ExpansionLimit`] if the result outgrows [`MAX_SUBSTITUTED_BYTES`].
+/// [`VariableError::ExpansionLimit`] if the result outgrows [`MAX_SUBSTITUTED_BYTES`]
+/// or a `var()`-bearing value outgrows [`MAX_VAR_VALUE_BYTES`].
 pub fn substitute_variables(
     declaration_value: &str,
     map: &CustomPropertiesMap,
 ) -> Result<String, VariableError> {
-    let roots: Vec<VariableName> = referenced_variables(declaration_value).collect();
+    let roots = referenced_variables(declaration_value);
     let mut substitution = Substitution::new(map, &roots);
     for root in &roots {
         substitution.settle(root)?;
@@ -184,7 +194,7 @@ pub fn resolve_declaration_value(
 /// the element's custom properties are known (CSS Variables L1 §3).
 #[must_use]
 pub(crate) fn references_variables(value: &DeclarationValue) -> bool {
-    VarOpenings::new(value.as_str()).next().is_some()
+    contains_var_call(value.as_str())
 }
 
 /// A CSS-wide keyword as a custom property's whole value (CSS Cascade L4
@@ -330,194 +340,30 @@ fn substituted_value(
     }
 }
 
+/// `value` parsed for substitution.
+///
+/// # Errors
+///
+/// [`VariableError::ExpansionLimit`] when `value` carries a `var()` and
+/// outgrows [`MAX_VAR_VALUE_BYTES`].
+pub(super) fn template_of(value: &str) -> Result<VarTemplate<'_>, VariableError> {
+    if value.len() > MAX_VAR_VALUE_BYTES && contains_var_call(value) {
+        return Err(VariableError::ExpansionLimit {
+            limit_bytes: MAX_VAR_VALUE_BYTES,
+        });
+    }
+    Ok(VarTemplate::parse(value))
+}
+
 /// Every variable `value` names in a `var()`, fallbacks included and in
 /// order — the edges of the reference graph (CSS Variables L1 §2.3). A
-/// malformed call contributes nothing; substitution reports it.
-pub(super) fn referenced_variables(value: &str) -> impl Iterator<Item = VariableName> + '_ {
-    VarOpenings::new(value).filter_map(|var_start| {
-        let arguments_start = var_start.saturating_add(VAR_FUNCTION_OPENING.len());
-        variable_named_at(value, arguments_start)
-    })
-}
-
-/// The variable a `var(` call whose arguments start at `arguments_start`
-/// names, if the call is well formed.
-fn variable_named_at(value: &str, arguments_start: usize) -> Option<VariableName> {
-    let after_var = value.get(arguments_start..)?;
-    let arguments = after_var.get(..find_matching_close_paren(after_var)?)?;
-    let (name_part, _) = split_var_arguments(arguments);
-    VariableName::new(name_part)
-}
-
-fn split_var_arguments(arguments_text: &str) -> (&str, Option<&str>) {
-    let Some(split_index) = find_argument_split(arguments_text) else {
-        return (arguments_text.trim(), None);
+/// malformed call or an oversized value contributes nothing; substitution
+/// reports it.
+pub(super) fn referenced_variables(value: &str) -> Vec<VariableName> {
+    let Ok(template) = template_of(value) else {
+        return Vec::new();
     };
-    let name_part = arguments_text.get(..split_index).map_or("", str::trim);
-    let fallback_part = arguments_text
-        .get(split_index.saturating_add(1)..)
-        .map_or("", str::trim);
-    (name_part, Some(fallback_part))
-}
-
-/// One `var()` call, and the text before it since the previous one.
-pub(super) struct VarCall<'a> {
-    pub(super) preceding: &'a str,
-    pub(super) name: &'a str,
-    pub(super) fallback: Option<&'a str>,
-}
-
-/// The `var()` calls of one value or fallback, outside its strings.
-pub(super) struct VarCallScanner<'a> {
-    slice: &'a str,
-    openings: VarOpenings<'a>,
-    /// Where the text not yet handed out starts.
-    cursor: usize,
-}
-
-impl<'a> VarCallScanner<'a> {
-    pub(super) fn new(slice: &'a str) -> Self {
-        Self {
-            slice,
-            openings: VarOpenings::new(slice),
-            cursor: 0,
-        }
-    }
-
-    /// The next call, or `None` when only [`rest`](Self::rest) is left.
-    pub(super) fn next_call(&mut self) -> Result<Option<VarCall<'a>>, VariableError> {
-        // Openings before the cursor are nested in a call already handed out.
-        let cursor = self.cursor;
-        let Some(var_start) = self.openings.find(|start| *start >= cursor) else {
-            return Ok(None);
-        };
-        let arguments_start = var_start.saturating_add(VAR_FUNCTION_OPENING.len());
-        let after_var = self
-            .slice
-            .get(arguments_start..)
-            .ok_or_else(|| VariableError::MalformedVarFunction("truncated `var(`".to_owned()))?;
-        let close = find_matching_close_paren(after_var)
-            .ok_or_else(|| VariableError::MalformedVarFunction("unclosed `var()`".to_owned()))?;
-        let (name, fallback) = split_var_arguments(after_var.get(..close).unwrap_or_default());
-        let preceding = self.slice.get(self.cursor..var_start).unwrap_or_default();
-        self.cursor = arguments_start.saturating_add(close).saturating_add(1);
-        Ok(Some(VarCall {
-            preceding,
-            name,
-            fallback,
-        }))
-    }
-
-    /// The text after the last call handed out.
-    pub(super) fn rest(&self) -> &'a str {
-        self.slice.get(self.cursor..).unwrap_or_default()
-    }
-}
-
-struct ParenScanner<'a> {
-    chars: std::str::CharIndices<'a>,
-    depth: usize,
-    in_single_quote: bool,
-    in_double_quote: bool,
-}
-
-impl<'a> ParenScanner<'a> {
-    fn new(slice: &'a str) -> Self {
-        Self {
-            chars: slice.char_indices(),
-            depth: 1,
-            in_single_quote: false,
-            in_double_quote: false,
-        }
-    }
-
-    const fn step(&mut self, (index, character): (usize, char)) -> Option<usize> {
-        let is_closing = self.process_char(character);
-        if is_closing {
-            return Some(index);
-        }
-        None
-    }
-
-    const fn process_char(&mut self, character: char) -> bool {
-        match character {
-            '\'' if !self.in_double_quote => self.toggle_single_quote(),
-            '"' if !self.in_single_quote => self.toggle_double_quote(),
-            '(' if self.outside_quotes() => self.depth = self.depth.saturating_add(1),
-            ')' if self.outside_quotes() => {
-                self.depth = self.depth.saturating_sub(1);
-                return self.depth == 0;
-            }
-            _ => {}
-        }
-        false
-    }
-
-    const fn outside_quotes(&self) -> bool {
-        !self.in_single_quote && !self.in_double_quote
-    }
-
-    const fn toggle_single_quote(&mut self) {
-        self.in_single_quote = !self.in_single_quote;
-    }
-
-    const fn toggle_double_quote(&mut self) {
-        self.in_double_quote = !self.in_double_quote;
-    }
-}
-
-fn find_matching_close_paren(slice: &str) -> Option<usize> {
-    let mut scanner = ParenScanner::new(slice);
-    while let Some(item) = scanner.chars.next() {
-        if let Some(index) = scanner.step(item) {
-            return Some(index);
-        }
-    }
-    None
-}
-
-struct ArgumentScanner<'a> {
-    chars: std::str::CharIndices<'a>,
-    depth: usize,
-    in_single_quote: bool,
-    in_double_quote: bool,
-}
-
-impl<'a> ArgumentScanner<'a> {
-    fn new(slice: &'a str) -> Self {
-        Self {
-            chars: slice.char_indices(),
-            depth: 0,
-            in_single_quote: false,
-            in_double_quote: false,
-        }
-    }
-
-    const fn step(&mut self, (index, character): (usize, char)) -> Option<usize> {
-        match character {
-            '\'' if !self.in_double_quote => self.in_single_quote = !self.in_single_quote,
-            '"' if !self.in_single_quote => self.in_double_quote = !self.in_double_quote,
-            '(' if self.outside_quotes() => self.depth = self.depth.saturating_add(1),
-            ')' if self.outside_quotes() => self.depth = self.depth.saturating_sub(1),
-            ',' if self.depth == 0 && self.outside_quotes() => return Some(index),
-            _ => {}
-        }
-        None
-    }
-
-    const fn outside_quotes(&self) -> bool {
-        !self.in_single_quote && !self.in_double_quote
-    }
-}
-
-fn find_argument_split(slice: &str) -> Option<usize> {
-    let mut scanner = ArgumentScanner::new(slice);
-    while let Some(item) = scanner.chars.next() {
-        if let Some(index) = scanner.step(item) {
-            return Some(index);
-        }
-    }
-    None
+    template.names().filter_map(VariableName::new).collect()
 }
 
 struct DeclarationScanner<'a> {

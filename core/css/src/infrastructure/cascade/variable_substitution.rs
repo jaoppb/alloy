@@ -9,10 +9,11 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
+use crate::domain::computed::var_template::{Segment, UnclosedCall, VarCall};
 use crate::domain::computed::variables::{CustomPropertiesMap, VariableError, VariableName};
 use crate::infrastructure::cascade::variable_cycles::CyclicVariables;
 use crate::infrastructure::cascade::variable_values::{
-    MAX_SUBSTITUTED_BYTES, VarCall, VarCallScanner, referenced_variables,
+    MAX_SUBSTITUTED_BYTES, referenced_variables, template_of,
 };
 
 /// Why a variable or a value has no substituted text.
@@ -23,6 +24,12 @@ pub(super) enum SubstitutionFailure {
     Cyclic(VariableName),
     /// Any other error.
     Invalid(VariableError),
+}
+
+impl From<UnclosedCall> for SubstitutionFailure {
+    fn from(_: UnclosedCall) -> Self {
+        VariableError::MalformedVarFunction("unclosed `var()`".to_owned()).into()
+    }
 }
 
 impl From<VariableError> for SubstitutionFailure {
@@ -140,18 +147,19 @@ impl<'map> Substitution<'map> {
     ///
     /// The variables `input` names must be settled.
     pub(super) fn expand<'text>(&self, input: &'text str) -> Resolution<'text> {
+        let template = template_of(input)?;
         let mut output = String::new();
-        let mut segments = vec![VarCallScanner::new(input)];
+        let mut segments = vec![template.whole()];
         let mut has_call = false;
         while let Some(mut segment) = segments.pop() {
-            let Some(call) = segment.next_call()? else {
-                append_bounded(&mut output, segment.rest())?;
+            let Some(call) = template.next_call(&mut segment)? else {
+                append_bounded(&mut output, template.rest(&segment))?;
                 continue;
             };
             has_call = true;
             append_bounded(&mut output, call.preceding)?;
             segments.push(segment);
-            segments.extend(self.expand_call(&call, &mut output)?);
+            segments.extend(self.expand_call(call, &mut output)?);
         }
         if !has_call {
             return Ok(Cow::Borrowed(input));
@@ -161,18 +169,18 @@ impl<'map> Substitution<'map> {
 
     /// Appends the variable `call` names to `output`, or answers the fallback
     /// still to be expanded in its place.
-    fn expand_call<'text>(
+    fn expand_call(
         &self,
-        call: &VarCall<'text>,
+        call: VarCall<'_>,
         output: &mut String,
-    ) -> Result<Option<VarCallScanner<'text>>, SubstitutionFailure> {
+    ) -> Result<Option<Segment>, SubstitutionFailure> {
         let name = VariableName::parse(call.name)?;
         match (self.lookup(&name), call.fallback) {
             (Ok(value), _) => {
                 append_bounded(output, &value)?;
                 Ok(None)
             }
-            (Err(_), Some(fallback)) => Ok(Some(VarCallScanner::new(fallback))),
+            (Err(_), Some(fallback)) => Ok(Some(fallback)),
             (Err(failure), None) => Err(failure),
         }
     }
@@ -197,7 +205,7 @@ impl<'map> Substitution<'map> {
         Some(Pending {
             name: name.clone(),
             value,
-            dependencies: referenced_variables(value).collect(),
+            dependencies: referenced_variables(value),
         })
     }
 

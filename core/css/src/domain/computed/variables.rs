@@ -7,7 +7,7 @@ use core::fmt;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::domain::computed::var_openings::VarOpenings;
+use crate::domain::computed::var_openings::contains_var_call;
 
 /// A validated CSS custom property name (e.g. `--main-color`).
 ///
@@ -146,7 +146,7 @@ impl VariableValue {
     /// Whether this value contains a `var()` call, in any ASCII case.
     #[must_use]
     pub fn contains_var(&self) -> bool {
-        VarOpenings::new(&self.text).next().is_some()
+        contains_var_call(&self.text)
     }
 }
 
