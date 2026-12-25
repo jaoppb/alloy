@@ -6,12 +6,14 @@
 //! (`PRD-007:56-60`) — the structure has to travel inside the aggregate.
 //! Building one goes through [`StyledTree::recompute_in_document_order`], a
 //! single parent-before-child pass so an inheriting resolver always sees its
-//! parent's finished style.
+//! parent's finished style. The one node with no DOM counterpart, the built-in
+//! summary of a `<details>` that has none (issue #92), is appended after them.
 
 use html::TagName;
 
 use crate::domain::computed::display::Display;
 use crate::domain::computed::style::ComputedStyle;
+use crate::domain::disclosure::{DEFAULT_SUMMARY_LABEL, Disclosures};
 use crate::domain::dom_snapshot::{ChildIds, DomSnapshot, NodeRef, SnapshotId, SnapshotNodeKind};
 use crate::domain::font_context::{FontContext, RootFontSize};
 use crate::domain::input_type::InputType;
@@ -40,9 +42,27 @@ pub struct StyledNode {
     is_foreign_descendant: bool,
     is_body_of_root: bool,
     role: NodeRole,
+    is_generated: bool,
 }
 
 impl StyledNode {
+    /// The summary a `<details>` without one shows: a list item holding its own
+    /// text, styled by inheritance alone, out of reach of `summary` rules.
+    fn default_summary(id: SnapshotId, details: SnapshotId, style: &ComputedStyle) -> Self {
+        Self {
+            node: id,
+            parent: Some(details),
+            children: ChildIds::new(),
+            style: ComputedStyle::inheriting_from(style).with_display(Display::ListItem),
+            text: Some(TextRun::new(DEFAULT_SUMMARY_LABEL)),
+            replaced: None,
+            is_foreign_descendant: false,
+            is_body_of_root: false,
+            role: NodeRole::Ordinary,
+            is_generated: true,
+        }
+    }
+
     #[must_use]
     pub const fn node(&self) -> SnapshotId {
         self.node
@@ -98,6 +118,15 @@ impl StyledNode {
         self.role
     }
 
+    /// Whether the styled tree made this node up, so that no [`DomSnapshot`]
+    /// node answers to its id: the built-in summary of a `<details>` (issue
+    /// #92). A consumer mapping it back to the document goes to its
+    /// [`parent`](Self::parent).
+    #[must_use]
+    pub const fn is_generated(&self) -> bool {
+        self.is_generated
+    }
+
     #[must_use]
     pub const fn parent(&self) -> Option<SnapshotId> {
         self.parent
@@ -143,7 +172,8 @@ impl StyledTree {
         self.nodes.get(id.index())
     }
 
-    /// Every styled node in document order.
+    /// Every styled node in document order, then each built-in summary (issue
+    /// #92), whose `id` no [`DomSnapshot`] node answers to.
     pub fn nodes_in_document_order(&self) -> impl Iterator<Item = &StyledNode> + '_ {
         self.nodes.iter()
     }
@@ -167,6 +197,10 @@ impl StyledTree {
     /// even a `<br>` root is never inline-level. The root element's
     /// `font-size` is made absolute against the initial `16px` too, so its own
     /// `rem` is never resolved against itself (CSS Values L4 §6.1.1).
+    ///
+    /// Every child of a closed `<details>` but its first `<summary>` is then
+    /// `display: none`, and a `<details>` with no `<summary>` gets a first
+    /// child of its own reading "Details" (WHATWG HTML §15.5.5, issue #92).
     #[must_use]
     pub fn recompute_in_document_order(
         snapshot: &DomSnapshot,
@@ -176,6 +210,8 @@ impl StyledTree {
         // The first element under the document: a later sibling, which only a
         // tree built outside the parser holds, never resizes the page.
         let mut first_root = None;
+        let mut disclosures = Disclosures::default();
+        let mut default_summaries: Vec<StyledNode> = Vec::new();
         for id in snapshot.nodes_in_document_order() {
             let Some(node_ref) = snapshot.node(id) else {
                 continue;
@@ -189,18 +225,30 @@ impl StyledTree {
                 first_root.get_or_insert_with(|| RootFontSize::new(size));
                 style = style.with_font_size(Length::Pixels(size.to_px().get()));
             }
+            let style = disclosures.apply(style, node_ref.parent(), id);
+            let needs_summary = disclosures.record(node_ref, id) && !is_foreign_descendant;
+            let default_summary = needs_summary.then(|| {
+                let summary_id =
+                    SnapshotId::from_index(snapshot.len().saturating_add(default_summaries.len()));
+                default_summaries.push(StyledNode::default_summary(summary_id, id, &style));
+                summary_id
+            });
             nodes.push(StyledNode {
                 node: id,
                 parent: node_ref.parent(),
-                children: ChildIds::from_ids(node_ref.children()),
+                children: ChildIds::from_ids(
+                    default_summary.into_iter().chain(node_ref.children()),
+                ),
                 style,
                 text: character_data_of(node_ref, is_foreign_descendant),
                 replaced: ReplacedElement::for_node(node_ref),
                 is_foreign_descendant,
                 is_body_of_root: node_ref.is_body_of_root(),
                 role,
+                is_generated: false,
             });
         }
+        nodes.append(&mut default_summaries);
         Self {
             nodes,
             root: snapshot.root(),

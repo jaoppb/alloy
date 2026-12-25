@@ -196,8 +196,11 @@ pub struct StyledTreeHandle {
 impl StyledTreeHandle {
     #[must_use]
     pub fn new(base: Arc<StyledTree>, capabilities: CapabilitySet) -> Self {
-        let node_ids = Arc::new(
+        // Generated nodes have no document node, so a script walking the tree
+        // beside the DOM never meets one.
+        let node_ids: Arc<Vec<SnapshotId>> = Arc::new(
             base.nodes_in_document_order()
+                .filter(|node| !node.is_generated())
                 .map(css::StyledNode::node)
                 .collect(),
         );
@@ -234,7 +237,7 @@ impl StyledTreeHandle {
 
     fn len(&self) -> Result<i64, Box<EvalAltResult>> {
         self.require(Capability::DOM_READ)?;
-        let tree_len = self.base.len();
+        let tree_len = self.node_ids.len();
         Ok(i64::try_from(tree_len).unwrap_or(0))
     }
 

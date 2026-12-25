@@ -180,3 +180,32 @@ fn panicking_cascade_resolver_recovers_to_ua_default() {
     // Baseline root style is valid and preserved
     assert_eq!(root.style().display(), css::Display::Block);
 }
+
+/// The built-in summary of a `<details>` has no document node (issue #92): a
+/// script walking the styled tree beside the DOM never meets it.
+#[test]
+fn a_script_walking_the_tree_meets_only_document_nodes() {
+    let script = r##"
+        for i in 0..tree.len() {
+            if dom.tag(i) == "details" { tree.set_color(i, "#0000ff"); }
+        }
+    "##;
+    let resolver = ScriptCascadeResolver::new(RhaiEngine::new(), script);
+    let dom = dom::parse("<!doctype html><details></details>")
+        .expect("parse")
+        .into_tree();
+    let snapshot = css::snapshot(&dom, dom.document());
+
+    let styled_tree = resolver
+        .resolve(&snapshot, &StyleSheetSet::new())
+        .expect("resolve");
+
+    let label = styled_tree
+        .nodes_in_document_order()
+        .find(|node| node.is_generated())
+        .expect("the built-in summary");
+    let details = label.parent().expect("inside details");
+    let details_color = styled_tree.node(details).expect("styled").style().color();
+    assert_eq!(details_color, CssColor::rgb(0, 0, 255));
+    assert_eq!(label.style().color(), details_color);
+}
