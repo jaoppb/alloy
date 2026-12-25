@@ -1,0 +1,81 @@
+{
+ "cpu": {
+  "cpu_percent": 49.92
+ },
+ "seconds": 90.0,
+ "phases": {
+  "pump": {
+   "count": 10759,
+   "median_ms": 0.0115,
+   "p95_ms": 0.0258,
+   "total_ms": 148.4
+  },
+  "input": {
+   "count": 10759,
+   "median_ms": 0.0003,
+   "p95_ms": 0.0007,
+   "total_ms": 4.5
+  },
+  "fetch": {
+   "count": 10759,
+   "median_ms": 0.0003,
+   "p95_ms": 0.0006,
+   "total_ms": 4.5
+  },
+  "chrome": {
+   "count": 3,
+   "median_ms": 10.6,
+   "p95_ms": 10.7,
+   "total_ms": 31.9
+  },
+  "relayout": {
+   "count": 3,
+   "median_ms": 22500.0,
+   "p95_ms": 22700.0,
+   "total_ms": 45200.0
+  },
+  "cascade": {
+   "count": 2,
+   "median_ms": 18.2,
+   "p95_ms": 18.2,
+   "total_ms": 33.6
+  },
+  "layout": {
+   "count": 2,
+   "median_ms": 92.2,
+   "p95_ms": 92.2,
+   "total_ms": 182.9
+  },
+  "paint": {
+   "count": 2,
+   "median_ms": 74.4,
+   "p95_ms": 74.4,
+   "total_ms": 145.8
+  },
+  "raster": {
+   "count": 2,
+   "median_ms": 22500.0,
+   "p95_ms": 22500.0,
+   "total_ms": 44800.0
+  },
+  "convert": {
+   "count": 2,
+   "median_ms": 1.71,
+   "p95_ms": 1.71,
+   "total_ms": 3.2
+  },
+  "compose": {
+   "count": 2,
+   "median_ms": 1.25,
+   "p95_ms": 1.25,
+   "total_ms": 2.2
+  },
+  "present": {
+   "count": 4,
+   "median_ms": 1.23,
+   "p95_ms": 1.41,
+   "total_ms": 3.8
+  }
+ },
+ "load_average": 0.37646484375
+}
