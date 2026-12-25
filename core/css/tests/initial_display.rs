@@ -34,7 +34,7 @@ impl Laid {
     fn document(markup: &str) -> Self {
         let tree = dom::parse(markup).expect("the fixture parses").into_tree();
         let dom = snapshot(&tree, tree.document());
-        let sheets = collect_style_sheets(&dom).expect("the fixture's CSS is readable");
+        let sheets = collect_style_sheets(&dom);
         let styled = UaCascade::new()
             .resolve(&dom, &sheets)
             .expect("the cascade resolves");

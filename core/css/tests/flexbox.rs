@@ -36,7 +36,7 @@ fn element(tree: &mut dom::DomTree, parent: dom::NodeId, id: &str) -> dom::NodeI
 
 fn layout_boxes(tree: &dom::DomTree, root: dom::NodeId, source: &str) -> css::LayoutBoxTree {
     let dom = snapshot(tree, root);
-    let sheet = parse_stylesheet(source, Origin::Author).expect("author CSS parses");
+    let sheet = parse_stylesheet(source, Origin::Author);
     let styled = UaCascade::new()
         .resolve(&dom, &sheet)
         .expect("cascade resolves");
@@ -409,7 +409,7 @@ impl Parsed {
         );
         let tree = dom::parse(&markup).expect("the fixture parses").into_tree();
         let dom = snapshot(&tree, tree.document());
-        let sheets = collect_style_sheets(&dom).expect("the fixture's CSS is readable");
+        let sheets = collect_style_sheets(&dom);
         let styled = UaCascade::new()
             .resolve(&dom, &sheets)
             .expect("cascade resolves");
@@ -792,7 +792,7 @@ fn rects(style: &str, body: &str, ids: &[&str]) -> Vec<(i32, i32, i32, i32)> {
     );
     let tree = dom::parse(&markup).expect("the fixture parses").into_tree();
     let dom = snapshot(&tree, tree.document());
-    let sheets = collect_style_sheets(&dom).expect("the fixture's CSS is readable");
+    let sheets = collect_style_sheets(&dom);
     let styled = UaCascade::new()
         .resolve(&dom, &sheets)
         .expect("cascade resolves");

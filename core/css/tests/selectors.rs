@@ -79,8 +79,7 @@ fn text(tree: &mut dom::DomTree, parent: dom::NodeId, content: &str) {
 
 /// The selector list of `source`, which must have parsed as one rule.
 fn selectors(source: &str) -> SelectorList {
-    let sheets = parse_stylesheet(&format!("{source} {{ color: red }}"), Origin::Author)
-        .expect("the probe is not hostile");
+    let sheets = parse_stylesheet(&format!("{source} {{ color: red }}"), Origin::Author);
     let (_, rule) = sheets
         .rules()
         .next()
@@ -114,8 +113,7 @@ fn node_is_selected(list: &SelectorList, id: SnapshotId, dom: &DomSnapshot) -> b
 
 /// The rule the parser refused, as the note it left behind.
 fn refusal(source: &str) -> String {
-    let sheets = parse_stylesheet(&format!("{source} {{ color: red }}"), Origin::Author)
-        .expect("a refused selector is still a readable source");
+    let sheets = parse_stylesheet(&format!("{source} {{ color: red }}"), Origin::Author);
     assert!(sheets.is_empty(), "`{source}` must not produce a rule");
     sheets
         .notes()

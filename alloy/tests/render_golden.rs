@@ -395,7 +395,7 @@ fn textarea_yields_one_text_child_and_paints_it_literally() {
 fn layout_for_html(html: &str, width: i32, height: i32) -> LayoutBoxTree {
     let dom_tree = alloy::application::html_parse::parse_html(html).expect("html parse succeeds");
     let snapshot = snapshot(&dom_tree, dom_tree.document());
-    let sheets = collect_style_sheets(&snapshot).expect("collect sheets succeeds");
+    let sheets = collect_style_sheets(&snapshot);
     let constraints = ViewportConstraints::new(
         Au::from_whole_px(width).expect("valid width Au"),
         Au::from_whole_px(height).expect("valid height Au"),

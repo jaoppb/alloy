@@ -33,7 +33,7 @@ impl Laid {
         );
         let tree = dom::parse(&markup).expect("the fixture parses").into_tree();
         let dom = snapshot(&tree, tree.document());
-        let sheets = collect_style_sheets(&dom).expect("the fixture's CSS is readable");
+        let sheets = collect_style_sheets(&dom);
         let styled = UaCascade::new()
             .resolve(&dom, &sheets)
             .expect("the cascade resolves");
@@ -172,7 +172,7 @@ fn bodys_overflow_belongs_to_the_viewport_so_its_margins_still_collapse() {
                   <body id=body><h1 id=h1>x</h1></body></html>";
     let tree = dom::parse(markup).expect("the fixture parses").into_tree();
     let dom = snapshot(&tree, tree.document());
-    let sheets = collect_style_sheets(&dom).expect("readable");
+    let sheets = collect_style_sheets(&dom);
     let styled = UaCascade::new().resolve(&dom, &sheets).expect("resolves");
     let viewport = ViewportConstraints::new(px(800), px(600));
     let boxes = BlockLayout::monospace()
@@ -210,7 +210,7 @@ fn a_child_inheriting_bodys_overflow_is_a_scroll_container() {
                   <body><div id=c><p id=a>x</p></div></body></html>";
     let tree = dom::parse(markup).expect("the fixture parses").into_tree();
     let dom = snapshot(&tree, tree.document());
-    let sheets = collect_style_sheets(&dom).expect("readable");
+    let sheets = collect_style_sheets(&dom);
     let styled = UaCascade::new().resolve(&dom, &sheets).expect("resolves");
     let viewport = ViewportConstraints::new(px(800), px(600));
     let boxes = BlockLayout::monospace()
@@ -234,7 +234,7 @@ fn body_keeps_its_overflow_when_the_root_has_its_own() {
                   <body id=body><h1 id=h1>x</h1></body></html>";
     let tree = dom::parse(markup).expect("the fixture parses").into_tree();
     let dom = snapshot(&tree, tree.document());
-    let sheets = collect_style_sheets(&dom).expect("readable");
+    let sheets = collect_style_sheets(&dom);
     let styled = UaCascade::new().resolve(&dom, &sheets).expect("resolves");
     let viewport = ViewportConstraints::new(px(800), px(600));
     let boxes = BlockLayout::monospace()

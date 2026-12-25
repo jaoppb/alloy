@@ -81,7 +81,7 @@ const SOURCE: &str = "
 fn layout_once() -> css::LayoutBoxTree {
     let (tree, root) = document();
     let dom = snapshot(&tree, root);
-    let sheet = parse_stylesheet(SOURCE, Origin::Author).expect("author CSS parses");
+    let sheet = parse_stylesheet(SOURCE, Origin::Author);
     let styled = UaCascade::new()
         .resolve(&dom, &sheet)
         .expect("cascade resolves");

@@ -24,7 +24,7 @@ fn style_of(body: &str) -> ComputedStyle {
     let markup = format!("<!doctype html><html><body>{body}</body></html>");
     let tree = dom::parse(&markup).expect("the fixture parses").into_tree();
     let dom = snapshot(&tree, tree.document());
-    let sheets = collect_style_sheets(&dom).expect("the fixture has no unreadable CSS");
+    let sheets = collect_style_sheets(&dom);
     let styled = UaCascade::new()
         .resolve(&dom, &sheets)
         .expect("the cascade resolves");

@@ -41,7 +41,7 @@ impl Laid {
         );
         let tree = dom::parse(&markup).expect("the fixture parses").into_tree();
         let dom = snapshot(&tree, tree.document());
-        let sheets = collect_style_sheets(&dom).expect("the fixture's CSS is readable");
+        let sheets = collect_style_sheets(&dom);
         let styled = UaCascade::new()
             .resolve(&dom, &sheets)
             .expect("the cascade resolves");
@@ -255,7 +255,7 @@ fn a_br_root_element_is_still_blockified() {
     let br = tree.create_element(html::TagName::Br);
     tree.append_child(document, br).unwrap();
     let dom = snapshot(&tree, document);
-    let sheets = collect_style_sheets(&dom).expect("no CSS to read");
+    let sheets = collect_style_sheets(&dom);
     let styled = UaCascade::new()
         .resolve(&dom, &sheets)
         .expect("the cascade resolves");

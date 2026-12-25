@@ -19,9 +19,7 @@ fuzz_target!(|data: &[u8]| {
     };
     let tree = parsed.into_tree();
     let dom = snapshot(&tree, tree.document());
-    let Ok(sheets) = collect_style_sheets(&dom) else {
-        return;
-    };
+    let sheets = collect_style_sheets(&dom);
     let Ok(styled) = UaCascade::new().resolve(&dom, &sheets) else {
         return;
     };

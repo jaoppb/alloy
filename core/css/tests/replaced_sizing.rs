@@ -89,7 +89,7 @@ impl Laid {
         );
         let tree = dom::parse(&markup).expect("the fixture parses").into_tree();
         let dom = snapshot(&tree, tree.document());
-        let sheets = collect_style_sheets(&dom).expect("the fixture's CSS is readable");
+        let sheets = collect_style_sheets(&dom);
         let styled = UaCascade::new()
             .resolve(&dom, &sheets)
             .expect("the cascade resolves");
@@ -548,7 +548,7 @@ fn natural_sizes_port_accepts_borrowed_and_arc_adapters() {
     let markup = "<!doctype html><html><body><img></body></html>";
     let tree = dom::parse(markup).unwrap().into_tree();
     let dom = snapshot(&tree, tree.document());
-    let sheets = collect_style_sheets(&dom).unwrap();
+    let sheets = collect_style_sheets(&dom);
     let styled = UaCascade::new().resolve(&dom, &sheets).unwrap();
     let viewport = ViewportConstraints::new(px(800), px(600));
     let resolved = Resources::default()

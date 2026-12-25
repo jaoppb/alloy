@@ -69,7 +69,7 @@ fn text(tree: &mut dom::DomTree, parent: dom::NodeId, content: &str) {
 fn resolve(sheet: &str, attribute: Option<&str>) -> (DomSnapshot, StyledTree) {
     let (tree, root) = document(sheet, attribute);
     let dom = snapshot(&tree, root);
-    let sheets = collect_style_sheets(&dom).expect("the document's CSS is readable");
+    let sheets = collect_style_sheets(&dom);
     let styled = UaCascade::new()
         .resolve(&dom, &sheets)
         .expect("the cascade resolves");
@@ -168,7 +168,7 @@ fn the_author_colour_is_inherited_by_a_descendant_that_no_rule_selects() {
 fn a_media_gated_rule_only_applies_once_the_producer_has_discharged_it() {
     let (tree, root) = document("@media (min-width: 600px) { p { color: #0000ff } }", None);
     let dom = snapshot(&tree, root);
-    let sheets = collect_style_sheets(&dom).expect("readable");
+    let sheets = collect_style_sheets(&dom);
 
     let ungated = UaCascade::new().resolve(&dom, &sheets).expect("resolves");
     let paragraph = dom
@@ -298,7 +298,7 @@ fn the_ua_sheet_still_gives_a_heading_and_a_paragraph_their_classic_shape() {
     text(&mut tree, paragraph, "Hi");
 
     let dom = snapshot(&tree, root);
-    let sheets = collect_style_sheets(&dom).expect("readable");
+    let sheets = collect_style_sheets(&dom);
     let styled = UaCascade::new().resolve(&dom, &sheets).expect("resolves");
 
     let heading_style = styled.node(styled_id(&dom, "h1")).expect("styled").style();
@@ -330,7 +330,7 @@ fn the_ua_sheet_gives_a_link_the_standard_link_blue_colour() {
     text(&mut tree, anchor, "Link");
 
     let dom = snapshot(&tree, root);
-    let sheets = collect_style_sheets(&dom).expect("readable");
+    let sheets = collect_style_sheets(&dom);
     let styled = UaCascade::new().resolve(&dom, &sheets).expect("resolves");
 
     let anchor_style = styled.node(styled_id(&dom, "a")).expect("styled").style();
@@ -360,7 +360,7 @@ fn the_ua_sheet_gives_form_controls_inline_block_and_list_items_list_item() {
     text(&mut tree, item, "one");
 
     let dom = snapshot(&tree, root);
-    let sheets = collect_style_sheets(&dom).expect("readable");
+    let sheets = collect_style_sheets(&dom);
     let styled = UaCascade::new().resolve(&dom, &sheets).expect("resolves");
     let display_of = |tag: &str| {
         let style = styled.node(styled_id(&dom, tag)).expect("styled").style();
@@ -386,7 +386,7 @@ fn styled_id(dom: &DomSnapshot, tag: &str) -> css::SnapshotId {
 fn collection_finds_the_style_element_and_the_style_attribute_separately() {
     let (tree, root) = document("p { color: #0000ff }", Some("margin: 2px"));
     let dom = snapshot(&tree, root);
-    let sheets = collect_style_sheets(&dom).expect("readable");
+    let sheets = collect_style_sheets(&dom);
 
     assert_eq!(sheets.len(), 1, "one author rule");
     assert_eq!(sheets.inline().len(), 1, "one inline block");
@@ -400,14 +400,14 @@ fn a_document_with_no_css_collects_an_empty_set() {
     let html = child(&mut tree, root, "html");
     child(&mut tree, html, "body");
 
-    let sheets = collect_style_sheets(&snapshot(&tree, root)).expect("readable");
+    let sheets = collect_style_sheets(&snapshot(&tree, root));
     assert_eq!(sheets, StyleSheetSet::new());
 }
 
 #[test]
 fn an_empty_style_attribute_records_no_inline_block() {
     let (tree, root) = document("", Some(""));
-    let sheets = collect_style_sheets(&snapshot(&tree, root)).expect("readable");
+    let sheets = collect_style_sheets(&snapshot(&tree, root));
     assert!(sheets.inline().is_empty());
 }
 
@@ -438,7 +438,7 @@ fn a_recovered_rule_leaves_a_note_without_costing_the_rules_around_it() {
         None,
     );
     let dom = snapshot(&tree, root);
-    let sheets = collect_style_sheets(&dom).expect("readable");
+    let sheets = collect_style_sheets(&dom);
 
     assert_eq!(sheets.len(), 2, "both `p` rules survive");
     assert_eq!(sheets.notes().len(), 1, "the `:has()` rule left one note");
@@ -464,7 +464,7 @@ fn a_comma_group_applies_the_members_inside_the_cut_and_notes_the_rest() {
     // member leaves exactly one note.
     let (tree, root) = document("p, .lead::before, #missing::after { color: #0000ff }", None);
     let dom = snapshot(&tree, root);
-    let sheets = collect_style_sheets(&dom).expect("readable");
+    let sheets = collect_style_sheets(&dom);
 
     assert_eq!(sheets.len(), 1, "the rule survives on its readable member");
     assert_eq!(sheets.notes().len(), 2, "one note per dropped comma member");
@@ -490,7 +490,7 @@ fn a_comma_inside_an_unsupported_functional_pseudo_class_is_not_a_group_separato
     for selector in [".x:not(.a, .b)", ":is(h1, h2) span", ":where(.a, .b)"] {
         let (tree, root) = document(&format!("p, {selector} {{ color: #0000ff }}"), None);
         let dom = snapshot(&tree, root);
-        let sheets = collect_style_sheets(&dom).expect("readable");
+        let sheets = collect_style_sheets(&dom);
 
         assert_eq!(sheets.len(), 1, "`p, {selector}` keeps its rule");
         assert_eq!(
@@ -519,7 +519,7 @@ fn a_comma_group_with_no_readable_member_still_drops_its_rule_whole() {
         None,
     );
     let dom = snapshot(&tree, root);
-    let sheets = collect_style_sheets(&dom).expect("readable");
+    let sheets = collect_style_sheets(&dom);
 
     assert_eq!(sheets.len(), 1, "only the trailing `p` rule is kept");
     assert!(
@@ -628,7 +628,7 @@ fn the_cascade_is_deterministic_across_repeated_resolutions() {
         Some("margin: 1px"),
     );
     let dom = snapshot(&tree, root);
-    let sheets = collect_style_sheets(&dom).expect("readable");
+    let sheets = collect_style_sheets(&dom);
     let first = UaCascade::new().resolve(&dom, &sheets).expect("resolves");
 
     for _run in 0..100 {
@@ -653,7 +653,7 @@ fn style_element_media_attribute_is_attached_to_rules() {
     text(&mut tree, style_screen, "p { color: #0000ff; }");
 
     let dom = snapshot(&tree, root);
-    let sheets = collect_style_sheets(&dom).expect("readable");
+    let sheets = collect_style_sheets(&dom);
 
     let constraints_400 = css::ViewportConstraints::new(whole_px(400), whole_px(200));
     let constraints_200 = css::ViewportConstraints::new(whole_px(200), whole_px(200));

@@ -188,7 +188,12 @@ pub mod infrastructure;
 /// accessors carry [`Sizing`] sides ([`MarginEdges`]); [`LengthEdges`] is
 /// generic over its side's value. Layout applies `min-*` / `max-*`, flex
 /// `gap` and `auto` margins. `PRD-007` §6 carries the migration note.
-pub const PORT_SCHEMA_VERSION: u32 = 24;
+///
+/// `25` changes signatures (issue #191): CSS parsing has no nesting ceiling and
+/// cannot fail, so [`collect_style_sheets`], [`parse_stylesheet`] and
+/// [`parse_inline_style`] return their value without a `Result`. `PRD-007` §6
+/// carries the migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 25;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///
