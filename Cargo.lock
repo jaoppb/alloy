@@ -1059,6 +1059,7 @@ dependencies = [
  "ring",
  "rustls",
  "thiserror 2.0.17",
+ "tracing",
  "webpki-roots",
 ]
 

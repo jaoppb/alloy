@@ -103,7 +103,7 @@ in the span/subscriber dispatch core — required for the sub-microsecond
 per-event overhead ADR-0014 structured logging depends on. No attacker-
 controlled bytes on this surface; not literally platform FFI (see the note
 above this entry). Direct dependency of `alloy`, `rhai-runtime`, `rhai-bindings`,
-`css`.
+`css`, `network`.
 """
 
 [[allow]]

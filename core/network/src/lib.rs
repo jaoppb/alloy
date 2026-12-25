@@ -13,7 +13,7 @@
 //!
 //! This crate names **no** engine type, no `rhai`, no `dom`, no `css`, no
 //! `graphics`. It depends on `thiserror` and — only in the `real-transport`
-//! build — on `rustls`, `webpki-roots` and `ring`. The `layering` CI job holds
+//! build — on `rustls`, `webpki-roots`, `ring` and `tracing`. The `layering` CI job holds
 //! that line.
 //!
 //! ## Layout (`ADR-0010` §1)

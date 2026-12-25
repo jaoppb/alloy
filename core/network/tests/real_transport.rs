@@ -7,9 +7,12 @@
 
 mod support;
 
+use std::time::Duration;
+
 use network::{
     Body, DecodeDefect, HeaderName, HeaderValue, HttpRequest, HttpResponse, HttpTransport, Method,
-    NetworkError, PhaseTimeouts, RealHttpTransport, RedirectDefect, RedirectLimit, StatusCode,
+    NetworkError, PhaseTimeouts, ProtocolPhase, RealHttpTransport, RedirectDefect, RedirectLimit,
+    StatusCode,
 };
 use support::vectors::{FOUR_LAYERS, GZIP, GZIP_THEN_ZLIB, RAW_DEFLATE, TEXT, ZLIB};
 use support::{LoopbackServer, Reply, ok, redirect, response};
@@ -252,22 +255,114 @@ fn a_get_survives_a_pooled_connection_the_server_closed() {
 }
 
 #[test]
-#[ignore = "#196"]
-fn a_post_is_not_resent_after_a_pooled_exchange_fails() {
-    let server = LoopbackServer::start(|request| {
-        if request.method() == "POST" {
-            return Reply::hang_up();
-        }
-        Reply::send(ok("pooled"))
-    });
+fn a_post_or_patch_never_takes_a_pooled_connection() {
+    for method in [Method::Post, Method::Patch] {
+        let server = LoopbackServer::start(|request| {
+            if request.method() == "GET" {
+                return Reply::send(ok("pooled"));
+            }
+            Reply::hang_up()
+        });
+        let transport = transport();
+        transport
+            .execute(&HttpRequest::get(server.url("/")))
+            .unwrap();
+
+        let request = HttpRequest::new(method, server.url("/"));
+        assert!(transport.execute(&request).is_err(), "{method}");
+
+        assert_eq!(connections(&server), [0, 1], "{method} was sent once");
+    }
+}
+
+#[test]
+fn a_post_connection_is_pooled_for_the_next_request() {
+    let server = LoopbackServer::start(|_| Reply::send(ok("done")));
     let transport = transport();
+
+    transport.execute(&post(server.url("/"))).unwrap();
     transport
         .execute(&HttpRequest::get(server.url("/")))
         .unwrap();
 
-    assert!(transport.execute(&post(server.url("/"))).is_err());
+    assert_eq!(connections(&server), [0, 0]);
+}
 
-    assert_eq!(server.received().len(), 2, "the POST was sent once");
+/// A server whose first connection answers once and then treats `/next` with
+/// `on_next`; any later connection answers it normally.
+fn pooled_then(on_next: impl Fn() -> Reply + Send + Sync + 'static) -> LoopbackServer {
+    LoopbackServer::start(move |request| {
+        if request.connection() == 0 && request.target() == "/next" {
+            return on_next();
+        }
+        Reply::send(ok("answered"))
+    })
+}
+
+/// Pool a connection with a `GET`, then send `method` to `/next` over it.
+fn over_pooled(method: Method, server: &LoopbackServer) -> Result<HttpResponse, NetworkError> {
+    let transport = transport();
+    transport
+        .execute(&HttpRequest::get(server.url("/")))
+        .unwrap();
+    transport.execute(&HttpRequest::new(method, server.url("/next")))
+}
+
+#[test]
+fn an_idempotent_request_is_resent_when_the_pooled_socket_closes_unanswered() {
+    for method in [
+        Method::Get,
+        Method::Head,
+        Method::Options,
+        Method::Trace,
+        Method::Query,
+        Method::Put,
+        Method::Delete,
+    ] {
+        let server = pooled_then(Reply::hang_up);
+
+        assert!(over_pooled(method, &server).is_ok(), "{method}");
+
+        assert_eq!(connections(&server), [0, 0, 1], "{method}");
+    }
+}
+
+/// The error of a pooled `GET` answered by `reply`, which must not be resent.
+#[track_caller]
+fn refused_without_reconnecting(reply: impl Fn() -> Reply + Send + Sync + 'static) -> NetworkError {
+    let server = pooled_then(reply);
+    let error = over_pooled(Method::Get, &server).unwrap_err();
+    assert_eq!(connections(&server), [0, 0], "{error}");
+    error
+}
+
+#[test]
+fn a_pooled_exchange_that_times_out_is_not_resent() {
+    let error =
+        refused_without_reconnecting(|| Reply::default().then_pause(Duration::from_secs(3)));
+    assert_eq!(error.phase(), ProtocolPhase::Header);
+}
+
+#[test]
+fn a_malformed_answer_on_a_pooled_connection_is_not_resent() {
+    let error = refused_without_reconnecting(|| Reply::send("nonsense\r\n\r\n"));
+    assert!(matches!(error, NetworkError::Malformed { .. }), "{error}");
+}
+
+#[test]
+fn an_oversized_head_on_a_pooled_connection_is_not_resent() {
+    let error = refused_without_reconnecting(|| Reply::send(vec![b'a'; 64 * 1024]));
+    assert!(
+        matches!(error, NetworkError::LimitExceeded { .. }),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_pooled_socket_closed_after_part_of_a_head_is_not_resent() {
+    for partial in ["H", "HTTP/1.1 100 Continue\r\n\r\n"] {
+        refused_without_reconnecting(move || Reply::send(partial).then_close());
+    }
 }
 
 /// The pool size after one exchange with a server that answers `wire`.

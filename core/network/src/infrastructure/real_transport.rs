@@ -11,7 +11,7 @@
 //! worker and takes the result back over `mpsc`; there is no async runtime in
 //! this workspace and this trait does not introduce one.
 
-use std::io::{BufReader, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 
@@ -86,36 +86,65 @@ impl RealHttpTransport {
     }
 
     /// One request, one response — redirects not followed.
-    ///
-    /// A pooled connection is tried first; if the exchange over it fails, the
-    /// socket was stale and one fresh attempt is made. A failure on the fresh
-    /// attempt is the caller's answer.
     fn exchange(
         &self,
         request: &HttpRequest,
         deadline: &Deadline,
     ) -> Result<HttpResponse, NetworkError> {
         let key = PoolKey::of(request.url());
-        if let Some(pooled) = self.pool.checkout(&key)
-            && let Ok(response) = self.exchange_over(pooled, request, deadline, &key)
-        {
-            return Ok(response);
+        if let Some(reader) = self.send_pooled(request, deadline, &key)? {
+            return self.receive(reader, request, deadline, &key);
         }
-        let fresh = self.connect(request.url(), deadline)?;
-        self.exchange_over(fresh, request, deadline, &key)
+        let mut fresh = self.connect(request.url(), deadline)?;
+        self.arm_timeouts(&fresh, deadline)?;
+        write_request(&mut fresh, request).map_err(|error| header_failure(&error))?;
+        self.receive(BufReader::new(fresh), request, deadline, &key)
     }
 
-    fn exchange_over(
+    /// Send over a pooled connection and wait for the first response byte.
+    ///
+    /// `None` means the request still has to go over a fresh connection: the
+    /// method is not idempotent (RFC 9110 §9.2.2), nothing was pooled, or the
+    /// pooled socket proved stale before answering a single byte.
+    fn send_pooled(
         &self,
-        stream: NetworkStream,
+        request: &HttpRequest,
+        deadline: &Deadline,
+        key: &PoolKey,
+    ) -> Result<Option<BufReader<NetworkStream>>, NetworkError> {
+        if !request.method().is_idempotent() {
+            return Ok(None);
+        }
+        let Some(mut stream) = self.pool.checkout(key) else {
+            return Ok(None);
+        };
+        self.arm_timeouts(&stream, deadline)?;
+        let answered = write_request(&mut stream, request).and_then(|()| {
+            let mut reader = BufReader::new(stream);
+            await_first_byte(&mut reader).map(|()| reader)
+        });
+        match answered {
+            Ok(reader) => Ok(Some(reader)),
+            Err(error) if is_stale(error.kind()) => {
+                tracing::debug!(
+                    method = %request.method(),
+                    authority = %request.url().authority().to_text(),
+                    %error,
+                    "pooled connection was stale, resending on a fresh one"
+                );
+                Ok(None)
+            }
+            Err(error) => Err(header_failure(&error)),
+        }
+    }
+
+    fn receive(
+        &self,
+        mut reader: BufReader<NetworkStream>,
         request: &HttpRequest,
         deadline: &Deadline,
         key: &PoolKey,
     ) -> Result<HttpResponse, NetworkError> {
-        let mut stream = stream;
-        self.arm_timeouts(&stream, deadline)?;
-        write_request(&mut stream, request)?;
-        let mut reader = BufReader::new(stream);
         let response = read_response(&mut reader, request.method(), self.limits, deadline)?;
         self.return_to_pool(reader, &response, key);
         Ok(response)
@@ -202,12 +231,37 @@ impl HttpTransport for RealHttpTransport {
     }
 }
 
-fn write_request(stream: &mut NetworkStream, request: &HttpRequest) -> Result<(), NetworkError> {
+fn write_request(stream: &mut NetworkStream, request: &HttpRequest) -> io::Result<()> {
     let wire = serialize_request(request);
-    stream
-        .write_all(&wire)
-        .and_then(|()| stream.flush())
-        .map_err(|error| NetworkError::transport(ProtocolPhase::Header, error.to_string()))
+    stream.write_all(&wire)?;
+    stream.flush()
+}
+
+/// Block until the peer has sent something, leaving it buffered. A clean end
+/// of stream is an [`ErrorKind::UnexpectedEof`].
+fn await_first_byte(reader: &mut impl BufRead) -> io::Result<()> {
+    match reader.fill_buf() {
+        Ok([]) => Err(ErrorKind::UnexpectedEof.into()),
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::Interrupted => await_first_byte(reader),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether this failure says the peer had dropped the connection, as opposed
+/// to being slow or wrong.
+const fn is_stale(kind: ErrorKind) -> bool {
+    matches!(
+        kind,
+        ErrorKind::UnexpectedEof
+            | ErrorKind::ConnectionReset
+            | ErrorKind::ConnectionAborted
+            | ErrorKind::BrokenPipe
+    )
+}
+
+fn header_failure(error: &io::Error) -> NetworkError {
+    NetworkError::transport(ProtocolPhase::Header, error.to_string())
 }
 
 fn arm_handshake_timeouts(socket: &TcpStream, budget: Duration) -> Result<(), NetworkError> {
@@ -224,4 +278,28 @@ fn clamp(budget: Duration, deadline: &Deadline) -> Duration {
     const FLOOR: Duration = Duration::from_millis(1);
     let remaining = deadline.remaining().unwrap_or(FLOOR);
     budget.min(remaining).max(FLOOR)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::ErrorKind;
+
+    use super::is_stale;
+
+    /// A loopback server cannot send a reset on demand, so the kinds are
+    /// pinned here.
+    #[test]
+    fn only_a_dropped_connection_is_stale() {
+        for kind in [
+            ErrorKind::UnexpectedEof,
+            ErrorKind::ConnectionReset,
+            ErrorKind::ConnectionAborted,
+            ErrorKind::BrokenPipe,
+        ] {
+            assert!(is_stale(kind), "{kind}");
+        }
+        for kind in [ErrorKind::WouldBlock, ErrorKind::TimedOut, ErrorKind::Other] {
+            assert!(!is_stale(kind), "{kind}");
+        }
+    }
 }

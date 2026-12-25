@@ -55,6 +55,22 @@ impl Method {
         !matches!(self, Self::Head)
     }
 
+    /// Whether sending the request twice has the same effect as sending it
+    /// once (RFC 9110 §9.2.2), so a client may resend it unasked.
+    #[must_use]
+    pub const fn is_idempotent(self) -> bool {
+        matches!(
+            self,
+            Self::Get
+                | Self::Head
+                | Self::Options
+                | Self::Trace
+                | Self::Query
+                | Self::Put
+                | Self::Delete
+        )
+    }
+
     /// Whether this method is one a 301/302/303 redirect rewrites to `GET`
     /// (RFC 9110 §15.4). `QUERY` is safe and idempotent like `GET`/`HEAD`, so
     /// it is exempt too.
