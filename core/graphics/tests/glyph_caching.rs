@@ -80,6 +80,19 @@ fn registering_an_id_again_drops_the_bitmaps_of_the_old_face() {
 }
 
 #[test]
+fn registering_an_id_again_drops_the_bounds_of_the_old_face() {
+    let fonts = provider();
+    let old = fonts.glyph_bounds(FONT, NARROW).unwrap().unwrap();
+
+    let fonts = fonts
+        .with_face(FONT, support::face(&[600]), size(32))
+        .unwrap();
+
+    let new = fonts.glyph_bounds(FONT, NARROW).unwrap().unwrap();
+    assert!(new.size().width() > old.size().width());
+}
+
+#[test]
 fn an_unregistered_font_stays_unavailable() {
     assert_eq!(
         provider().rasterize(OTHER_FONT, NARROW),

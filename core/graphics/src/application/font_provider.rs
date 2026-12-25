@@ -21,6 +21,7 @@
 
 use crate::domain::error::GraphicsError;
 use crate::domain::font::{FaceMetrics, FontId, GlyphBitmap, GlyphId};
+use crate::domain::geometry::Rect;
 use crate::domain::unit::Au;
 
 /// Resolves a registered [`FontId`] to rasterized glyphs, face metrics, and —
@@ -34,6 +35,17 @@ pub trait FontProvider: Send + Sync {
     /// not an error. Only an unregistered `font` is
     /// [`GraphicsError::FontUnavailable`].
     fn rasterize(&self, font: FontId, glyph: GlyphId) -> Result<GlyphBitmap, GraphicsError>;
+
+    /// The rectangle the bitmap [`Self::rasterize`] returns for `glyph` would
+    /// cover, relative to the pen: its origin is the bitmap's bearing, its size
+    /// the bitmap's whole-pixel dimensions. `None` when there is nothing to
+    /// paint.
+    ///
+    /// A backend asks this first and skips glyphs that fall outside the surface
+    /// or the clip (#436), so the answer must never be smaller than the bitmap,
+    /// and must cost less than rasterizing it. An unregistered `font` is
+    /// [`GraphicsError::FontUnavailable`].
+    fn glyph_bounds(&self, font: FontId, glyph: GlyphId) -> Result<Option<Rect>, GraphicsError>;
 
     /// The vertical metrics of `font` at its registered size.
     fn metrics(&self, font: FontId) -> Result<FaceMetrics, GraphicsError>;

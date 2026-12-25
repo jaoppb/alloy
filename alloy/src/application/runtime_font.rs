@@ -2,7 +2,7 @@
 
 use graphics::{
     Au, FaceMetrics, FontId, FontProvider, GenericFamily, GlyphBitmap, GlyphId, GraphicsError,
-    SyntheticFontProvider, SystemFontProvider,
+    Rect, SyntheticFontProvider, SystemFontProvider,
 };
 
 use crate::application::paint::DEFAULT_FONT;
@@ -46,6 +46,13 @@ impl FontProvider for RuntimeFontProvider {
         match self {
             Self::System(provider) => provider.rasterize(font, glyph),
             Self::Synthetic(provider) => provider.rasterize(font, glyph),
+        }
+    }
+
+    fn glyph_bounds(&self, font: FontId, glyph: GlyphId) -> Result<Option<Rect>, GraphicsError> {
+        match self {
+            Self::System(provider) => provider.glyph_bounds(font, glyph),
+            Self::Synthetic(provider) => provider.glyph_bounds(font, glyph),
         }
     }
 

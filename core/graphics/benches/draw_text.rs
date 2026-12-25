@@ -1,4 +1,5 @@
-//! `DrawText` over a few thousand real glyphs (#235).
+//! `DrawText` over a few thousand real glyphs (#235), and over pages shorter
+//! and much longer than the window (#436).
 //!
 //! `cold` starts every iteration with a fresh provider (nothing rasterized
 //! yet); `warm` reuses one that has already drawn the page once. The face is
@@ -28,6 +29,10 @@ const LINES: i32 = 48;
 const COLUMNS: usize = 80;
 const WIDTH: u32 = 1024;
 const HEIGHT: u32 = 960;
+const WINDOW: (u32, u32) = (800, 600);
+/// As many 19px lines as the window holds, and a hundred windows of them.
+const WINDOW_LINES: i32 = 31;
+const LONG_LINES: i32 = 3100;
 
 /// The font's bytes, or `None` for a missing file or an unfetched LFS pointer.
 fn font_bytes() -> Option<Vec<u8>> {
@@ -45,11 +50,11 @@ fn provider(data: &[u8]) -> Arc<TtfParserProvider> {
     )
 }
 
-/// `LINES` lines of `COLUMNS` glyphs each.
-fn page(fonts: &TtfParserProvider) -> DisplayList {
+/// `lines` lines of `COLUMNS` glyphs each.
+fn page(fonts: &TtfParserProvider, lines: i32) -> DisplayList {
     let mut characters = SENTENCE.chars().cycle();
     let mut builder = DisplayListBuilder::new();
-    for line in 1..=LINES {
+    for line in 1..=lines {
         let baseline = Au::from_whole_px(line * 19).unwrap();
         let mut pen = Au::ZERO;
         let mut run = GlyphRun::new();
@@ -63,9 +68,13 @@ fn page(fonts: &TtfParserProvider) -> DisplayList {
     builder.build().unwrap()
 }
 
-fn draw(backend: &mut SoftwareCpuBackend<TtfParserProvider>, list: &DisplayList) {
+fn draw(
+    backend: &mut SoftwareCpuBackend<TtfParserProvider>,
+    list: &DisplayList,
+    surface: (u32, u32),
+) {
     backend
-        .begin_frame(SurfaceSize::new(WIDTH, HEIGHT).unwrap())
+        .begin_frame(SurfaceSize::new(surface.0, surface.1).unwrap())
         .unwrap();
     backend.submit(list).unwrap();
     backend.end_frame().unwrap();
@@ -79,23 +88,50 @@ fn bench_draw_text(c: &mut Criterion) {
         );
         return;
     };
-    let list = page(&provider(&data));
+    let list = page(&provider(&data), LINES);
     let mut group = c.benchmark_group("draw_text_3840_glyphs");
     group.sample_size(10);
 
     group.bench_function("cold", |b| {
         b.iter_batched(
             || SoftwareCpuBackend::with_font_provider(provider(&data)),
-            |mut backend| draw(&mut backend, &list),
+            |mut backend| draw(&mut backend, &list, (WIDTH, HEIGHT)),
             BatchSize::PerIteration,
         );
     });
 
     let mut warm = SoftwareCpuBackend::with_font_provider(provider(&data));
-    draw(&mut warm, &list);
-    group.bench_function("warm", |b| b.iter(|| draw(&mut warm, &list)));
+    draw(&mut warm, &list, (WIDTH, HEIGHT));
+    group.bench_function("warm", |b| {
+        b.iter(|| draw(&mut warm, &list, (WIDTH, HEIGHT)));
+    });
     group.finish();
 }
 
-criterion_group!(benches, bench_draw_text);
+/// An 800x600 window over a page that fits it and over one far taller (#436).
+fn bench_window(c: &mut Criterion) {
+    let Some(data) = font_bytes() else {
+        return;
+    };
+    let mut group = c.benchmark_group("draw_text_800x600_window");
+    group.sample_size(10);
+    for (name, lines) in [("one_screen", WINDOW_LINES), ("long_page", LONG_LINES)] {
+        let list = page(&provider(&data), lines);
+        group.bench_function(format!("{name}/cold"), |b| {
+            b.iter_batched(
+                || SoftwareCpuBackend::with_font_provider(provider(&data)),
+                |mut backend| draw(&mut backend, &list, WINDOW),
+                BatchSize::PerIteration,
+            );
+        });
+        let mut warm = SoftwareCpuBackend::with_font_provider(provider(&data));
+        draw(&mut warm, &list, WINDOW);
+        group.bench_function(format!("{name}/warm"), |b| {
+            b.iter(|| draw(&mut warm, &list, WINDOW));
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(benches, bench_draw_text, bench_window);
 criterion_main!(benches);

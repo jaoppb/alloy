@@ -10,6 +10,7 @@
 use crate::application::FontProvider;
 use crate::domain::error::GraphicsError;
 use crate::domain::font::{FaceMetrics, FontId, GlyphBitmap, GlyphId};
+use crate::domain::geometry::Rect;
 use crate::domain::unit::Au;
 use crate::infrastructure::font::catalog::{FontCatalog, GenericFamily};
 use crate::infrastructure::font::index;
@@ -61,6 +62,10 @@ impl SystemFontProvider {
 impl FontProvider for SystemFontProvider {
     fn rasterize(&self, font: FontId, glyph: GlyphId) -> Result<GlyphBitmap, GraphicsError> {
         self.inner.rasterize(font, glyph)
+    }
+
+    fn glyph_bounds(&self, font: FontId, glyph: GlyphId) -> Result<Option<Rect>, GraphicsError> {
+        self.inner.glyph_bounds(font, glyph)
     }
 
     fn metrics(&self, font: FontId) -> Result<FaceMetrics, GraphicsError> {
