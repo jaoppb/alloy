@@ -3,13 +3,7 @@
 //! The one predicate for "is this a `var()`": asking whether a value carries a
 //! reference and substituting it must never disagree.
 
-use core::str::CharIndices;
-
 use crate::domain::identifier::is_identifier_char;
-
-/// The text that opens a `var()` call, matched ASCII case-insensitively
-/// (CSS Values L4 §2: function names are).
-pub const VAR_FUNCTION_OPENING: &str = "var(";
 
 #[derive(Clone, Copy)]
 enum Quoting {
@@ -27,52 +21,75 @@ impl Quoting {
     }
 }
 
-/// The byte offset of every `var(` call in a value, in order, nested calls
-/// included. Text inside a string is not a call, and neither is the tail of a
-/// longer function name such as `myvar(`.
-pub struct VarOpenings<'text> {
-    text: &'text str,
-    characters: CharIndices<'text>,
-    quoting: Quoting,
-    previous: Option<char>,
+/// A character outside any string that shapes `var()` calls.
+#[derive(Clone, Copy)]
+pub enum Punctuation {
+    /// The `(` of `var(`, matched ASCII case-insensitively (CSS Values L4 §2:
+    /// function names are). The tail of a longer name such as `myvar(` is not
+    /// one.
+    OpensCall,
+    /// Any other `(`.
+    Opens,
+    Closes,
+    Comma,
 }
 
-impl<'text> VarOpenings<'text> {
-    pub fn new(text: &'text str) -> Self {
+/// The [`Punctuation`] of a value with its byte offsets, reading each
+/// character once.
+pub struct PunctuationScanner<I> {
+    characters: I,
+    quoting: Quoting,
+    /// The last four characters read, newest last.
+    recent: [Option<char>; 4],
+}
+
+impl<I: Iterator<Item = (usize, char)>> PunctuationScanner<I> {
+    pub(crate) const fn new(characters: I) -> Self {
         Self {
-            text,
-            characters: text.char_indices(),
+            characters,
             quoting: Quoting::Outside,
-            previous: None,
+            recent: [None; 4],
         }
     }
 
-    fn opens_at(&self, index: usize) -> bool {
-        let outside_string = matches!(self.quoting, Quoting::Outside);
-        let starts_name = !self.previous.is_some_and(is_identifier_char);
-        outside_string && starts_name && self.spells_opening(index)
+    fn read(&mut self, character: char) -> Option<Punctuation> {
+        let punctuation = match (self.quoting, character) {
+            (Quoting::Outside, '(') if self.follows_var() => Some(Punctuation::OpensCall),
+            (Quoting::Outside, '(') => Some(Punctuation::Opens),
+            (Quoting::Outside, ')') => Some(Punctuation::Closes),
+            (Quoting::Outside, ',') => Some(Punctuation::Comma),
+            _ => None,
+        };
+        self.quoting = self.quoting.after(character);
+        let [_, second, third, fourth] = self.recent;
+        self.recent = [second, third, fourth, Some(character)];
+        punctuation
     }
 
-    fn spells_opening(&self, index: usize) -> bool {
-        let end = index.saturating_add(VAR_FUNCTION_OPENING.len());
-        self.text
-            .get(index..end)
-            .is_some_and(|head| head.eq_ignore_ascii_case(VAR_FUNCTION_OPENING))
+    fn follows_var(&self) -> bool {
+        let [before, Some('v' | 'V'), Some('a' | 'A'), Some('r' | 'R')] = self.recent else {
+            return false;
+        };
+        !before.is_some_and(is_identifier_char)
     }
 }
 
-impl Iterator for VarOpenings<'_> {
-    type Item = usize;
+impl<I: Iterator<Item = (usize, char)>> Iterator for PunctuationScanner<I> {
+    type Item = (usize, Punctuation);
 
-    fn next(&mut self) -> Option<usize> {
+    fn next(&mut self) -> Option<Self::Item> {
         while let Some((index, character)) = self.characters.next() {
-            let opens = self.opens_at(index);
-            self.quoting = self.quoting.after(character);
-            self.previous = Some(character);
-            if opens {
-                return Some(index);
-            }
+            let Some(punctuation) = self.read(character) else {
+                continue;
+            };
+            return Some((index, punctuation));
         }
         None
     }
+}
+
+/// Whether `text` carries a `var()` call outside its strings.
+pub fn contains_var_call(text: &str) -> bool {
+    PunctuationScanner::new(text.char_indices())
+        .any(|(_, punctuation)| matches!(punctuation, Punctuation::OpensCall))
 }

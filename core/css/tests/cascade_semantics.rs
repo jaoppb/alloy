@@ -24,7 +24,8 @@ use css::domain::computed::variables::{
 };
 use css::domain::computed::visual::{BorderColor, BorderStyle};
 use css::infrastructure::cascade::variable_values::{
-    MAX_SUBSTITUTED_BYTES, parse_custom_properties_block, resolve_variable, substitute_variables,
+    MAX_SUBSTITUTED_BYTES, MAX_VAR_VALUE_BYTES, parse_custom_properties_block, resolve_variable,
+    substitute_variables,
 };
 use css::{
     CascadeResolver, ComputedStyle, CssColor, DomSnapshot, Length, Sizing, StyledTree, UaCascade,
@@ -328,7 +329,7 @@ fn a_hundred_thousand_member_cycle_leaves_the_property_unset() {
 /// The parser refuses such a sheet, but the public API takes any string.
 #[test]
 fn deeply_nested_fallbacks_substitute_on_a_small_stack() {
-    const LEVELS: usize = 2_000;
+    const LEVELS: usize = 8_000;
     let value = format!(
         "{}5px{}",
         "var(--missing, ".repeat(LEVELS),
@@ -341,6 +342,43 @@ fn deeply_nested_fallbacks_substitute_on_a_small_stack() {
         .join()
         .unwrap();
     assert_eq!(substituted, Ok("5px".to_owned()));
+}
+
+#[test]
+fn a_var_value_at_the_size_cap_substitutes_and_one_byte_more_does_not() {
+    let map = parse_custom_properties_block("--w: 1px").unwrap();
+    let largest = format!("var(--w,{}7px)", " ".repeat(MAX_VAR_VALUE_BYTES - 12));
+    assert_eq!(largest.len(), MAX_VAR_VALUE_BYTES);
+    assert_eq!(substitute_variables(&largest, &map), Ok("1px".to_owned()));
+    let oversized = format!("{largest} ");
+    assert_eq!(
+        substitute_variables(&oversized, &map),
+        Err(VariableError::ExpansionLimit {
+            limit_bytes: MAX_VAR_VALUE_BYTES
+        })
+    );
+    // Without a `var()` only the output cap applies, however long the value.
+    let literal = "a".repeat(MAX_VAR_VALUE_BYTES + 1);
+    assert_eq!(
+        substitute_variables(&literal, &map),
+        Err(VariableError::ExpansionLimit {
+            limit_bytes: MAX_SUBSTITUTED_BYTES
+        })
+    );
+}
+
+/// The cap applies to a custom property and to an ordinary declaration alike.
+/// The unused fallbacks only make the values long.
+#[test]
+fn an_oversized_var_value_in_a_sheet_is_invalid_and_a_literal_one_is_kept() {
+    let padding = "a".repeat(MAX_VAR_VALUE_BYTES);
+    let sheet = format!(
+        "p {{ --w: 7px; --huge: var(--w,{padding}); \
+         width: var(--huge, 1px); height: var(--w,{padding}) }}"
+    );
+    let paragraph = style_of(&sheet, "p");
+    assert_eq!(paragraph.width(), Sizing::Fixed(Length::Pixels(1.0)));
+    assert_eq!(paragraph.height(), Sizing::Auto);
 }
 
 /// `--big` holds 64 000 bytes, and each of the `aliases` copies them.

@@ -81,13 +81,15 @@ Each element's cascade-ordered declarations (matched rules sorted, then the `sty
    value's own `var()` references are substituted **where it is declared**, so descendants inherit the substituted text.
    A value whose substitution fails is removed. Neither a chain of references nor nested fallbacks recurse: variables
    are resolved in dependency order from an explicit stack, so no chain length can overflow the native one and none is
-   refused for being long (#168). The text an element substitutes into its own custom properties is capped at 4 MiB
-   together; past it every `var()`-bearing custom property the element declares is invalid, whichever way the names sort
-   (literal and inherited values are not counted). Every property on a reference cycle is invalid — a `var()` inside a
-   fallback counts as a reference, and the cycle's members are found up front (strongly connected components), so a
-   fallback cannot hide one and the outcome never depends on how the names sort (CSS Variables L1 §2.3). The map lives
-   in a per-node side table (`Rc`-shared with the parent when an element declares none; otherwise a copy whose names and
-   values are `Arc`-shared text), never in `ComputedStyle`.
+   refused for being long (#168). A value is parsed once into its `var()` calls, so nesting costs linear time (#457),
+   and a value carrying `var()` larger than `MAX_VAR_VALUE_BYTES` (128 KiB) is invalid at computed-value time, custom
+   property or not; it contributes no references, and values without `var()` are not limited. The text an element
+   substitutes into its own custom properties is capped at 4 MiB together; past it every `var()`-bearing custom property
+   the element declares is invalid, whichever way the names sort (literal and inherited values are not counted). Every
+   property on a reference cycle is invalid — a `var()` inside a fallback counts as a reference, and the cycle's members
+   are found up front (strongly connected components), so a fallback cannot hide one and the outcome never depends on
+   how the names sort (CSS Variables L1 §2.3). The map lives in a per-node side table (`Rc`-shared with the parent when
+   an element declares none; otherwise a copy whose names and values are `Arc`-shared text), never in `ComputedStyle`.
 2. **Writing context** — `writing-mode` and `direction`, including `initial` / `inherit` and `var()`. Every logical
    property then maps to its physical counterpart through the element's **final** context, whatever the declaration
    order (CSS Logical L1 §4); between a logical and a physical longhand of the same side, the later one in cascade order
