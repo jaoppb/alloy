@@ -81,9 +81,12 @@ fn a_rejected_submit_warns_with_the_cause_and_not_the_typed_text() {
     }
 
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
-    assert!(logged.contains("WARN"), "got {logged}");
-    assert!(logged.contains("credentials embedded"), "got {logged}");
-    for secret in ["alice", "hunter2", "example.com"] {
-        assert!(!logged.contains(secret), "got {logged}");
+    assert!(logged.contains("WARN"), "no warning was logged");
+    assert!(
+        logged.contains("credentials embedded"),
+        "the cause was not logged"
+    );
+    for typed_part in ["alice", "hunter2", "example.com"] {
+        assert!(!logged.contains(typed_part), "the log repeats typed text");
     }
 }

@@ -487,8 +487,8 @@ fn a_rejected_submit_keeps_focus_and_text_and_reports_the_cause_only() {
             panic!("a second Enter is rejected again");
         };
         let report = format!("{error} {error:?}");
-        for secret in ["alice", "hunter2", "example"] {
-            assert!(!report.contains(secret), "{report} repeats {secret}");
+        for typed_part in ["alice", "hunter2", "example"] {
+            assert!(!report.contains(typed_part), "the error repeats typed text");
         }
     }
 }
