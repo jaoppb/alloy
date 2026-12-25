@@ -15,5 +15,12 @@ description = "DOM tree aggregate: an arena-backed DomTree with enforced tree in
 html = { path = "../html" }
 thiserror = { workspace = true }
 
+[dev-dependencies]
+criterion = "0.5"
+
+[[bench]]
+name = "deep_append"
+harness = false
+
 [lints]
 workspace = true
