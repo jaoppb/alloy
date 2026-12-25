@@ -734,3 +734,12 @@ fn flex_one_sizes_a_canvas_in_an_auto_column_by_its_ratio_not_its_height() {
 
     assert_eq!(laid.content_px("canvas"), (120, 60));
 }
+
+#[test]
+fn an_item_holding_a_percentage_width_image_shrinks_below_the_image() {
+    let body = "<div style=\"display:flex;width:60px\">\
+                <section><img style=\"display:block;width:100%\"></section></div>";
+    let laid = Laid::with_resources(body, Resources::default().with("img", loaded(200, 100)));
+
+    assert_eq!(laid.content_px("img"), (60, 30));
+}

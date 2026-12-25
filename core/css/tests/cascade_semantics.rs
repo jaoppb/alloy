@@ -342,13 +342,37 @@ fn deeply_nested_fallbacks_substitute_on_a_small_stack() {
         "var(--missing, ".repeat(LEVELS),
         ")".repeat(LEVELS)
     );
+    // A rescan per call costs seconds here; the parser's own step count only
+    // sees what it reads through its iterator.
+    let started = Instant::now();
     let substituted = std::thread::Builder::new()
         .stack_size(64 * 1024)
         .spawn(move || substitute_variables(&value, &CustomPropertiesMap::new()))
         .unwrap()
         .join()
         .unwrap();
+    assert!(started.elapsed() < HOSTILE_CHAIN_BUDGET);
     assert_eq!(substituted, Ok("5px".to_owned()));
+}
+
+#[test]
+fn a_function_inside_a_fallback_does_not_close_the_var_call() {
+    let paragraph = style_of("p { --c: red; color: var(--c, rgb(0, 0, 255)) }", "p");
+    assert_eq!(paragraph.color(), RED);
+}
+
+/// An oversized value is never read, so it closes no cycle.
+#[test]
+fn an_oversized_value_contributes_no_references() {
+    let oversized = format!("--a: var(--a) {}", "x".repeat(MAX_VAR_VALUE_BYTES));
+    let map = parse_custom_properties_block(&oversized).unwrap();
+    let name = VariableName::new("--a").unwrap();
+    assert_eq!(
+        resolve_variable(&name, &map),
+        Err(VariableError::ExpansionLimit {
+            limit_bytes: MAX_VAR_VALUE_BYTES
+        })
+    );
 }
 
 #[test]
