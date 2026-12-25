@@ -105,6 +105,7 @@ pub const SUPPORTED_SYNTAX: &[&str] = &[
     "<textarea> rcdata",
     "<title> rcdata",
     "head content keeps head open",
+    "text ends head",
     "p tag omission",
     "li tag omission",
     "void tags auto-close",
