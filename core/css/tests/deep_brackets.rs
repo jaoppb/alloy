@@ -176,8 +176,10 @@ fn deep_selectors_and_preludes_are_skipped() {
                 "@media all and ",
                 "@x ",
             ] {
-                let sheet = format!("{prelude}{deep} {{ color: blue }}");
-                paragraph_style(&[&sheet], "", &sheet);
+                let sheet = format!("{prelude}{deep} {{ color: blue }} p {{ color: red }}");
+                let color = paragraph_style(&[&sheet], "", &sheet).color();
+                // An unclosed shape swallows the rest of the sheet.
+                assert!(shape.1.is_empty() || color == RED, "{prelude}{shape:?}");
             }
         }
     });

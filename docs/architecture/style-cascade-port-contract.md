@@ -191,7 +191,8 @@ may return a typed `CssError` (§5.6).
   loop, so `(`, `[`, `{` and function tokens nested to any depth cost heap and linear time, never native call stack
   (issue #191). `collect_style_sheets`, `parse_stylesheet` and `parse_inline_style` cannot fail: a malformed rule or
   declaration is dropped with a `ParseNote` and parsing continues (`§2.8:350-354`, `core/css/tests/data/MANIFEST.md`). A
-  well-formed but meaningless value, however deep, is kept and then ignored by the cascade.
+  well-formed but meaningless value, however deep, is kept and then ignored by the cascade — except where function calls
+  and braces are nested together, which can still lose the rest of the block (#299).
 - **Layout-time**: no depth ceiling. `BlockLayout` runs every formatting context as a frame on an explicit stack
   (`infrastructure/layout/driver.rs`, issue #167), so nesting costs heap, never native call stack. The 256-level refusal
   of earlier versions is gone.

@@ -371,4 +371,5 @@ they do; a negative `min-*`, `max-*` or `gap` value is invalid. A replacement la
 **Not additive.** CSS parsing no longer refuses a source nested past 32 brackets. `collect_style_sheets`,
 `parse_stylesheet` and `parse_inline_style` return `StyleSheetSet`, `StyleSheetSet` and `DeclarationBlock` instead of a
 `Result`; a caller drops its `?`, `expect` or error branch. `browser::StylesheetRejected::Unparsable` is removed with
-it. A deeply nested value is kept and ignored by the cascade, so the rest of its block and sheet apply.
+it. A deeply nested value is kept and ignored by the cascade, so the rest of its block and sheet apply, except where
+function calls and braces are nested together (#299).
