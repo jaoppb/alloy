@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "The browser chrome as a widget domain: UI render tree, hit testing, theme, omnibox (#109, ADR-0026)."
 
 # Sibling of `core/browser` (ADR-0026): neither depends on the other, and `alloy`'s

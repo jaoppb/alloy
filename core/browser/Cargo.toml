@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "The browsing context: a pure, thread-free state machine that owns a document and emits BrowserEffects (#111, ADR-0026, ADR-0019)."
 
 # Sibling of `core/ui` (ADR-0026): neither depends on the other, and `alloy`'s

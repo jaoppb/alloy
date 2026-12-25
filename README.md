@@ -35,3 +35,11 @@ Alloy uses a **Skeleton and Muscle** architectural pattern:
    with the GPU or OS-level network sockets).
 2. **The Muscle (Rhai):** Hooks into the Rust interfaces. When a network request is made, a Rust event fires, but a Rhai
    script decides _what to do_ with that event.
+
+---
+
+## 📄 License
+
+[Mozilla Public License 2.0](LICENSE). Third-party files keep their own licenses, such as the
+[DejaVu font](core/graphics/tests/data/fonts/LICENSE-DejaVu.txt) and the
+[html5lib test data](core/html/tests/data/html5lib/LICENSE).
