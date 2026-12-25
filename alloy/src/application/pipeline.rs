@@ -18,9 +18,11 @@ use graphics::{
     Au, DisplayListBuilder, FontProvider, Framebuffer, RenderBackend, SoftwareCpuBackend,
     SurfaceSize, SyntheticFontProvider,
 };
+use tracing::trace_span;
 
 use crate::application::image_sizes::ImageSizes;
 use crate::application::paint::{DEFAULT_FONT, paint_box_tree};
+use crate::application::phase::PHASE;
 use crate::application::runtime_font::RuntimeFontProvider;
 use crate::error::AlloyError;
 
@@ -195,32 +197,42 @@ fn render_document<F: FontProvider + 'static>(
     measurer: impl TextMeasurer,
     backend: &mut impl RenderBackend,
 ) -> Result<(Framebuffer, LinkTargets), AlloyError> {
-    let snapshot = css::snapshot(dom_tree, dom_tree.document());
-    let mut sheets = css::collect_style_sheets(&snapshot)?;
-    sheets.absorb(extra_sheets);
-    let constraints = make_constraints(surface_size)?;
-    // Discharge `@media` conditions against the real viewport before the
-    // cascade: a `CascadeResolver` is handed no viewport by contract
-    // (`PRD-007:56-60`) and silently skips any rule still carrying a
-    // condition, so without this every `@media` block — supported or not —
-    // never applied.
-    let sheets = sheets.matching_viewport(&constraints);
-    log_cascade_input(&sheets);
-    let styled_tree = UaCascade::new().resolve(&snapshot, &sheets)?;
-    let layout = BlockLayout::new(measurer).with_natural_sizes(ImageSizes::new(images));
-    let box_tree = layout.layout(&styled_tree, &constraints)?;
+    let (snapshot, styled_tree, constraints) =
+        trace_span!(target: PHASE, "cascade").in_scope(|| {
+            let snapshot = css::snapshot(dom_tree, dom_tree.document());
+            let mut sheets = css::collect_style_sheets(&snapshot)?;
+            sheets.absorb(extra_sheets);
+            let constraints = make_constraints(surface_size)?;
+            // Discharge `@media` conditions against the real viewport before the
+            // cascade: a `CascadeResolver` is handed no viewport by contract
+            // (`PRD-007:56-60`) and silently skips any rule still carrying a
+            // condition, so without this every `@media` block — supported or not —
+            // never applied.
+            let sheets = sheets.matching_viewport(&constraints);
+            log_cascade_input(&sheets);
+            let styled_tree = UaCascade::new().resolve(&snapshot, &sheets)?;
+            Ok::<_, AlloyError>((snapshot, styled_tree, constraints))
+        })?;
+    let (box_tree, link_targets) = trace_span!(target: PHASE, "layout").in_scope(|| {
+        let layout = BlockLayout::new(measurer).with_natural_sizes(ImageSizes::new(images));
+        let box_tree = layout.layout(&styled_tree, &constraints)?;
+        let link_targets = collect_link_targets(&box_tree, &snapshot);
+        Ok::<_, AlloyError>((box_tree, link_targets))
+    })?;
 
-    let link_targets = collect_link_targets(&box_tree, &snapshot);
+    let display_list = trace_span!(target: PHASE, "paint").in_scope(|| {
+        let mut builder = DisplayListBuilder::new();
+        paint_box_tree(&box_tree, &styled_tree, font_provider, &mut builder)?;
+        Ok::<_, AlloyError>(builder.build()?)
+    })?;
 
-    let mut builder = DisplayListBuilder::new();
-    paint_box_tree(&box_tree, &styled_tree, font_provider, &mut builder)?;
-    let display_list = builder.build()?;
-
-    backend.bind_images(Arc::new(images.snapshot()));
-    backend.begin_frame(surface_size)?;
-    backend.submit(&display_list)?;
-    backend.end_frame()?;
-    let framebuffer = backend.read_back()?;
+    let framebuffer = trace_span!(target: PHASE, "raster").in_scope(|| {
+        backend.bind_images(Arc::new(images.snapshot()));
+        backend.begin_frame(surface_size)?;
+        backend.submit(&display_list)?;
+        backend.end_frame()?;
+        backend.read_back()
+    })?;
     Ok((framebuffer, link_targets))
 }
 

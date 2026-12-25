@@ -1,0 +1,28 @@
+{
+ "cpu": {
+  "cpu_percent": 1.25,
+  "wakeups_per_second": 483.8
+ },
+ "seconds": 20.0,
+ "phases": {
+  "pump": {
+   "count": 7174,
+   "median_ms": 0.0123,
+   "p95_ms": 0.0437,
+   "total_ms": 132.9
+  },
+  "input": {
+   "count": 7174,
+   "median_ms": 0.0003,
+   "p95_ms": 0.0007,
+   "total_ms": 2.7
+  },
+  "fetch": {
+   "count": 7174,
+   "median_ms": 0.0003,
+   "p95_ms": 0.0006,
+   "total_ms": 2.4
+  }
+ },
+ "load_average": 0.6318359375
+}

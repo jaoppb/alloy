@@ -12,6 +12,7 @@ pub mod keymap;
 pub mod loop_stats;
 pub mod paint;
 pub mod pending_title;
+mod phase;
 pub mod pipeline;
 pub mod ports;
 pub mod runtime_font;

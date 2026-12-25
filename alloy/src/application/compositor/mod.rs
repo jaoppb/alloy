@@ -15,6 +15,7 @@ mod scene;
 
 use browser::LinkTargets;
 use graphics::{DisplayListBuilder, FontProvider, RenderBackend};
+use tracing::trace_span;
 use ui::OmniboxPainter;
 use window::Presenter;
 
@@ -22,6 +23,7 @@ pub use self::damage::{Damage, PendingDamage};
 use self::frame::{ComposedFrame, Layer};
 pub use self::scene::{ChromeScene, ContentScene, Scene};
 use crate::application::paint::DEFAULT_FONT;
+use crate::application::phase::PHASE;
 use crate::application::pipeline::{render_dom_with_links, surface_length_to_au};
 use crate::error::AlloyError;
 
@@ -140,10 +142,10 @@ impl<B: RenderBackend> Compositor<B> {
             });
         }
         if damage.needs_chrome() {
-            self.raster_chrome(scene)?;
+            trace_span!(target: PHASE, "chrome").in_scope(|| self.raster_chrome(scene))?;
         }
         let layout = if damage.needs_content() {
-            self.raster_content(scene)?
+            trace_span!(target: PHASE, "relayout").in_scope(|| self.raster_content(scene))?
         } else {
             Layout::Untouched
         };
@@ -209,7 +211,9 @@ impl<B: RenderBackend> Compositor<B> {
             scene.fonts(),
             &mut self.content_backend,
         )?;
-        self.content = LayerSlot::Raster(Layer::from_framebuffer(&framebuffer));
+        let layer = trace_span!(target: PHASE, "convert")
+            .in_scope(|| Layer::from_framebuffer(&framebuffer));
+        self.content = LayerSlot::Raster(layer);
         Ok(Layout::Done(links))
     }
 
@@ -224,7 +228,8 @@ impl<B: RenderBackend> Compositor<B> {
         let Some(chrome) = self.chrome.layer() else {
             return Ok(Presented::NotYet);
         };
-        let frame = ComposedFrame::compose(chrome, self.content.layer(), scene.viewport())?;
+        let frame = trace_span!(target: PHASE, "compose")
+            .in_scope(|| ComposedFrame::compose(chrome, self.content.layer(), scene.viewport()))?;
         frame.present(presenter)?;
         self.frame = Some(frame);
         Ok(Presented::Shown)
