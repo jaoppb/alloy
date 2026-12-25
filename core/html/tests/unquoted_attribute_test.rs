@@ -21,7 +21,11 @@ fn start_tag(markup: &str) -> (TagToken, Vec<(ParseErrorCode, usize)>) {
 /// Asserts that `markup` has exactly one attribute, with this value, and is not self-closing.
 fn assert_only_value(markup: &str, name: &str, value: &str) {
     let (tag, _) = start_tag(markup);
-    assert_eq!(tag.attributes().get_value_str(name), Some(value), "{markup}");
+    assert_eq!(
+        tag.attributes().get_value_str(name),
+        Some(value),
+        "{markup}"
+    );
     assert_eq!(tag.attributes().iter().count(), 1, "{markup}");
     assert!(!tag.is_self_closing(), "{markup}");
 }
