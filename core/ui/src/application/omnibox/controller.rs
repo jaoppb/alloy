@@ -101,12 +101,17 @@ impl OmniboxController {
         if !self.state.is_focused() {
             return UiEffect::None;
         }
-        self.state.blur();
-        let text = self.state.text();
-        let Ok(destination) = self.classifier.classify(&text) else {
-            return UiEffect::ChromeDamaged;
-        };
-        UiEffect::Navigate(destination.into_url())
+        let classified = self.classifier.classify(&self.state.text());
+        match classified {
+            Ok(destination) => {
+                self.state.blur();
+                UiEffect::Navigate(destination.into_url())
+            }
+            Err(error) => {
+                self.state.mark_invalid();
+                UiEffect::SubmitRejected(error)
+            }
+        }
     }
 
     /// Routes logical editing/navigation keys to the omnibox when active.

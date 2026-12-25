@@ -69,6 +69,10 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
             UiEffect::None => {}
             UiEffect::ChromeDamaged => self.damage.record(Damage::Chrome),
             UiEffect::Navigate(url) => self.navigate(url),
+            UiEffect::SubmitRejected(error) => {
+                tracing::warn!(%error, "the address bar input was rejected");
+                self.damage.record(Damage::Chrome);
+            }
             UiEffect::FollowLink(region) => {
                 let effects = self.browsing.follow_link(region);
                 self.execute_browser(effects);

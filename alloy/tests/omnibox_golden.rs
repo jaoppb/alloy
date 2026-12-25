@@ -34,7 +34,7 @@ use network::Url;
 use ui::theme::{
     CARET_COLOR, CARET_WIDTH, CHROME_BACKGROUND_COLOR, DEFAULT_CHROME_HEIGHT, FOCUS_BORDER_COLOR,
     FOCUS_BORDER_WIDTH, FOCUS_INNER_RADIUS, INPUT_BACKGROUND_COLOR, INPUT_BOX_HEIGHT,
-    INPUT_BOX_MARGIN_X, INPUT_BOX_RADIUS, TEXT_COLOR,
+    INPUT_BOX_MARGIN_X, INPUT_BOX_RADIUS, INVALID_BORDER_COLOR, TEXT_COLOR,
 };
 use ui::{
     ChromeHeight, OmniboxPainter, OmniboxState, OmniboxTheme, Theme, compute_cursor_offset,
@@ -411,6 +411,27 @@ fn omnibox_renders_to_golden_reference() {
     let focused_frame =
         rasterize_omnibox(&focused_state, 640, Arc::clone(&provider)).expect("render focused");
     assert_matches_golden(&focused_frame, &golden_path("omnibox_focused.png"));
+}
+
+#[test]
+fn rejected_omnibox_renders_the_error_ring_to_its_golden_reference() {
+    let mut state = OmniboxState::new();
+    state.focus();
+    state.insert_text("ftp://example.com/");
+    state.mark_invalid();
+    let provider = Arc::new(deterministic_font_provider());
+
+    let mut builder = DisplayListBuilder::new();
+    paint_omnibox(&state, Px::new(640.0), &*provider, &mut builder).expect("paint invalid");
+    let list = builder.build().expect("build list");
+    let ring = list.iter().nth(1);
+    assert!(
+        matches!(ring, Some(DisplayCommand::DrawRect { color, .. }) if *color == INVALID_BORDER_COLOR),
+        "got {ring:?}"
+    );
+
+    let frame = rasterize_omnibox(&state, 640, provider).expect("render invalid");
+    assert_matches_golden(&frame, &golden_path("omnibox_invalid.png"));
 }
 
 #[test]
