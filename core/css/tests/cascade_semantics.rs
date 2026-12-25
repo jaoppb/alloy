@@ -42,6 +42,9 @@ const HOSTILE_CHAIN_BUDGET: Duration = Duration::from_secs(1);
 /// of the leaf without the expansion cap.
 const HOSTILE_CHAIN_DEPTH: usize = 30;
 
+/// Far more links than any native stack could recurse through.
+const LONG_CHAIN_LINKS: usize = 100_000;
+
 const fn au(pixels: i32) -> Au {
     Au::from_whole_px(pixels).unwrap()
 }
@@ -276,6 +279,106 @@ fn a_custom_property_substitutes_its_references_where_it_is_declared() {
         style_of(sheet, "p").width(),
         Sizing::Fixed(Length::Pixels(1.0))
     );
+}
+
+/// `--v0: var(--v1); …; --v{links - 1}: var(--v{links});` — `--v{links}` is
+/// left to the caller.
+fn linear_chain(links: usize) -> String {
+    let mut declarations = String::new();
+    for (link, next) in (1..=links).enumerate() {
+        write!(declarations, " --v{link}: var(--v{next});").unwrap();
+    }
+    declarations
+}
+
+#[test]
+fn a_hundred_thousand_link_chain_ending_undefined_leaves_the_property_unset() {
+    let sheet = format!(
+        "p {{ width: 50px }} #inner {{ {} width: var(--v0) }}",
+        linear_chain(LONG_CHAIN_LINKS)
+    );
+    assert_eq!(style_of(&sheet, "p").width(), Sizing::Auto);
+}
+
+#[test]
+fn a_hundred_thousand_link_chain_with_a_defined_leaf_resolves() {
+    let sheet = format!(
+        "#inner {{ {} --v{LONG_CHAIN_LINKS}: 7px; width: var(--v0) }}",
+        linear_chain(LONG_CHAIN_LINKS)
+    );
+    assert_eq!(
+        style_of(&sheet, "p").width(),
+        Sizing::Fixed(Length::Pixels(7.0))
+    );
+}
+
+#[test]
+fn a_hundred_thousand_member_cycle_leaves_the_property_unset() {
+    let sheet = format!(
+        "p {{ width: 50px }} #inner {{ {} --v{LONG_CHAIN_LINKS}: var(--v0); width: var(--v0) }}",
+        linear_chain(LONG_CHAIN_LINKS)
+    );
+    assert_eq!(style_of(&sheet, "p").width(), Sizing::Auto);
+}
+
+/// Nesting that would overflow this thread's stack if substitution recursed.
+/// The parser refuses such a sheet, but the public API takes any string.
+#[test]
+fn deeply_nested_fallbacks_substitute_on_a_small_stack() {
+    const LEVELS: usize = 2_000;
+    let value = format!(
+        "{}5px{}",
+        "var(--missing, ".repeat(LEVELS),
+        ")".repeat(LEVELS)
+    );
+    let substituted = std::thread::Builder::new()
+        .stack_size(64 * 1024)
+        .spawn(move || substitute_variables(&value, &CustomPropertiesMap::new()))
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(substituted, Ok("5px".to_owned()));
+}
+
+/// `--big` holds 64 000 bytes, and each of the `aliases` copies them.
+fn aliases_of_a_large_value(aliases: usize) -> String {
+    let large = "a".repeat(64_000);
+    let mut declarations = format!("--big: {large};");
+    for alias in 0..aliases {
+        write!(declarations, " --alias{alias}: var(--big);").unwrap();
+    }
+    declarations
+}
+
+/// 4 MiB holds 65 copies of 64 000 bytes, not 66.
+#[test]
+fn an_element_within_its_substitution_budget_keeps_every_value() {
+    let sheet = format!(
+        "p {{ {} --small: var(--w); --w: 7px; width: var(--small) }}",
+        aliases_of_a_large_value(65)
+    );
+    assert_eq!(
+        style_of(&sheet, "p").width(),
+        Sizing::Fixed(Length::Pixels(7.0))
+    );
+}
+
+/// Past the budget every `var()`-bearing property of the element is invalid,
+/// whichever way its name sorts; literal and inherited ones stay.
+#[test]
+fn an_element_past_its_substitution_budget_loses_every_referencing_value() {
+    let sheet = format!(
+        "div {{ --up: blue }} p {{ {} --aaa: var(--w); --zzz: var(--w); --w: 7px; --lit: red; \
+         width: var(--aaa, 1px); height: var(--zzz, 2px); color: var(--lit) }} \
+         span {{ color: var(--up) }}",
+        aliases_of_a_large_value(66)
+    );
+    let resolved = Resolved::new(&sheet, InlineStyles::default());
+    let paragraph = resolved.style("p");
+    assert_eq!(paragraph.width(), Sizing::Fixed(Length::Pixels(1.0)));
+    assert_eq!(paragraph.height(), Sizing::Fixed(Length::Pixels(2.0)));
+    assert_eq!(paragraph.color(), RED);
+    assert_eq!(resolved.style("span").color(), BLUE);
 }
 
 #[test]

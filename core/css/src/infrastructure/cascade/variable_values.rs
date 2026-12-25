@@ -5,14 +5,15 @@
 //! [`cascade_custom_properties`] — the per-element step the cascade
 //! (`author_rules.rs`) runs before any ordinary declaration is applied.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use crate::domain::computed::variables::{
     CustomPropertiesMap, VariableError, VariableName, VariableValue,
 };
 use crate::domain::declaration::{Declaration, DeclarationBlock, DeclarationValue};
-use crate::infrastructure::cascade::variable_cycles::CyclicVariables;
+use crate::infrastructure::cascade::variable_substitution::{Substitution, SubstitutionBudget};
 
 /// The most text one `var()` substitution may produce: 64 KiB.
 ///
@@ -21,6 +22,13 @@ use crate::infrastructure::cascade::variable_cycles::CyclicVariables;
 /// instead of allocating `2^30` copies. CSS Variables L1 §3 lets a user agent
 /// treat such a value as invalid at computed-value time.
 pub const MAX_SUBSTITUTED_BYTES: usize = 65_536;
+
+/// The most substituted custom-property text one element may keep: 4 MiB.
+///
+/// [`MAX_SUBSTITUTED_BYTES`] bounds each value, not their number: a hundred
+/// thousand properties aliasing one large value would still hold gigabytes.
+/// Literal and inherited values are not counted, as they copy no expansion.
+const MAX_ELEMENT_SUBSTITUTED_BYTES: usize = 4 * 1024 * 1024;
 
 /// The text that opens a `var()` reference in a declaration value, rebuilt
 /// from its tokens (`Token::Function("var")` prints as `var(`).
@@ -122,7 +130,12 @@ pub fn resolve_variable(
     name: &VariableName,
     map: &CustomPropertiesMap,
 ) -> Result<String, VariableError> {
-    Substitution::new(map, [name]).resolve_variable(name)
+    let mut substitution = Substitution::new(map, [name]);
+    substitution.settle(name)?;
+    substitution
+        .lookup(name)
+        .map(Cow::into_owned)
+        .map_err(|failure| substitution.error(failure))
 }
 
 /// Checks whether a variable participates in a reference cycle.
@@ -147,7 +160,14 @@ pub fn substitute_variables(
     map: &CustomPropertiesMap,
 ) -> Result<String, VariableError> {
     let roots: Vec<VariableName> = referenced_variables(declaration_value).collect();
-    Substitution::new(map, &roots).substitute(declaration_value)
+    let mut substitution = Substitution::new(map, &roots);
+    for root in &roots {
+        substitution.settle(root)?;
+    }
+    substitution
+        .expand(declaration_value)
+        .map(Cow::into_owned)
+        .map_err(|failure| substitution.error(failure))
 }
 
 /// Substitutes `var(...)` references in a [`DeclarationValue`].
@@ -202,7 +222,9 @@ impl CustomPropertyKeyword {
 /// A locally declared value whose substitution fails (undefined without a
 /// fallback, a cycle, the expansion cap) is invalid at computed-value time and
 /// computes to the guaranteed-invalid value — it is removed from the map
-/// (CSS Variables L1 §2.3, §3). An element that declares no custom property
+/// (CSS Variables L1 §2.3, §3). When the element's substituted values together
+/// outgrow [`MAX_ELEMENT_SUBSTITUTED_BYTES`], every `var()`-bearing one it
+/// declares is invalid, so which survive never depends on how the names sort. An element that declares no custom property
 /// shares its parent's map rather than copying it; one that does copies only
 /// the map's entries, whose names and values are shared, never their text.
 #[must_use]
@@ -265,150 +287,48 @@ fn computed_custom_properties(
     mut specified: CustomPropertiesMap,
     local_names: &BTreeSet<VariableName>,
 ) -> CustomPropertiesMap {
-    let mut substitution = Substitution::new(&specified, local_names);
-    let resolutions: Vec<(VariableName, Result<String, VariableError>)> = local_names
+    let referencing: Vec<VariableName> = local_names
         .iter()
         .filter(|name| specified.get(name).is_some_and(VariableValue::contains_var))
-        .map(|name| (name.clone(), substitution.resolve_variable(name)))
+        .cloned()
         .collect();
-    for (name, resolution) in resolutions {
-        record_resolution(&mut specified, name, resolution);
+    let computed = substituted_values(&specified, &referencing);
+    for name in &referencing {
+        specified.remove(name);
+    }
+    for (name, value) in computed {
+        specified.set(name, value);
     }
     specified
 }
 
-fn record_resolution(
-    computed: &mut CustomPropertiesMap,
-    name: VariableName,
-    resolution: Result<String, VariableError>,
-) {
-    match resolution {
-        Ok(text) => computed.set(name, VariableValue::new(&text)),
-        Err(error) => {
-            tracing::debug!(variable = %name, %error, "custom property is invalid at computed-value time");
-            computed.remove(&name);
-        }
+/// The substituted value of each of `names` that has one — none at all when
+/// together they outgrow the element's budget.
+fn substituted_values(
+    specified: &CustomPropertiesMap,
+    names: &[VariableName],
+) -> Vec<(VariableName, VariableValue)> {
+    let budget = SubstitutionBudget::of(MAX_ELEMENT_SUBSTITUTED_BYTES);
+    let mut substitution = Substitution::new(specified, names).within(budget);
+    if let Err(error) = names.iter().try_for_each(|name| substitution.settle(name)) {
+        tracing::debug!(%error, "the element's custom properties are invalid at computed-value time");
+        return Vec::new();
     }
+    names
+        .iter()
+        .filter_map(|name| substituted_value(&substitution, name))
+        .collect()
 }
 
-/// One substitution run over one [`CustomPropertiesMap`].
-///
-/// `resolved` memoizes every variable this run has already resolved, so a
-/// variable referenced many times is expanded once; `stack` is the chain of
-/// variables currently being expanded, which is what detects a cycle as it is
-/// walked; `cyclic` names every variable on a cycle up front, so one whose
-/// cycle a fallback would hide is still invalid. Every append is checked
-/// against [`MAX_SUBSTITUTED_BYTES`], so even a chain whose every link
-/// doubles its predecessor fails after a bounded amount of work.
-struct Substitution<'map> {
-    map: &'map CustomPropertiesMap,
-    resolved: BTreeMap<VariableName, Result<String, VariableError>>,
-    stack: Vec<VariableName>,
-    cyclic: CyclicVariables,
-}
-
-impl<'map> Substitution<'map> {
-    /// A run over `map` that will start from `roots` — the variables whose
-    /// cycles it needs to know about.
-    fn new<'roots>(
-        map: &'map CustomPropertiesMap,
-        roots: impl IntoIterator<Item = &'roots VariableName>,
-    ) -> Self {
-        Self {
-            map,
-            resolved: BTreeMap::new(),
-            stack: Vec::new(),
-            cyclic: CyclicVariables::reachable_from(map, roots),
-        }
-    }
-
-    fn resolve_variable(&mut self, name: &VariableName) -> Result<String, VariableError> {
-        if let Some(memoized) = self.resolved.get(name) {
-            return memoized.clone();
-        }
-        check_cycle(&self.stack, name)?;
-        let Some(raw_value) = self.map.get(name) else {
-            return Err(VariableError::UndefinedVariable(name.as_str().to_owned()));
-        };
-        self.stack.push(name.clone());
-        let substituted = self.substitute(raw_value.as_str());
-        self.stack.pop();
-        let resolution = self.invalid_when_cyclic(name, substituted);
-        self.resolved.insert(name.clone(), resolution.clone());
-        resolution
-    }
-
-    /// `resolution`, unless `name` is on a cycle: then it is invalid (CSS
-    /// Variables L1 §2.3) even when a fallback on the way produced text.
-    fn invalid_when_cyclic(
-        &self,
-        name: &VariableName,
-        resolution: Result<String, VariableError>,
-    ) -> Result<String, VariableError> {
-        if let Err(VariableError::CycleDetected(path)) = resolution {
-            return Err(VariableError::CycleDetected(path));
-        }
-        let Some(cycle) = self.cyclic.cycle_through(name) else {
-            return resolution;
-        };
-        Err(VariableError::CycleDetected(cycle))
-    }
-
-    fn substitute(&mut self, input: &str) -> Result<String, VariableError> {
-        let mut cursor: usize = 0;
-        let mut output = String::new();
-        let mut scanner = VarCallScanner::new(input);
-        while let Some(var_start) = scanner.find_next_from(cursor) {
-            append_bounded(
-                &mut output,
-                input.get(cursor..var_start).unwrap_or_default(),
-            )?;
-            let advance_by = self.substitute_call_at(input, var_start, &mut output)?;
-            cursor = var_start.saturating_add(advance_by);
-        }
-        append_bounded(&mut output, input.get(cursor..).unwrap_or_default())?;
-        Ok(output)
-    }
-
-    /// Expands the `var(...)` starting at `var_start` into `output`, answering
-    /// how many bytes of `input` it spanned.
-    fn substitute_call_at(
-        &mut self,
-        input: &str,
-        var_start: usize,
-        output: &mut String,
-    ) -> Result<usize, VariableError> {
-        let arguments_start = var_start.saturating_add(VAR_FUNCTION_OPENING.len());
-        let Some(after_var) = input.get(arguments_start..) else {
-            return Err(VariableError::MalformedVarFunction(
-                "truncated `var(`".to_owned(),
-            ));
-        };
-        let Some(relative_close) = find_matching_close_paren(after_var) else {
-            return Err(VariableError::MalformedVarFunction(
-                "unclosed `var()`".to_owned(),
-            ));
-        };
-        let arguments_slice = after_var.get(..relative_close).unwrap_or_default();
-        let (name_part, fallback_part) = split_var_arguments(arguments_slice);
-        let resolved = self.resolve_call(name_part, fallback_part)?;
-        append_bounded(output, &resolved)?;
-        Ok(relative_close.saturating_add(VAR_FUNCTION_OPENING.len().saturating_add(1)))
-    }
-
-    /// `var(name)` or `var(name, fallback)`: the variable's value, else the
-    /// fallback substituted in turn, else the variable's own error.
-    fn resolve_call(
-        &mut self,
-        name_text: &str,
-        fallback: Option<&str>,
-    ) -> Result<String, VariableError> {
-        let variable_name = VariableName::parse(name_text)?;
-        let resolution = self.resolve_variable(&variable_name);
-        match (resolution, fallback) {
-            (Ok(value), _) => Ok(value),
-            (Err(error), None) => Err(error),
-            (Err(_), Some(fallback_text)) => self.substitute(fallback_text),
+fn substituted_value(
+    substitution: &Substitution<'_>,
+    name: &VariableName,
+) -> Option<(VariableName, VariableValue)> {
+    match substitution.lookup(name) {
+        Ok(text) => Some((name.clone(), VariableValue::new(&text))),
+        Err(failure) => {
+            tracing::debug!(variable = %name, ?failure, "custom property is invalid at computed-value time");
+            None
         }
     }
 }
@@ -437,34 +357,6 @@ fn variable_named_at(value: &str, arguments_start: usize) -> Option<VariableName
     VariableName::new(name_part)
 }
 
-/// Appends `text` to `output` unless that would push it past
-/// [`MAX_SUBSTITUTED_BYTES`].
-fn append_bounded(output: &mut String, text: &str) -> Result<(), VariableError> {
-    if output.len().saturating_add(text.len()) > MAX_SUBSTITUTED_BYTES {
-        return Err(VariableError::ExpansionLimit {
-            limit_bytes: MAX_SUBSTITUTED_BYTES,
-        });
-    }
-    output.push_str(text);
-    Ok(())
-}
-
-fn check_cycle(stack: &[VariableName], target: &VariableName) -> Result<(), VariableError> {
-    if stack.contains(target) {
-        let cycle = build_cycle_path(stack, target);
-        return Err(VariableError::CycleDetected(cycle));
-    }
-    Ok(())
-}
-
-fn build_cycle_path(stack: &[VariableName], target: &VariableName) -> Vec<String> {
-    let start_index = stack.iter().position(|item| item == target).unwrap_or(0);
-    let slice = stack.get(start_index..).unwrap_or_default();
-    let mut path: Vec<String> = slice.iter().map(|item| item.as_str().to_owned()).collect();
-    path.push(target.as_str().to_owned());
-    path
-}
-
 fn split_var_arguments(arguments_text: &str) -> (&str, Option<&str>) {
     let Some(split_index) = find_argument_split(arguments_text) else {
         return (arguments_text.trim(), None);
@@ -476,19 +368,57 @@ fn split_var_arguments(arguments_text: &str) -> (&str, Option<&str>) {
     (name_part, Some(fallback_part))
 }
 
-struct VarCallScanner<'a> {
+/// One `var()` call, and the text before it since the previous one.
+pub(super) struct VarCall<'a> {
+    pub(super) preceding: &'a str,
+    pub(super) name: &'a str,
+    pub(super) fallback: Option<&'a str>,
+}
+
+/// The `var()` calls of one value or fallback, outside its strings.
+pub(super) struct VarCallScanner<'a> {
     slice: &'a str,
+    /// Where the text not yet handed out starts.
+    cursor: usize,
     in_single_quote: bool,
     in_double_quote: bool,
 }
 
 impl<'a> VarCallScanner<'a> {
-    const fn new(slice: &'a str) -> Self {
+    pub(super) const fn new(slice: &'a str) -> Self {
         Self {
             slice,
+            cursor: 0,
             in_single_quote: false,
             in_double_quote: false,
         }
+    }
+
+    /// The next call, or `None` when only [`rest`](Self::rest) is left.
+    pub(super) fn next_call(&mut self) -> Result<Option<VarCall<'a>>, VariableError> {
+        let Some(var_start) = self.find_next_from(self.cursor) else {
+            return Ok(None);
+        };
+        let arguments_start = var_start.saturating_add(VAR_FUNCTION_OPENING.len());
+        let after_var = self
+            .slice
+            .get(arguments_start..)
+            .ok_or_else(|| VariableError::MalformedVarFunction("truncated `var(`".to_owned()))?;
+        let close = find_matching_close_paren(after_var)
+            .ok_or_else(|| VariableError::MalformedVarFunction("unclosed `var()`".to_owned()))?;
+        let (name, fallback) = split_var_arguments(after_var.get(..close).unwrap_or_default());
+        let preceding = self.slice.get(self.cursor..var_start).unwrap_or_default();
+        self.cursor = arguments_start.saturating_add(close).saturating_add(1);
+        Ok(Some(VarCall {
+            preceding,
+            name,
+            fallback,
+        }))
+    }
+
+    /// The text after the last call handed out.
+    pub(super) fn rest(&self) -> &'a str {
+        self.slice.get(self.cursor..).unwrap_or_default()
     }
 
     fn find_next_from(&mut self, start_from: usize) -> Option<usize> {
