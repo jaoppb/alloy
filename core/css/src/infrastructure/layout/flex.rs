@@ -8,6 +8,11 @@
 //! "used main size" and stretch's "used cross size" are both, mechanically,
 //! just a forced content width or height).
 //!
+//! A naive stretch lays every item out twice, which is `2^n` layouts for `n`
+//! nested containers (issue #165). So the second layout is skipped when it
+//! could not differ from the first, and the first is remembered for the next
+//! time an ancestor's stretch asks for it again.
+//!
 //! Three simplifications are declared here and belong as lines in
 //! `core/css/tests/data/MANIFEST.md`, pre-approved by the v0.5 B4 handoff as an
 //! explicit relief valve rather than a silent cut:
@@ -35,9 +40,11 @@
 use graphics::{Au, Point, Px};
 
 use crate::application::ports::TextMeasurer;
+use crate::domain::computed::display::Display;
 use crate::domain::computed::flex::{
     AlignContent, AlignItems, FlexDirection, FlexFactor, FlexStyle, FlexWrap, JustifyContent,
 };
+use crate::domain::computed::position::PositionType;
 use crate::domain::computed::sizing::{BoxSizing, Sizing};
 use crate::domain::computed::style::ComputedStyle;
 use crate::domain::dom_snapshot::SnapshotId;
@@ -47,7 +54,7 @@ use crate::domain::styled_tree::StyledNode;
 use crate::infrastructure::layout::block::layout_box;
 use crate::infrastructure::layout::box_model::{self, BoxMetrics};
 use crate::infrastructure::layout::context::{
-    BlockInput, BlockResult, ContainingBlock, ContentFlow, LayoutContext,
+    BlockInput, BlockResult, ContainingBlock, ContainingHeight, ContentFlow, ItemKey, LayoutContext,
 };
 use crate::infrastructure::layout::fragment::Fragments;
 
@@ -434,7 +441,7 @@ fn layout_line_pass_a<M: TextMeasurer>(
             flex_ctx.input.nested(flex_ctx.inner, flex_ctx.font_size),
             main_size,
         );
-        let result = layout_box(flex_ctx.context, item.id, child_input)?;
+        let result = layout_remembered(flex_ctx.context, item.id, child_input)?;
         cross_size = cross_size.larger(flex_ctx.axis.outer_cross(&result));
         main_extent = main_extent.larger(main_origin.saturating_add(border_main));
         entries.push(Entry {
@@ -455,6 +462,38 @@ fn layout_line_pass_a<M: TextMeasurer>(
         },
         main_extent,
     })
+}
+
+/// [`layout_box`] for one item's first pass, remembered: computing it again at
+/// every level of nested stretches is what made the cost exponential.
+fn layout_remembered<M: TextMeasurer>(
+    context: &LayoutContext<'_, M>,
+    id: SnapshotId,
+    input: BlockInput,
+) -> Result<BlockResult, CssError> {
+    let height = if has_percentage_offset(context.node(id)?.style()) {
+        ContainingHeight::Read
+    } else {
+        ContainingHeight::Ignored
+    };
+    let key = ItemKey::new(id, input, height);
+    if let Some(result) = context.remembered_item(key) {
+        return Ok(result);
+    }
+    let result = layout_box(context, id, input)?;
+    context.remember_item(key, &result);
+    Ok(result)
+}
+
+/// Whether `style` offsets its box by a share of the containing block's height.
+fn has_percentage_offset(style: &ComputedStyle) -> bool {
+    let position = style.position();
+    if position.position() != PositionType::Relative {
+        return false;
+    }
+    [position.top(), position.bottom()]
+        .into_iter()
+        .any(|inset| matches!(inset, Sizing::Fixed(length) if length.is_percentage()))
 }
 
 // ---- main-axis distribution: flex-grow / flex-shrink (CSS Flexbox L1 §9.7) -
@@ -677,10 +716,10 @@ fn place_line<M: TextMeasurer>(
     for entry in line.entries {
         let effective_align = entry.item.flex.align_self().resolve(flex_ctx.align_items);
         let margin = entry.item.metrics.edges().margin();
-        let (leading_cross, trailing_cross) = if axis.is_row() {
-            (margin.top(), margin.bottom())
+        let leading_cross = if axis.is_row() {
+            margin.top()
         } else {
-            (margin.left(), margin.right())
+            margin.left()
         };
         // Stretch only overrides an item's cross size when that item's own
         // cross-size property (`height`, on a row) is `auto` — an explicit
@@ -688,27 +727,14 @@ fn place_line<M: TextMeasurer>(
         let stretch = axis.is_row()
             && matches!(effective_align, AlignItems::Stretch)
             && entry.item.metrics.height().is_none();
+        let main_origin =
+            mirror_main_origin(axis, main_extent, entry.main_origin, entry.border_main);
         let (result, cross_offset_value) = if stretch {
-            let target = cross_size
-                .saturating_sub(leading_cross)
-                .saturating_sub(trailing_cross)
-                .saturating_sub(axis.inner_cross(entry.item.metrics))
-                .larger(Au::ZERO);
-            let child_input = flex_ctx
-                .input
-                .nested(flex_ctx.inner, flex_ctx.font_size)
-                .with_forced_content_width(entry.main_size)
-                .with_forced_content_height(target);
-            (
-                layout_box(flex_ctx.context, entry.item.id, child_input)?,
-                Au::ZERO,
-            )
+            (stretch_item(flex_ctx, entry, cross_size)?, Au::ZERO)
         } else {
             let free_cross = cross_size.saturating_sub(axis.outer_cross(&entry.result));
             (entry.result, cross_offset(effective_align, free_cross))
         };
-        let main_origin =
-            mirror_main_origin(axis, main_extent, entry.main_origin, entry.border_main);
         let cross_origin = cross_start
             .saturating_add(leading_cross)
             .saturating_add(cross_offset_value);
@@ -720,6 +746,64 @@ fn place_line<M: TextMeasurer>(
         );
     }
     Ok(())
+}
+
+/// A `row` item stretched to its line's `cross_size`: its first-pass result
+/// when that already is the answer, a second layout otherwise.
+fn stretch_item<M: TextMeasurer>(
+    flex_ctx: FlexContext<'_, M>,
+    entry: Entry,
+    cross_size: Au,
+) -> Result<BlockResult, CssError> {
+    let metrics = entry.item.metrics;
+    let margin = metrics.edges().margin();
+    let inner_cross = flex_ctx.axis.inner_cross(metrics);
+    let target = cross_size
+        .saturating_sub(margin.vertical())
+        .saturating_sub(inner_cross)
+        .larger(Au::ZERO);
+    let same_height = entry.result.height() == target.saturating_add(inner_cross);
+    if same_height && !reads_definite_height(flex_ctx.context, entry.item.id)? {
+        return Ok(entry.result);
+    }
+    let child_input = flex_ctx
+        .input
+        .nested(flex_ctx.inner, flex_ctx.font_size)
+        .with_forced_content_width(entry.main_size)
+        .with_forced_content_height(target);
+    layout_box(flex_ctx.context, entry.item.id, child_input)
+}
+
+/// Whether making the item's height definite can change its layout even at the
+/// same height: a `column` container then grows, shrinks and wraps its items
+/// against it, and percentage offsets resolve against it.
+fn reads_definite_height<M: TextMeasurer>(
+    context: &LayoutContext<'_, M>,
+    id: SnapshotId,
+) -> Result<bool, CssError> {
+    let node = context.node(id)?;
+    let style = node.style();
+    let column = style.display() == Display::Flex && !Axis::new(style.flex().direction()).is_row();
+    Ok(column || offsets_against(context, node)?)
+}
+
+/// Whether a box with `node`'s content box as its containing block has a
+/// percentage offset — inline boxes pass that containing block on.
+fn offsets_against<M: TextMeasurer>(
+    context: &LayoutContext<'_, M>,
+    node: &StyledNode,
+) -> Result<bool, CssError> {
+    for id in node.children().iter() {
+        let child = context.node(id)?;
+        if has_percentage_offset(child.style()) {
+            return Ok(true);
+        }
+        let inline = child.style().display() == Display::Inline && !child.is_atomic_inline();
+        if inline && offsets_against(context, child)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn cross_offset(align: AlignItems, free_cross: Au) -> Au {
