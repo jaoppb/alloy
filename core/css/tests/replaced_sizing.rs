@@ -571,3 +571,88 @@ fn natural_sizes_port_accepts_borrowed_and_arc_adapters() {
         arced.fragments_of(img).next().unwrap().content().size()
     );
 }
+
+// ---- replaced flex items (issue #441) ----------------------------------------
+
+fn flex_image(style: &str, image: &str) -> Laid {
+    let body = format!("<div style=\"display:flex;{style}\"><img style=\"{image}\"></div>");
+    let resources = Resources::default().with("img", loaded(200, 100));
+    Laid::with_resources(&body, resources)
+}
+
+#[test]
+fn an_image_item_takes_its_natural_size() {
+    let laid = flex_image("align-items:flex-start", "");
+
+    assert_eq!(laid.content_px("img"), (200, 100));
+}
+
+#[test]
+fn a_shrunk_image_item_keeps_its_ratio() {
+    let laid = flex_image("width:100px;align-items:flex-start", "min-width:0");
+
+    assert_eq!(laid.content_px("img"), (100, 50));
+}
+
+#[test]
+fn an_image_item_does_not_shrink_below_its_natural_width() {
+    let laid = flex_image("width:100px;align-items:flex-start", "");
+
+    assert_eq!(laid.content_px("img"), (200, 100));
+}
+
+#[test]
+fn an_image_item_stretches_to_the_line_like_any_item() {
+    let laid = flex_image("height:300px", "");
+
+    assert_eq!(laid.content_px("img"), (200, 300));
+}
+
+#[test]
+fn a_column_image_item_follows_its_alignment() {
+    let start = flex_image(
+        "flex-direction:column;align-items:flex-start;width:400px",
+        "",
+    );
+    let stretched = flex_image("flex-direction:column;width:400px", "");
+
+    assert_eq!(start.content_px("img"), (200, 100));
+    assert_eq!(stretched.content_px("img"), (400, 200));
+}
+
+#[test]
+fn an_item_holding_an_image_is_as_wide_as_the_image() {
+    let resources = Resources::default().with("img", loaded(200, 100));
+    let laid = Laid::with_resources(
+        "<div style=display:flex><div><img></div><section></section></div>",
+        resources,
+    );
+
+    assert_eq!(laid.content_px("img"), (200, 100));
+    assert_eq!(laid.box_of("section").content().min_x(), px(200));
+}
+
+#[test]
+fn an_image_wider_than_its_row_shrinks_to_it() {
+    let laid = flex_image("width:100px;align-items:flex-start", "width:400px");
+
+    assert_eq!(laid.content_px("img").0, 200);
+}
+
+#[test]
+fn a_percentage_width_image_keeps_its_natural_size_as_its_minimum() {
+    let body = "<div style=\"display:flex;width:300px;align-items:flex-start\">\
+                <img style=\"width:50%\"><div style=\"width:600px;min-width:600px\"></div></div>";
+    let laid = Laid::with_resources(body, Resources::default().with("img", loaded(30, 20)));
+
+    assert_eq!(laid.content_px("img").0, 30);
+}
+
+#[test]
+fn a_column_image_item_shrinks_past_its_declared_height_to_its_natural_one() {
+    let body = "<div style=\"display:flex;flex-direction:column;height:60px;align-items:flex-start\">\
+                <img style=\"height:120px\"></div>";
+    let laid = Laid::with_resources(body, Resources::default().with("img", loaded(30, 20)));
+
+    assert_eq!(laid.content_px("img").1, 60);
+}

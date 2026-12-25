@@ -166,7 +166,13 @@ pub mod infrastructure;
 /// flex container wraps each contiguous run of text in one anonymous item sized
 /// by its content, and drops a run of nothing but white space. `PRD-007` §6
 /// carries the migration note.
-pub const PORT_SCHEMA_VERSION: u32 = 21;
+///
+/// `22` changes layout behaviour, not signatures (issue #441): a flex item with
+/// no size of its own is as large as its content, no flex item shrinks below
+/// its automatic minimum unless `min-width` / `min-height` or `overflow` says
+/// so, and shrink-to-fit reads intrinsic widths. `PRD-007` §6 carries the
+/// migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 22;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///

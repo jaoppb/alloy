@@ -157,6 +157,17 @@ fn nested_flex_containers_lay_out_at_any_depth() {
 }
 
 #[test]
+fn flex_containers_and_inline_blocks_nested_in_each_other_lay_out_at_any_depth() {
+    assert_every_level_has_a_box(&[
+        Level::InlineBlock,
+        Level::FlexRow,
+        Level::InlineBlock,
+        Level::FlexColumn,
+        Level::Block,
+    ]);
+}
+
+#[test]
 fn offsets_accumulate_once_per_level() {
     let tree = nested(&[("div", "position:relative; left:1px")], 1_000);
     let dom = snapshot(&tree, tree.document());

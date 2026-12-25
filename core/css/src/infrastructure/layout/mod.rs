@@ -8,8 +8,9 @@
 //! explicit stack that lays boxes out without recursion, issue #167),
 //! [`fragment`]
 //! (a laid-out box before it knows where it is), [`inline`] (line boxes and
-//! text), [`flex`] (CSS Flexbox L1) and [`replaced`] (a replaced element's
-//! own box, issue #83).
+//! text), [`flex`] (CSS Flexbox L1), [`intrinsic`] (min-content and
+//! max-content widths) and [`replaced`] (a replaced element's own box,
+//! issue #83).
 
 mod box_model;
 mod context;
@@ -18,6 +19,7 @@ mod flex;
 mod flex_children;
 mod fragment;
 mod inline;
+mod intrinsic;
 mod margin_collapse;
 mod replaced;
 

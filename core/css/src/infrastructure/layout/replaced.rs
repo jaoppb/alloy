@@ -10,7 +10,6 @@ use crate::application::ports::TextMeasurer;
 use crate::domain::computed::intrinsic::IntrinsicSize;
 use crate::domain::replaced::{DeclaredSize, ReplacedElement, ReplacedResource, UsedSize};
 use crate::domain::styled_tree::StyledNode;
-use crate::infrastructure::layout::box_model::BoxMetrics;
 use crate::infrastructure::layout::context::LayoutContext;
 
 /// A replaced element's box: its used content size and what it reports about
@@ -69,16 +68,17 @@ impl OwnBox {
         matches!(self, Self::Replaced(..))
     }
 
-    /// The replaced box under `metrics`, or `None` for a box laid out from
-    /// content (its own or its `alt` text).
-    pub fn replaced_box(self, metrics: BoxMetrics) -> Option<ReplacedBox> {
+    /// The replaced box sized under `sizes`, or `None` for a box laid out from
+    /// content (its own or its `alt` text). `authored` — what the author
+    /// declared, without any size a container forces — decides whether a
+    /// loading resource can still change the box.
+    pub fn replaced_box(self, sizes: DeclaredSize, authored: DeclaredSize) -> Option<ReplacedBox> {
         let Self::Replaced(replaced, resource) = self else {
             return None;
         };
-        let declared = DeclaredSize::new(metrics.width(), metrics.height());
         Some(ReplacedBox {
-            size: replaced.used_size(resource, declared),
-            marker: marker_for(resource, declared),
+            size: replaced.used_size(resource, sizes),
+            marker: marker_for(resource, authored),
         })
     }
 }

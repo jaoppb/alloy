@@ -187,15 +187,14 @@ included by construction even though nothing sources it yet.
 ### Flexbox simplifications (B4)
 
 The Flexbox algorithm (`core/css/src/infrastructure/layout/flex.rs`) is deliberately not the full CSS Flexbox L1 §9
-algorithm. Four cuts, each pre-approved by the v0.5 B4 handoff as an explicit relief valve rather than a silent
+algorithm. Three cuts, each pre-approved by the v0.5 B4 handoff as an explicit relief valve rather than a silent
 shrinkage:
 
 | gap                                                                                                    | behaviour instead                                                                                                                                                                  | tracked for |
 | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| multi-line wrapping needs an intrinsic-sizing pass to size a `column` container with an auto main size | `flex-wrap: wrap` / `wrap-reverse` only break lines when the main axis has a **definite** size to overflow against; an auto-sized `column` container never wraps                   | v0.7        |
+| multi-line wrapping of a `column` container with an auto main size                                     | `flex-wrap: wrap` / `wrap-reverse` only break lines when the main axis has a **definite** size to overflow against; an auto-sized `column` container never wraps                   | v0.7        |
 | no first-baseline-of-line algorithm                                                                    | `align-items: baseline` / `align-self: baseline` behave like `flex-start`                                                                                                          | v0.7        |
-| no shrink-to-fit (min/max-content) intrinsic sizing pass                                               | an element item with both `flex-basis: auto` and an `auto` own main-size property gets a hypothetical main size of `0` instead of a content-based measurement (an anonymous text item is measured, #234)                              | v0.7        |
-| same missing shrink-to-fit pass, on the cross axis                                                     | in a `column` container, a non-`stretch` item with an `auto` own width still fills the cross axis exactly as `stretch` would; an item with an explicit `width` positions correctly | v0.7        |
+| intrinsic widths of a flex container are not the full flex-fraction algorithm (CSS Flexbox L1 §9.9) | a row adds up its items' widths (a wrapping row takes its widest item at min-content), a column takes the widest; a percentage `width` counts as `auto` and percentage edges as zero | v0.7 |
 
 ### Inline formatting simplifications
 
@@ -209,7 +208,6 @@ kept inline-level unless `display: none`) ends its line, and holds a strut-high 
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
 | an inline box's own `margin`, `border` and `padding` (CSS 2.1 §10.3.1, §10.6.1)                                                                                       | an inline box's fragments are the bounds of its content; its edges are not laid out                                                                                              | v0.7        |
 | `text-align: justify` spacing in paint                                                                                                                                | layout widens a justified line's gaps, but a text fragment carries its text at natural spacing, so paint draws the words bunched at the line start inside the justified fragment | v0.7        |
-| shrink-to-fit width of an `inline-block` whose content holds a block-level box — directly, or through a block-in-inline split such as `<a><div>card</div></a>` (#135) | the block is measured at the full available width, so the `inline-block` fills it instead of shrinking to its content (no min/max-content pass)                                  | v0.7        |
 | a `<br>` that is a flex item (WHATWG HTML §15.3.4)                                                                                                                    | blockified like any empty inline: an empty item, no break                                                                                                                        | v0.7        |
 
 ### Font simplifications (fonts increment)
@@ -288,8 +286,8 @@ is laid out as that text.
 | `srcset` / `sizes`, image density                                   | one image pixel is one CSS pixel                                                                           | v0.7        |
 | clipping an `alt` text to a sized box; the broken-image icon        | a long `alt` overflows the box the `width` / `height` give it; an unavailable image without `alt` is empty | v0.7        |
 | `min-width` / `max-width` constraints on the natural size (§10.4)   | not applied to a replaced box                                                                              | v0.7        |
+| an image stretched in a `row` with a definite height (CSS Flexbox L1 §9.2 step 3) | its main size stays the natural width; the ratio is not applied to the stretched height | v0.7 |
 | a natural ratio with no natural size (an SVG with only a `viewBox`) | the default object size                                                                                    | v0.7        |
-| a replaced flex item's content-based main size (CSS Flexbox L1 §9.2) and its ratio under a forced main size | an `auto` main size is 0 (no flex item gets a content-based one yet), and the cross size follows the declared width, not the forced one | v0.7        |
 | an `<object>` with no usable resource represents its children (HTML §15.4.6) | an unavailable `<object>` takes the 300×150 default object size and its fallback content is not laid out | v0.7        |
 
 ### UA sheet rules the cascade cannot express yet

@@ -18,8 +18,9 @@ use crate::domain::error::{CssError, CssStage};
 use crate::infrastructure::layout::block::BoxFrame;
 use crate::infrastructure::layout::box_model;
 use crate::infrastructure::layout::context::{
-    BlockInput, BlockResult, ContainingHeight, FittedWidth, ItemKey, LayoutContext,
+    BlockInput, BlockResult, ContainingHeight, ItemKey, LayoutContext,
 };
+use crate::infrastructure::layout::intrinsic::WidthsFrame;
 use crate::infrastructure::layout::replaced::OwnBox;
 
 /// A box a frame needs laid out before it can go on.
@@ -32,6 +33,10 @@ pub enum Request {
     Remembered(SnapshotId, BlockInput),
     /// An atomic inline, shrink-to-fit when its `width` is `auto`.
     InlineBlock(SnapshotId, BlockInput),
+    /// The intrinsic widths of a box whose parent is set at the given font
+    /// size. The answer is [`LayoutContext::widths`], not a laid-out box, so
+    /// the asking frame is resumed with none.
+    Widths(SnapshotId, Au),
 }
 
 /// What resuming a frame produced.
@@ -43,6 +48,7 @@ pub enum Step<T> {
 enum Frame<'tree, M> {
     Box(Box<BoxFrame<'tree, M>>, Option<ItemKey>),
     Fit(FitFrame),
+    Widths(Box<WidthsFrame>),
 }
 
 impl<'tree, M: TextMeasurer> Frame<'tree, M> {
@@ -50,10 +56,14 @@ impl<'tree, M: TextMeasurer> Frame<'tree, M> {
         &mut self,
         context: &'tree LayoutContext<'tree, M>,
         answer: Option<BlockResult>,
-    ) -> Result<Step<BlockResult>, CssError> {
+    ) -> Result<Step<Option<BlockResult>>, CssError> {
         match self {
-            Self::Box(frame, _) => frame.resume(context, answer),
-            Self::Fit(frame) => Ok(frame.resume(context, answer)),
+            Self::Box(frame, _) => Ok(answered(frame.resume(context, answer)?)),
+            Self::Fit(frame) => Ok(answered(frame.resume(context, answer))),
+            Self::Widths(frame) => Ok(match frame.resume(context)? {
+                Step::Need(request) => Step::Need(request),
+                Step::Done(()) => Step::Done(None),
+            }),
         }
     }
 
@@ -61,6 +71,13 @@ impl<'tree, M: TextMeasurer> Frame<'tree, M> {
         if let Self::Box(_, Some(key)) = self {
             context.remember_item(*key, result);
         }
+    }
+}
+
+fn answered(step: Step<BlockResult>) -> Step<Option<BlockResult>> {
+    match step {
+        Step::Need(request) => Step::Need(request),
+        Step::Done(result) => Step::Done(Some(result)),
     }
 }
 
@@ -77,8 +94,8 @@ pub fn run<'tree, M: TextMeasurer>(
         answer = match frame.resume(context, answer.take())? {
             Step::Need(request) => open(context, &mut frames, request)?,
             Step::Done(result) => {
-                close(context, &mut frames, &result);
-                Some(result)
+                close(context, &mut frames, result.as_ref());
+                result
             }
         };
     }
@@ -96,15 +113,17 @@ fn open<'tree, M: TextMeasurer>(
         Request::Box(node, input) => push_box(context, frames, node, input, None),
         Request::Remembered(node, input) => open_remembered(context, frames, node, input),
         Request::InlineBlock(node, input) => open_inline_block(context, frames, node, input),
+        Request::Widths(node, font_size) => open_widths(context, frames, node, font_size),
     }
 }
 
 fn close<M: TextMeasurer>(
     context: &LayoutContext<'_, M>,
     frames: &mut Frames<'_, M>,
-    result: &BlockResult,
+    result: Option<&BlockResult>,
 ) {
-    if let Some(frame) = frames.pop() {
+    let frame = frames.pop();
+    if let Some((frame, result)) = frame.zip(result) {
         frame.remember(context, result);
     }
 }
@@ -150,20 +169,24 @@ pub fn has_percentage_offset(style: &ComputedStyle) -> bool {
         .any(|inset| matches!(inset, Sizing::Fixed(length) if length.is_percentage()))
 }
 
+fn open_widths<'tree, M: TextMeasurer>(
+    context: &'tree LayoutContext<'tree, M>,
+    frames: &mut Frames<'tree, M>,
+    node: SnapshotId,
+    parent_font_size: Au,
+) -> Result<Option<BlockResult>, CssError> {
+    if context.widths(node).is_none() {
+        let frame = WidthsFrame::open(context, node, parent_font_size)?;
+        frames.push(Frame::Widths(Box::new(frame)));
+    }
+    Ok(None)
+}
+
 /// Lays an atomic inline-level box out for a line: an `inline-block`, or a
 /// replaced element with `display: inline` (CSS 2.1 §9.2.2).
 ///
 /// An explicit `width` is used as-is. An `auto` width is shrink-to-fit
-/// (CSS 2.1 §10.3.9), approximated in two passes: lay the box out at the
-/// available width, measure the span its contents actually used, and lay it out
-/// again at that span. Block-level descendants with an `auto` width fill
-/// whatever they are given, so a box containing one stays at the available
-/// width — the missing intrinsic-sizing pass `flex.rs` also declares.
-///
-/// The measured width is remembered per node ([`LayoutContext::remembered_fit`])
-/// and so is each laid-out box: without that, every nesting level would lay its
-/// whole subtree out twice and `n` nested inline-blocks would cost `2^n`
-/// layouts.
+/// (CSS 2.1 §10.3.9) from the box's intrinsic widths.
 fn open_inline_block<'tree, M: TextMeasurer>(
     context: &'tree LayoutContext<'tree, M>,
     frames: &mut Frames<'tree, M>,
@@ -176,15 +199,10 @@ fn open_inline_block<'tree, M: TextMeasurer>(
         return open_remembered(context, frames, node_id, input);
     }
     let available = available_content_width(style, input)?;
-    if let Some(fitted) = context.remembered_fit(node_id, available) {
-        let input = input.with_forced_content_width(fitted);
-        return open_remembered(context, frames, node_id, input);
-    }
     frames.push(Frame::Fit(FitFrame {
         node: node_id,
         input,
         available,
-        stage: Fitting::Unmeasured,
     }));
     Ok(None)
 }
@@ -196,51 +214,26 @@ fn available_content_width(style: &ComputedStyle, input: BlockInput) -> Result<A
     Ok(metrics.content_width_within(input.containing_width()))
 }
 
-/// Shrink-to-fit in progress: the measuring pass, then the pass at the fitted
-/// width.
+/// Shrink-to-fit in progress: the widths, then the layout at the fitted one.
 struct FitFrame {
     node: SnapshotId,
     input: BlockInput,
     available: Au,
-    stage: Fitting,
-}
-
-#[derive(Clone, Copy)]
-enum Fitting {
-    Unmeasured,
-    Measuring,
-    Fitted,
 }
 
 impl FitFrame {
     fn resume<M: TextMeasurer>(
-        &mut self,
+        &self,
         context: &LayoutContext<'_, M>,
         answer: Option<BlockResult>,
     ) -> Step<BlockResult> {
-        let Some(result) = answer else {
-            self.stage = Fitting::Measuring;
-            return Step::Need(Request::Remembered(self.node, self.input));
-        };
-        if matches!(self.stage, Fitting::Fitted) {
+        if let Some(result) = answer {
             return Step::Done(result);
         }
-        self.refit(context, result)
-    }
-
-    /// The measured box is the final one when its contents already need the
-    /// whole available width.
-    fn refit<M: TextMeasurer>(
-        &mut self,
-        context: &LayoutContext<'_, M>,
-        measured: BlockResult,
-    ) -> Step<BlockResult> {
-        let fitted = measured.fitted_content_width();
-        context.remember_fit(self.node, FittedWidth::new(self.available, fitted));
-        if fitted == self.available {
-            return Step::Done(measured);
-        }
-        self.stage = Fitting::Fitted;
+        let Some(widths) = context.widths(self.node) else {
+            return Step::Need(Request::Widths(self.node, self.input.parent_font_size()));
+        };
+        let fitted = widths.fit(self.available);
         let input = self.input.with_forced_content_width(fitted);
         Step::Need(Request::Remembered(self.node, input))
     }

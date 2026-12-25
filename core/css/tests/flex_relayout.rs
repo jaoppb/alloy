@@ -275,3 +275,37 @@ fn text_beside_every_nested_row_is_measured_once_per_level() {
         laid.measures
     );
 }
+
+/// Measurements stay proportional to the depth: each level holds one glyph, so
+/// a layout that doubled per level would need millions.
+fn assert_linear(source: &str, levels: &[&str]) {
+    let mut tree = dom::DomTree::new();
+    let mut parent = tree.document();
+    for (level, kind) in levels.iter().cycle().take(LEVELS).enumerate() {
+        parent = element(&mut tree, parent, "div", &format!("level{level}"));
+        class(&mut tree, parent, kind);
+        text(&mut tree, parent, "x");
+    }
+
+    let laid = Laid::of(&tree, source);
+
+    assert!(
+        laid.measures <= 8 * LEVELS,
+        "{} measurements for {LEVELS} levels of {levels:?}",
+        laid.measures
+    );
+}
+
+const KINDS: &str = ".row { display: flex; } .column { display: flex; flex-direction: column; } \
+                     .start { display: flex; flex-direction: column; align-items: flex-start; } \
+                     .atom { display: inline-block; }";
+
+#[test]
+fn nested_content_sized_containers_are_measured_in_linear_time() {
+    assert_linear(KINDS, &["row"]);
+    assert_linear(KINDS, &["column"]);
+    assert_linear(KINDS, &["start"]);
+    assert_linear(KINDS, &["atom"]);
+    assert_linear(KINDS, &["row", "atom"]);
+    assert_linear(KINDS, &["row", "atom", "column", "start"]);
+}

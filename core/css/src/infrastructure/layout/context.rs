@@ -20,18 +20,19 @@ use crate::domain::replaced::ReplacedResource;
 use crate::domain::styled_tree::{StyledNode, StyledTree};
 use crate::domain::text::{ComputedText, TextMetrics, TextRun};
 use crate::infrastructure::layout::fragment::Fragments;
+use crate::infrastructure::layout::intrinsic::Widths;
 use crate::infrastructure::layout::margin_collapse::{CollapsedMargin, MarginFlow};
 
 /// Everything a formatting context may read: the tree it is laying out, the
 /// text measurer and the replaced elements' resources behind their ports — plus
-/// the two memos layout keeps: the shrink-to-fit widths already measured (see
-/// `driver::open_inline_block`) and the boxes already laid out for a
-/// flex container or a shrink-to-fit (see `driver`, issue #165).
+/// the two memos layout keeps: the intrinsic widths already measured
+/// (`intrinsic.rs`, issue #441) and the boxes already laid out for a flex
+/// container or a shrink-to-fit (see `driver`, issue #165).
 pub struct LayoutContext<'tree, M> {
     styled: &'tree StyledTree,
     measurer: &'tree M,
     natural_sizes: &'tree dyn NaturalSizes,
-    fits: RefCell<BTreeMap<SnapshotId, FittedWidth>>,
+    widths: RefCell<BTreeMap<SnapshotId, Widths>>,
     items: RefCell<BTreeMap<ItemKey, BlockResult>>,
 }
 
@@ -69,28 +70,6 @@ impl ItemKey {
     }
 }
 
-/// A shrink-to-fit measurement: the content width a box was offered and the
-/// width its contents turned out to need.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FittedWidth {
-    available: Au,
-    fitted: Au,
-}
-
-impl FittedWidth {
-    pub const fn new(available: Au, fitted: Au) -> Self {
-        Self { available, fitted }
-    }
-
-    /// The fitted width still holds for an offer of `available`: anything from
-    /// the fitted width up to the width measured against. Greedy line breaking
-    /// at any limit in that range produces the very same lines, because none of
-    /// them was wider than the fitted width.
-    fn holds_for(self, available: Au) -> bool {
-        self.fitted <= available && available <= self.available
-    }
-}
-
 impl<'tree, M: TextMeasurer> LayoutContext<'tree, M> {
     pub const fn new(
         styled: &'tree StyledTree,
@@ -101,27 +80,24 @@ impl<'tree, M: TextMeasurer> LayoutContext<'tree, M> {
             styled,
             measurer,
             natural_sizes,
-            fits: RefCell::new(BTreeMap::new()),
+            widths: RefCell::new(BTreeMap::new()),
             items: RefCell::new(BTreeMap::new()),
         }
     }
 
-    /// The shrink-to-fit width remembered for `node`, when it still holds for
-    /// an offer of `available`.
-    pub fn remembered_fit(&self, node: SnapshotId, available: Au) -> Option<Au> {
-        let fits = self.fits.try_borrow().ok()?;
-        let remembered = fits.get(&node)?;
-        remembered.holds_for(available).then_some(remembered.fitted)
+    /// The intrinsic widths measured for `node`.
+    pub fn widths(&self, node: SnapshotId) -> Option<Widths> {
+        let widths = self.widths.try_borrow().ok()?;
+        widths.get(&node).copied()
     }
 
-    /// Remembers the shrink-to-fit width just measured for `node`. A memo that
-    /// is momentarily borrowed is simply not updated — it is an optimisation,
-    /// never a source of truth.
-    pub fn remember_fit(&self, node: SnapshotId, fit: FittedWidth) {
-        let Ok(mut fits) = self.fits.try_borrow_mut() else {
+    /// Records what `node` measured to — how a measuring frame answers the
+    /// frame that asked for it, so no borrow is held across the two.
+    pub fn remember_widths(&self, node: SnapshotId, measured: Widths) {
+        let Ok(mut widths) = self.widths.try_borrow_mut() else {
             return;
         };
-        fits.insert(node, fit);
+        widths.insert(node, measured);
     }
 
     /// The result remembered for a flex item laid out under `key`.
@@ -270,6 +246,7 @@ pub struct BlockResult {
     bottom_margin: CollapsedMargin,
     flow: MarginFlow,
     fragments: Fragments,
+    natural_height: Au,
 }
 
 /// A border-box extent — the pair every formatting context reads back.
@@ -309,7 +286,20 @@ impl BlockResult {
             bottom_margin,
             flow,
             fragments,
+            natural_height: Au::ZERO,
         }
+    }
+
+    /// The same result recording the content height the box would have with no
+    /// declared or forced height.
+    pub const fn with_natural_height(mut self, height: Au) -> Self {
+        self.natural_height = height;
+        self
+    }
+
+    /// The content height the box's content asks for.
+    pub const fn natural_height(&self) -> Au {
+        self.natural_height
     }
 
     /// The border-box height.
@@ -347,18 +337,6 @@ impl BlockResult {
 
     pub fn into_fragments(self) -> Fragments {
         self.fragments
-    }
-
-    /// The content width this box needs to hold what was laid out inside it,
-    /// never more than the content width it was given — the "preferred width"
-    /// half of CSS 2.1 §10.3.9's shrink-to-fit, measured from a layout at the
-    /// available width instead of from a separate intrinsic-sizing pass.
-    pub fn fitted_content_width(&self) -> Au {
-        let border = self.edges.border();
-        let padding = self.edges.padding();
-        let inner = border.horizontal().saturating_add(padding.horizontal());
-        let given = self.size.width().saturating_sub(inner);
-        self.fragments.descendant_span().smaller(given)
     }
 
     /// Returns a new result with every fragment translated by `(dx, dy)`.

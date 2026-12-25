@@ -52,25 +52,6 @@ impl Fragment {
         }
     }
 
-    /// The left and right edges of this fragment's margin box.
-    const fn horizontal_extent(&self) -> Extent {
-        let margin = self.edges.margin();
-        let border = self.edges.border();
-        let padding = self.edges.padding();
-        let leading = margin
-            .left()
-            .saturating_add(border.left())
-            .saturating_add(padding.left());
-        let trailing = margin
-            .right()
-            .saturating_add(border.right())
-            .saturating_add(padding.right());
-        Extent {
-            left: self.content.min_x().saturating_sub(leading),
-            right: self.content.max_x().saturating_add(trailing),
-        }
-    }
-
     /// This fragment as a layout box, moved by `offset`.
     fn placed_at(&self, offset: Offset) -> LayoutBox {
         let origin = Point::new(
@@ -103,10 +84,6 @@ impl Fragment {
 pub struct Fragments {
     parts: Vec<Part>,
     offset: Offset,
-    /// The horizontal extent of the first fragment, and of all the others, in
-    /// the coordinates `offset` moves into.
-    first: Option<Extent>,
-    rest: Option<Extent>,
 }
 
 #[derive(Clone)]
@@ -134,36 +111,6 @@ impl Offset {
     }
 }
 
-/// A left and a right edge.
-#[derive(Clone, Copy)]
-struct Extent {
-    left: Au,
-    right: Au,
-}
-
-impl Extent {
-    const fn shifted(self, by: Au) -> Self {
-        Self {
-            left: self.left.saturating_add(by),
-            right: self.right.saturating_add(by),
-        }
-    }
-
-    const fn union(self, other: Self) -> Self {
-        Self {
-            left: self.left.smaller(other.left),
-            right: self.right.larger(other.right),
-        }
-    }
-}
-
-const fn merged(left: Option<Extent>, right: Option<Extent>) -> Option<Extent> {
-    match (left, right) {
-        (Some(left), Some(right)) => Some(left.union(right)),
-        (only, None) | (None, only) => only,
-    }
-}
-
 impl fmt::Debug for Fragments {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_struct("Fragments").finish_non_exhaustive()
@@ -178,8 +125,6 @@ impl Fragments {
                 horizontal: Au::ZERO,
                 vertical: Au::ZERO,
             },
-            first: None,
-            rest: None,
         }
     }
 
@@ -191,7 +136,6 @@ impl Fragments {
 
     pub fn push(&mut self, fragment: Fragment) {
         self.settle();
-        self.note(Some(fragment.horizontal_extent()), None);
         self.parts.push(Part::Leaf(Box::new(fragment)));
     }
 
@@ -209,18 +153,15 @@ impl Fragments {
             return;
         }
         self.settle();
-        self.note(other.first, other.rest);
         self.parts.push(Part::Run(Rc::new(other)));
     }
 
     /// Every fragment moved by `(horizontal, vertical)`.
-    pub fn translated(mut self, horizontal: Au, vertical: Au) -> Self {
+    pub const fn translated(mut self, horizontal: Au, vertical: Au) -> Self {
         self.offset = self.offset.plus(Offset {
             horizontal,
             vertical,
         });
-        self.first = self.first.map(|extent| extent.shifted(horizontal));
-        self.rest = self.rest.map(|extent| extent.shifted(horizontal));
         self
     }
 
@@ -230,26 +171,7 @@ impl Fragments {
             return;
         }
         let moved = core::mem::take(self);
-        self.first = moved.first;
-        self.rest = moved.rest;
         self.parts.push(Part::Run(Rc::new(moved)));
-    }
-
-    const fn note(&mut self, first: Option<Extent>, rest: Option<Extent>) {
-        if self.first.is_none() {
-            self.first = first;
-            self.rest = merged(self.rest, rest);
-            return;
-        }
-        self.rest = merged(self.rest, merged(first, rest));
-    }
-
-    /// How wide a span the margin boxes of every fragment **after the first**
-    /// cover — the first of a block result is the box's own fragment, the rest
-    /// are what it contains. Zero for a box with nothing inside it.
-    pub fn descendant_span(&self) -> Au {
-        self.rest
-            .map_or(Au::ZERO, |extent| extent.right.saturating_sub(extent.left))
     }
 
     /// Every fragment at its final place, in document order.
