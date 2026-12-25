@@ -110,7 +110,11 @@ impl<'run, 'tree, M: TextMeasurer> Emitter<'run, 'tree, M> {
             for child in member.children() {
                 own.absorb(bounds.get(&child));
             }
-            bounds.insert(member.node(), own);
+            // A missing entry already reads as "no lines", and a split inline box
+            // walks its members once per run (#182).
+            if !own.by_line.is_empty() {
+                bounds.insert(member.node(), own);
+            }
         }
         bounds
     }
