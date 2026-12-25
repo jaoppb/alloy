@@ -10,6 +10,11 @@ use std::time::Duration;
 
 use crate::infrastructure::deadline::Deadline;
 
+/// The most one write call hands the socket, so the deadline is looked at again
+/// between windows: macOS restarts the send timeout each time a single large
+/// write waits for room. It holds a full TLS record, so none is split.
+const WRITE_WINDOW: usize = 32 * 1024;
+
 /// A socket bounded by an exchange deadline and a per-operation idle budget.
 #[derive(Debug)]
 pub struct BoundedSocket {
@@ -49,6 +54,18 @@ impl BoundedSocket {
     }
 }
 
+/// How many of the leading `buffers` fit, whole, in one [`WRITE_WINDOW`].
+fn fitting(buffers: &[io::IoSlice<'_>]) -> usize {
+    buffers
+        .iter()
+        .scan(0_usize, |total, buffer| {
+            *total = total.saturating_add(buffer.len());
+            Some(*total)
+        })
+        .take_while(|total| *total <= WRITE_WINDOW)
+        .count()
+}
+
 /// Go on to the operation when the socket is too far gone to take a timeout.
 ///
 /// macOS refuses `setsockopt` with `EINVAL` once both directions are shut, as
@@ -77,7 +94,20 @@ impl Read for BoundedSocket {
 impl Write for BoundedSocket {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
         unless_shut_down(self.socket.set_write_timeout(Some(self.wait_budget()?)))?;
-        self.socket.write(buffer)
+        self.socket
+            .write(buffer.get(..WRITE_WINDOW).unwrap_or(buffer))
+    }
+
+    /// `rustls` sends its queued records in one vectored call; the default
+    /// would send only the first, and Nagle would hold back the next.
+    fn write_vectored(&mut self, buffers: &[io::IoSlice<'_>]) -> io::Result<usize> {
+        let whole = buffers.get(..fitting(buffers)).unwrap_or_default();
+        if whole.iter().all(|buffer| buffer.is_empty()) {
+            let first = buffers.iter().find(|buffer| !buffer.is_empty());
+            return self.write(first.map_or(&[], |buffer| &**buffer));
+        }
+        unless_shut_down(self.socket.set_write_timeout(Some(self.wait_budget()?)))?;
+        self.socket.write_vectored(whole)
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -89,11 +119,12 @@ impl Write for BoundedSocket {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use std::io::{ErrorKind, Read, Write};
+    use std::io::{ErrorKind, IoSlice, Read, Write};
     use std::net::{Shutdown, TcpListener, TcpStream};
-    use std::time::Duration;
+    use std::thread;
+    use std::time::{Duration, Instant};
 
-    use super::BoundedSocket;
+    use super::{BoundedSocket, WRITE_WINDOW};
     use crate::infrastructure::deadline::Deadline;
 
     /// A connected socket whose peer stays silent, and the peer.
@@ -116,6 +147,60 @@ mod tests {
         assert!(
             bounded.socket.read_timeout().unwrap().unwrap() <= budget + Duration::from_millis(10)
         );
+    }
+
+    /// A bounded socket with room to spare in both budgets, and its peer.
+    fn roomy_pair() -> (BoundedSocket, TcpStream) {
+        let (client, peer) = silent_pair();
+        let second = Duration::from_secs(1);
+        let bounded = BoundedSocket::new(client, Deadline::starting_now(second), second);
+        (bounded, peer)
+    }
+
+    #[test]
+    fn a_vectored_write_sends_every_buffer_at_once() {
+        let (mut bounded, _peer) = roomy_pair();
+
+        let written = bounded
+            .write_vectored(&[IoSlice::new(b"ab"), IoSlice::new(b"cd")])
+            .unwrap();
+
+        assert_eq!(written, 4);
+    }
+
+    #[test]
+    fn one_write_call_never_takes_more_than_the_window() {
+        let large = vec![0; 3 * WRITE_WINDOW];
+        let most = &large[..WRITE_WINDOW / 4 * 3];
+        let (mut bounded, _peer) = roomy_pair();
+
+        assert!(bounded.write(&large).unwrap() <= WRITE_WINDOW);
+        let several = bounded
+            .write_vectored(&[IoSlice::new(most), IoSlice::new(most)])
+            .unwrap();
+        assert!(several <= most.len(), "{several}");
+        let oversized = bounded
+            .write_vectored(&[IoSlice::new(b""), IoSlice::new(&large)])
+            .unwrap();
+        assert!((1..=WRITE_WINDOW).contains(&oversized), "{oversized}");
+    }
+
+    #[test]
+    fn a_write_to_a_peer_that_does_not_read_ends_at_the_deadline() {
+        let (client, peer) = silent_pair();
+        // Dropping the peer later keeps an unbounded write from hanging the run.
+        thread::spawn(move || {
+            thread::sleep(Duration::from_secs(5));
+            drop(peer);
+        });
+        let budget = Deadline::starting_now(Duration::from_millis(200));
+        let mut bounded = BoundedSocket::new(client, budget, Duration::from_secs(5));
+        let started = Instant::now();
+
+        let refused = bounded.write_all(&vec![0; 32 * 1024 * 1024]);
+
+        assert!(refused.is_err());
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     /// Both directions shut with bytes still buffered: the state in which
