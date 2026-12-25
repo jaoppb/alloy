@@ -707,9 +707,8 @@ textarea {
 
 /*
  * `display: block` is in §15.3.3 above. The `inset` border paints solid in its
- * `currentColor` until stroke styles rasterize (MANIFEST: border simplifications),
- * and `margin-inline: auto` is dropped until margins take `auto` (MANIFEST cut):
- * on an auto-width `hr` both resolve to 0.
+ * `currentColor` until stroke styles rasterize (MANIFEST: border
+ * simplifications).
  */
 hr {
 	color: gray;
@@ -721,8 +720,8 @@ hr {
 }
 
 /*
- * `hr[align]` needs `auto` margins and the `color` / `size` / `width` hints
- * need the attribute's value (MANIFEST cuts); this rule needs neither.
+ * The `hr[align]` hints are not written yet and the `color` / `size` / `width`
+ * hints need the attribute's value (MANIFEST cuts); this rule needs neither.
  */
 hr[color],
 hr[noshade] {

@@ -8,6 +8,7 @@
 
 use crate::application::ports::TextMeasurer;
 use crate::domain::computed::intrinsic::IntrinsicSize;
+use crate::domain::limits::SizeLimits;
 use crate::domain::replaced::{DeclaredSize, ReplacedElement, ReplacedResource, UsedSize};
 use crate::domain::styled_tree::StyledNode;
 use crate::infrastructure::layout::context::LayoutContext;
@@ -72,12 +73,17 @@ impl OwnBox {
     /// content (its own or its `alt` text). `authored` — what the author
     /// declared, without any size a container forces — decides whether a
     /// loading resource can still change the box.
-    pub fn replaced_box(self, sizes: DeclaredSize, authored: DeclaredSize) -> Option<ReplacedBox> {
+    pub fn replaced_box(
+        self,
+        sizes: DeclaredSize,
+        authored: DeclaredSize,
+        limits: SizeLimits,
+    ) -> Option<ReplacedBox> {
         let Self::Replaced(replaced, resource) = self else {
             return None;
         };
         Some(ReplacedBox {
-            size: replaced.used_size(resource, sizes),
+            size: replaced.used_size(resource, sizes, limits),
             marker: marker_for(resource, authored),
         })
     }

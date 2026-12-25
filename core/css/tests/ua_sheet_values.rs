@@ -141,7 +141,7 @@ fn a_list_nested_in_a_list_has_no_block_margins() {
     let outer = style_of("<ul id=target><li>x</li></ul>");
     assert_eq!(
         outer.margin().top(),
-        Length::Em(1.0),
+        Sizing::Fixed(Length::Em(1.0)),
         "a top-level list keeps its 1em"
     );
     for (outer_tag, inner_tag) in [("ul", "ol"), ("ol", "ul"), ("dl", "menu"), ("ul", "dl")] {
@@ -150,12 +150,12 @@ fn a_list_nested_in_a_list_has_no_block_margins() {
         ));
         assert_eq!(
             nested.margin().top(),
-            Length::Pixels(0.0),
+            Sizing::Fixed(Length::Pixels(0.0)),
             "{outer_tag} {inner_tag}"
         );
         assert_eq!(
             nested.margin().bottom(),
-            Length::Pixels(0.0),
+            Sizing::Fixed(Length::Pixels(0.0)),
             "{outer_tag} {inner_tag}"
         );
     }
@@ -456,13 +456,16 @@ fn hr_is_a_gray_inset_rule_with_half_an_em_above_and_below() {
     let margin = style.margin();
     assert_eq!(
         (margin.top(), margin.bottom()),
-        (Length::Em(0.5), Length::Em(0.5)),
+        (
+            Sizing::Fixed(Length::Em(0.5)),
+            Sizing::Fixed(Length::Em(0.5))
+        ),
         "margin-block: 0.5em"
     );
     assert_eq!(
         (margin.left(), margin.right()),
-        (Length::Pixels(0.0), Length::Pixels(0.0)),
-        "margin-inline: auto is dropped (no `auto` margins, MANIFEST cut), leaving the initial 0"
+        (Sizing::Auto, Sizing::Auto),
+        "margin-inline: auto"
     );
     let overflow = style.overflow();
     assert_eq!(

@@ -24,7 +24,7 @@ pub mod visibility;
 pub mod visual;
 
 pub use display::Display;
-pub use edges::LengthEdges;
+pub use edges::{LengthEdges, MarginEdges};
 pub use flex::{
     AlignContent, AlignItems, AlignSelf, FlexDirection, FlexFactor, FlexStyle, FlexWrap,
     JustifyContent,

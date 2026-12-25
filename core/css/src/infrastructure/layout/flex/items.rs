@@ -16,6 +16,7 @@ use crate::domain::computed::style::ComputedStyle;
 use crate::domain::dom_snapshot::SnapshotId;
 use crate::domain::error::{CssError, CssStage};
 use crate::domain::font_context::FontContext;
+use crate::domain::limits::Limits;
 use crate::domain::replaced::DeclaredSize;
 use crate::domain::styled_tree::StyledNode;
 use crate::infrastructure::layout::block::is_scroll_container;
@@ -41,8 +42,8 @@ pub(super) struct ResolvedItem {
     pub metrics: BoxMetrics,
     /// The flex base size, a content size.
     pub basis: Au,
-    /// The content size the item is never flexed below.
-    pub floor: Au,
+    /// The content sizes the item is never flexed below or above.
+    pub bounds: Limits,
     /// Margin, border and padding on the main axis.
     pub around: Au,
     /// The content width a `column` forces on the item; `None` leaves it to
@@ -54,9 +55,14 @@ pub(super) struct ResolvedItem {
 }
 
 impl ResolvedItem {
+    /// The flex base size under the item's bounds.
+    pub const fn hypothetical(&self) -> Au {
+        self.bounds.clamp(self.basis)
+    }
+
     /// The hypothetical main size of the margin box.
     pub const fn outer_hypothetical(&self) -> Au {
-        self.basis.larger(self.floor).saturating_add(self.around)
+        self.hypothetical().saturating_add(self.around)
     }
 }
 
@@ -146,14 +152,15 @@ fn row_item<M: TextMeasurer>(
     };
     let content = widths.content();
     let basis = base_size(flex_ctx, element, element.metrics.width(), content.max);
-    let floor = minimum(
+    let constraints = element.style().constraints();
+    let bounds = bounds(
         flex_ctx,
         element,
-        element.style().constraints().min_width(),
+        (constraints.min_width(), constraints.max_width()),
         element.metrics.width(),
         content.min,
     )?;
-    Ok(Step::Done(resolved(flex_ctx.axis, element, basis, floor)))
+    Ok(Step::Done(resolved(flex_ctx.axis, element, basis, bounds)))
 }
 
 /// A `column` item: its width first (shrink-to-fit unless it stretches), then
@@ -168,20 +175,22 @@ fn column_item<M: TextMeasurer>(
         .flex()
         .align_self()
         .resolve(flex_ctx.align_items);
-    let stretches = matches!(align, AlignItems::Stretch);
+    let stretches = matches!(align, AlignItems::Stretch)
+        && !flex_ctx.axis.has_auto_cross_margin(element.metrics);
     // A replaced box ignores the width around it, so it is the one item that
     // has to be told to stretch and the one never told to shrink-wrap.
     let fitted = element.metrics.width().is_none() && stretches == element.node.is_replaced();
     let mut cross_width = None;
     if fitted {
         let available = available_width(flex_ctx, element.metrics);
+        let limits = element.metrics.limits().width;
         if stretches {
-            cross_width = Some(available);
+            cross_width = Some(limits.clamp(available));
         } else {
             let Some(widths) = flex_ctx.context.widths(element.id) else {
                 return Ok(Step::Need(Request::Widths(element.id, flex_ctx.font_size)));
             };
-            cross_width = Some(widths.fit(available));
+            cross_width = Some(limits.clamp(widths.fit(available)));
         }
     }
     let Some(measured) = answer else {
@@ -191,14 +200,15 @@ fn column_item<M: TextMeasurer>(
     let declared = element.metrics.height();
     let content = content_height(flex_ctx, element, cross_width, &measured);
     let basis = base_size(flex_ctx, element, declared, content);
-    let floor = minimum(
+    let constraints = element.style().constraints();
+    let bounds = bounds(
         flex_ctx,
         element,
-        element.style().constraints().min_height(),
+        (constraints.min_height(), constraints.max_height()),
         declared,
         content,
     )?;
-    let mut item = resolved(flex_ctx.axis, element, basis, floor);
+    let mut item = resolved(flex_ctx.axis, element, basis, bounds);
     item.cross_width = cross_width;
     item.measured = Some(measured);
     Ok(Step::Done(item))
@@ -216,7 +226,7 @@ fn content_height<M: TextMeasurer>(
     let width = cross_width.or_else(|| element.metrics.width());
     let natural = DeclaredSize::new(width, None);
     OwnBox::of(flex_ctx.context, element.node)
-        .replaced_box(natural, natural)
+        .replaced_box(natural, natural, element.metrics.limits())
         .map_or_else(|| measured.natural_height(), ReplacedBox::height)
 }
 
@@ -237,14 +247,14 @@ const fn available_width<M>(flex_ctx: FlexContext<'_, M>, metrics: BoxMetrics) -
         .larger(Au::ZERO)
 }
 
-const fn resolved(axis: Axis, element: Element<'_>, basis: Au, floor: Au) -> ResolvedItem {
+const fn resolved(axis: Axis, element: Element<'_>, basis: Au, bounds: Limits) -> ResolvedItem {
     let metrics = element.metrics;
     ResolvedItem {
         content: ItemContent::Box(element.id),
         flex: element.style().flex(),
         metrics,
         basis,
-        floor,
+        bounds,
         around: axis
             .inner_main(metrics)
             .saturating_add(axis.margin_main(metrics.edges().margin())),
@@ -265,6 +275,21 @@ fn base_size<M>(
     main_length(flex_ctx, element, basis)
         .or(declared)
         .unwrap_or(content)
+}
+
+/// The item's used minimum and maximum main sizes, from its declared `min` and
+/// `max`.
+fn bounds<M: TextMeasurer>(
+    flex_ctx: FlexContext<'_, M>,
+    element: Element<'_>,
+    (min, max): (Sizing, Sizing),
+    declared: Option<Au>,
+    content: Au,
+) -> Result<Limits, CssError> {
+    let max = main_length(flex_ctx, element, max);
+    let automatic = max.map_or(content, |max| content.smaller(max));
+    let min = minimum(flex_ctx, element, min, declared, automatic)?;
+    Ok(Limits::new(min, max))
 }
 
 /// CSS Flexbox L1 §4.5: a declared `min-width` / `min-height`, else nothing
@@ -348,7 +373,7 @@ fn text_item<M: TextMeasurer>(
         flex: style.flex(),
         metrics,
         basis,
-        floor,
+        bounds: Limits::new(floor, None),
         around: Au::ZERO,
         cross_width,
         measured: None,

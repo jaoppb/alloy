@@ -469,8 +469,11 @@ fn a_shallow_chain_below_the_cap_still_resolves() {
 #[test]
 fn a_logical_margin_maps_through_a_direction_declared_after_it() {
     let outer = style_of("div { margin-inline-start: 10px; direction: rtl }", "div");
-    assert_eq!(outer.margin().right(), Length::Pixels(10.0));
-    assert_eq!(outer.margin().left(), Length::ZERO);
+    assert_eq!(
+        outer.margin().right(),
+        css::Sizing::Fixed(Length::Pixels(10.0))
+    );
+    assert_eq!(outer.margin().left(), css::Sizing::Fixed(Length::ZERO));
 }
 
 #[test]
@@ -479,8 +482,11 @@ fn a_logical_margin_maps_through_a_direction_from_a_stronger_rule() {
         "div { margin-inline-start: 10px } #outer { direction: rtl }",
         "div",
     );
-    assert_eq!(outer.margin().right(), Length::Pixels(10.0));
-    assert_eq!(outer.margin().left(), Length::ZERO);
+    assert_eq!(
+        outer.margin().right(),
+        css::Sizing::Fixed(Length::Pixels(10.0))
+    );
+    assert_eq!(outer.margin().left(), css::Sizing::Fixed(Length::ZERO));
 }
 
 #[test]
@@ -488,8 +494,11 @@ fn writing_mode_initial_takes_effect() {
     let sheet = "div { writing-mode: vertical-rl } \
                  p { writing-mode: initial; margin-block-start: 10px }";
     let paragraph = style_of(sheet, "p");
-    assert_eq!(paragraph.margin().top(), Length::Pixels(10.0));
-    assert_eq!(paragraph.margin().right(), Length::ZERO);
+    assert_eq!(
+        paragraph.margin().top(),
+        css::Sizing::Fixed(Length::Pixels(10.0))
+    );
+    assert_eq!(paragraph.margin().right(), css::Sizing::Fixed(Length::ZERO));
 }
 
 #[test]
@@ -498,16 +507,22 @@ fn direction_inherit_takes_effect() {
                  #inner { direction: inherit; margin-inline-start: 10px }";
     let paragraph = style_of(sheet, "p");
     assert_eq!(paragraph.logical().context().direction(), Direction::Rtl);
-    assert_eq!(paragraph.margin().right(), Length::Pixels(10.0));
-    assert_eq!(paragraph.margin().left(), Length::ZERO);
+    assert_eq!(
+        paragraph.margin().right(),
+        css::Sizing::Fixed(Length::Pixels(10.0))
+    );
+    assert_eq!(paragraph.margin().left(), css::Sizing::Fixed(Length::ZERO));
 }
 
 #[test]
 fn margin_inline_start_initial_takes_effect() {
     let sheet = "p { margin-inline-start: 10px } #inner { margin-inline-start: initial }";
     let paragraph = style_of(sheet, "p");
-    assert_eq!(paragraph.margin().left(), Length::ZERO);
-    assert_eq!(paragraph.logical().margin().inline_start(), Length::ZERO);
+    assert_eq!(paragraph.margin().left(), css::Sizing::Fixed(Length::ZERO));
+    assert_eq!(
+        paragraph.logical().margin().inline_start(),
+        css::Sizing::Fixed(Length::ZERO)
+    );
 }
 
 #[test]
@@ -517,8 +532,11 @@ fn margin_inline_start_inherit_reads_the_parent_through_its_own_direction() {
     let sheet = "div { margin-inline-start: 7px } \
                  p { direction: rtl; margin-inline-start: inherit }";
     let paragraph = style_of(sheet, "p");
-    assert_eq!(paragraph.margin().right(), Length::Pixels(7.0));
-    assert_eq!(paragraph.margin().left(), Length::ZERO);
+    assert_eq!(
+        paragraph.margin().right(),
+        css::Sizing::Fixed(Length::Pixels(7.0))
+    );
+    assert_eq!(paragraph.margin().left(), css::Sizing::Fixed(Length::ZERO));
 }
 
 #[test]
@@ -533,7 +551,10 @@ fn inset_and_size_logical_keywords_take_effect() {
 #[test]
 fn flow_relative_box_values_are_not_inherited_but_the_writing_context_is() {
     let paragraph = style_of("div { direction: rtl; margin-inline-start: 5px }", "p");
-    assert_eq!(paragraph.logical().margin().inline_start(), Length::ZERO);
+    assert_eq!(
+        paragraph.logical().margin().inline_start(),
+        css::Sizing::Fixed(Length::ZERO)
+    );
     assert_eq!(paragraph.logical().context().direction(), Direction::Rtl);
 }
 

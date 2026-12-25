@@ -51,8 +51,10 @@ use crate::infrastructure::layout::fragment::Fragments;
 use crate::infrastructure::layout::inline::TextSequence;
 use crate::infrastructure::layout::margin_collapse::{CollapsedMargin, MarginFlow};
 
+mod gaps;
 mod items;
 
+use gaps::{Gaps, between};
 use items::{ItemContent, ItemSizing, ResolvedItem, column_input};
 
 /// A `display: flex` container laying its in-flow children out inside its
@@ -79,7 +81,16 @@ impl<'tree, M: TextMeasurer> FlexFrame<'tree, M> {
         let axis = Axis::new(flex.direction());
         let (main_available, cross_available) = container_axes(axis, inner);
 
+        let gaps = Gaps::of(
+            style,
+            context.fonts(font_size),
+            axis.is_row(),
+            Some(inner.width()),
+            inner.height(),
+        );
+
         let flex_ctx = FlexContext {
+            gaps,
             context,
             font_size,
             inner,
@@ -137,7 +148,12 @@ pub struct Sizing<'tree, M> {
 
 impl<'tree, M> Sizing<'tree, M> {
     fn measuring(&self, items: &[ResolvedItem]) -> Measuring<'tree, M> {
-        let lines = pack_lines(items, self.flex_ctx.main_available, self.flex.wrap());
+        let lines = pack_lines(
+            items,
+            self.flex_ctx.main_available,
+            self.flex.wrap(),
+            self.flex_ctx.gaps.main,
+        );
         Measuring {
             flex_ctx: self.flex_ctx,
             flex: self.flex,
@@ -202,6 +218,50 @@ impl Axis {
         }
     }
 
+    /// The margins before and after an item on the main axis, in abstract
+    /// start-to-end order — a reversed axis starts from the other side.
+    const fn main_margins(self, margin: EdgeSizes) -> (Au, Au) {
+        let (first, last) = if self.is_row() {
+            (margin.left(), margin.right())
+        } else {
+            (margin.top(), margin.bottom())
+        };
+        if self.is_reversed() {
+            return (last, first);
+        }
+        (first, last)
+    }
+
+    /// Which of an item's main-axis margins are `auto`, in the order of
+    /// [`Self::main_margins`].
+    const fn auto_main_margins(self, metrics: BoxMetrics) -> (bool, bool) {
+        let auto = metrics.auto_margins();
+        let (first, last) = if self.is_row() {
+            (auto.left(), auto.right())
+        } else {
+            (auto.top(), auto.bottom())
+        };
+        if self.is_reversed() {
+            return (last, first);
+        }
+        (first, last)
+    }
+
+    /// Which of an item's cross-axis margins are `auto`, cross-start first.
+    const fn auto_cross_margins(self, metrics: BoxMetrics) -> (bool, bool) {
+        let auto = metrics.auto_margins();
+        if self.is_row() {
+            (auto.top(), auto.bottom())
+        } else {
+            (auto.left(), auto.right())
+        }
+    }
+
+    const fn has_auto_cross_margin(self, metrics: BoxMetrics) -> bool {
+        let (start, end) = self.auto_cross_margins(metrics);
+        start || end
+    }
+
     const fn margin_main(self, margin: EdgeSizes) -> Au {
         if self.is_row() {
             margin.horizontal()
@@ -249,6 +309,7 @@ struct FlexContext<'tree, M> {
     justify: JustifyContent,
     align_items: AlignItems,
     main_available: Option<Au>,
+    gaps: Gaps,
     /// The container's `text-align`, which its anonymous text items inherit.
     text_align: TextAlign,
 }
@@ -294,6 +355,7 @@ fn pack_lines(
     items: &[ResolvedItem],
     main_available: Option<Au>,
     wrap: FlexWrap,
+    gap: Au,
 ) -> Vec<Vec<ResolvedItem>> {
     let limit = main_available.filter(|_| wrap.wraps());
     let Some(limit) = limit else {
@@ -303,9 +365,15 @@ fn pack_lines(
     let mut current: Vec<ResolvedItem> = Vec::new();
     let mut current_main = Au::ZERO;
     for item in items {
-        if !current.is_empty() && current_main.saturating_add(item.outer_hypothetical()) > limit {
+        let added = current_main
+            .saturating_add(gap)
+            .saturating_add(item.outer_hypothetical());
+        if !current.is_empty() && added > limit {
             lines.push(core::mem::take(&mut current));
             current_main = Au::ZERO;
+        }
+        if !current.is_empty() {
+            current_main = current_main.saturating_add(gap);
         }
         current_main = current_main.saturating_add(item.outer_hypothetical());
         current.push(item.clone());
@@ -334,9 +402,10 @@ struct LineLayout {
 }
 
 impl LineLayout {
-    /// The main size the line's items take before any of them flexes.
-    fn hypothetical_extent(&self) -> Au {
-        self.entries.iter().fold(Au::ZERO, |sum, entry| {
+    /// The main size the line's items and gaps take before any item flexes.
+    fn hypothetical_extent(&self, gap: Au) -> Au {
+        let gaps = between(gap, self.entries.len());
+        self.entries.iter().fold(gaps, |sum, entry| {
             sum.saturating_add(entry.item.outer_hypothetical())
         })
     }
@@ -360,13 +429,20 @@ struct LineRun {
 
 impl LineRun {
     fn new<M: TextMeasurer>(flex_ctx: FlexContext<'_, M>, line: &[ResolvedItem]) -> Self {
-        let (resolved_mains, leftover) = resolve_main_sizes(line, flex_ctx.main_available);
+        let gap = flex_ctx.gaps.main;
+        // The gaps are spoken for before the items flex into what is left.
+        let available = flex_ctx
+            .main_available
+            .map(|size| size.saturating_sub(between(gap, line.len())));
+        let (resolved_mains, leftover) = resolve_main_sizes(line, available);
+        let (margins, leftover) = main_margins_of(line, flex_ctx.axis, leftover);
         let positions = abstract_positions(
             line,
             &resolved_mains,
             flex_ctx.axis,
-            flex_ctx.justify,
-            leftover,
+            &margins,
+            justify_offsets(flex_ctx.justify, leftover, line.len()),
+            gap,
         );
         let sized: Vec<Sized> = line
             .iter()
@@ -405,9 +481,15 @@ impl LineRun {
     ) {
         let line = &mut self.laid_out;
         line.cross_size = line.cross_size.larger(flex_ctx.axis.outer_cross(&result));
-        line.main_extent = line
-            .main_extent
-            .larger(sized.main_origin.saturating_add(sized.border_main));
+        let (_, trailing) = flex_ctx
+            .axis
+            .main_margins(sized.item.metrics.edges().margin());
+        line.main_extent = line.main_extent.larger(
+            sized
+                .main_origin
+                .saturating_add(sized.border_main)
+                .saturating_add(trailing),
+        );
         line.entries.push(Entry {
             item: sized.item,
             main_size: sized.main_size,
@@ -513,9 +595,10 @@ impl<'tree, M: TextMeasurer> Measuring<'tree, M> {
         }
 
         let natural_cross: Vec<Au> = lines.iter().map(|line| line.cross_size).collect();
+        let gap_total = between(flex_ctx.gaps.cross, lines.len());
         let natural_cross_total = natural_cross
             .iter()
-            .fold(Au::ZERO, |sum, size| sum.saturating_add(*size));
+            .fold(gap_total, |sum, size| sum.saturating_add(*size));
         let resolved_cross_total = self.cross_available.unwrap_or(natural_cross_total);
         // CSS Flexbox L1 §9.4: a single-line container's one line is always
         // exactly the container's own cross size — `align-content` only
@@ -523,11 +606,14 @@ impl<'tree, M: TextMeasurer> Measuring<'tree, M> {
         let (cross_start, cross_sizes, cross_gaps) = if lines.len() <= 1 {
             (Au::ZERO, vec![resolved_cross_total], Vec::new())
         } else {
-            distribute_align_content(
+            let (start, sizes, spaces) = distribute_align_content(
                 self.flex.align_content(),
-                resolved_cross_total,
+                resolved_cross_total.saturating_sub(gap_total),
                 &natural_cross,
-            )
+            );
+            let gap = flex_ctx.gaps.cross;
+            let spaces = spaces.iter().map(|space| space.saturating_add(gap));
+            (start, sizes, spaces.collect())
         };
         let main_extent = flex_ctx.main_available.unwrap_or_else(|| {
             lines
@@ -541,9 +627,9 @@ impl<'tree, M: TextMeasurer> Measuring<'tree, M> {
         } else if flex_ctx.main_available.is_none() {
             main_extent
         } else {
-            lines
-                .iter()
-                .fold(Au::ZERO, |acc, line| acc.larger(line.hypothetical_extent()))
+            lines.iter().fold(Au::ZERO, |acc, line| {
+                acc.larger(line.hypothetical_extent(flex_ctx.gaps.main))
+            })
         };
 
         Placing {
@@ -586,12 +672,12 @@ pub struct Placing<'tree, M> {
 // ---- main-axis distribution: flex-grow / flex-shrink (CSS Flexbox L1 §9.7) -
 
 /// Resolves every item's used main size, and reports the main-axis space
-/// `justify-content` still has to place (zero unless every flex factor in the
-/// line is zero). An item the share would leave below its floor is frozen there
-/// and the rest share what is left (CSS Flexbox L1 §9.7).
+/// `justify-content` still has to place. Every round distributes the free space
+/// over the items still flexing, then freezes those that break their bounds in
+/// the direction of the total violation (CSS Flexbox L1 §9.7).
 fn resolve_main_sizes(line: &[ResolvedItem], main_available: Option<Au>) -> (Vec<Au>, Au) {
     let Some(available) = main_available else {
-        let sizes = line.iter().map(|item| item.basis.larger(item.floor));
+        let sizes = line.iter().map(ResolvedItem::hypothetical);
         return (sizes.collect(), Au::ZERO);
     };
     let used = line.iter().fold(Au::ZERO, |sum, item| {
@@ -602,17 +688,46 @@ fn resolve_main_sizes(line: &[ResolvedItem], main_available: Option<Au>) -> (Vec
     } else {
         Flexing::Shrink
     };
-    let mut frozen = vec![false; line.len()];
-    loop {
-        let (sizes, leftover) = flex_once(line, &frozen, flexing, available);
-        let mut froze_more = false;
-        for ((item, size), frozen) in line.iter().zip(&sizes).zip(&mut frozen) {
-            let below = !*frozen && *size < item.floor;
-            *frozen |= below;
-            froze_more |= below;
-        }
-        if !froze_more {
-            return (sizes, leftover);
+    let mut frozen: Vec<Option<Au>> = line.iter().map(|item| flexing.inflexible(item)).collect();
+    while frozen.iter().any(Option::is_none) {
+        freeze_violators(line, &mut frozen, flexing, available);
+    }
+    let sizes: Vec<Au> = frozen.into_iter().flatten().collect();
+    let taken = line.iter().zip(&sizes).fold(Au::ZERO, |sum, (item, size)| {
+        sum.saturating_add(*size).saturating_add(item.around)
+    });
+    (sizes, available.saturating_sub(taken))
+}
+
+/// One round of §9.7 step 4: at least one more item is frozen.
+fn freeze_violators(
+    line: &[ResolvedItem],
+    frozen: &mut [Option<Au>],
+    flexing: Flexing,
+    available: Au,
+) {
+    let targets = flex_once(line, frozen, flexing, available);
+    let clamped: Vec<Au> = line
+        .iter()
+        .zip(&targets)
+        .map(|(item, target)| item.bounds.clamp(*target))
+        .collect();
+    let violation = clamped
+        .iter()
+        .zip(&targets)
+        .zip(frozen.iter())
+        .filter(|(_, frozen)| frozen.is_none())
+        .fold(0_i64, |sum, ((used, target), _)| {
+            sum.saturating_add(i64::from(used.saturating_sub(*target).raw()))
+        });
+    for ((slot, used), target) in frozen.iter_mut().zip(clamped).zip(targets) {
+        let freezes = match violation.signum() {
+            0 => true,
+            1 => used > target,
+            _ => used < target,
+        };
+        if slot.is_none() && freezes {
+            *slot = Some(used);
         }
     }
 }
@@ -631,40 +746,47 @@ impl Flexing {
             Self::Shrink => shrink_weight(item),
         }
     }
+
+    /// The size of an item this flexing cannot move, frozen at the start: it
+    /// has no factor, or its bounds already hold it the other way (§9.7.2).
+    fn inflexible(self, item: &ResolvedItem) -> Option<Au> {
+        let hypothetical = item.hypothetical();
+        let held = match self {
+            Self::Grow => item.basis > hypothetical,
+            Self::Shrink => item.basis < hypothetical,
+        };
+        (held || self.weight(item) == 0).then_some(hypothetical)
+    }
 }
 
-/// One distribution of the free space over the items not yet frozen, and the
-/// space none of them could take.
+/// The free space shared out over the items not yet frozen; a frozen item
+/// keeps its size.
 fn flex_once(
     line: &[ResolvedItem],
-    frozen: &[bool],
+    frozen: &[Option<Au>],
     flexing: Flexing,
     available: Au,
-) -> (Vec<Au>, Au) {
+) -> Vec<Au> {
     let mut bases = Vec::with_capacity(line.len());
     let mut weights = Vec::with_capacity(line.len());
     let mut used = Au::ZERO;
     for (item, &frozen) in line.iter().zip(frozen) {
-        let size = if frozen { item.floor } else { item.basis };
+        let size = frozen.unwrap_or(item.basis);
         used = used.saturating_add(size).saturating_add(item.around);
         bases.push(size);
-        weights.push(if frozen { 0 } else { flexing.weight(item) });
+        weights.push(frozen.map_or_else(|| flexing.weight(item), |_| 0));
     }
     let free = available.saturating_sub(used);
-    let total = weights
-        .iter()
-        .fold(0_i64, |acc, weight| acc.saturating_add(*weight));
-    if total <= 0 {
-        return (bases, free);
-    }
-    (apply_deltas(&bases, &distribute(free, &weights)), Au::ZERO)
+    apply_deltas(&bases, &distribute(free, &weights))
 }
 
 fn apply_deltas(bases: &[Au], deltas: &[Au]) -> Vec<Au> {
     bases
         .iter()
         .zip(deltas)
-        .map(|(base, delta)| base.saturating_add(*delta).larger(Au::ZERO))
+        // A target may go below zero: it then counts as a violation, and the
+        // clamp corrects it (CSS Flexbox L1 §9.7).
+        .map(|(base, delta)| base.saturating_add(*delta))
         .collect()
 }
 
@@ -692,6 +814,35 @@ fn factor_weight_raw(factor: FlexFactor) -> i64 {
 
 // ---- justify-content: main-axis placement within a line (CSS Flexbox L1 §9.4) --
 
+/// Every item's main-axis margins, and the free space left for
+/// `justify-content`: `auto` margins take the positive free space in equal
+/// shares before it does (CSS Flexbox L1 §8.1).
+fn main_margins_of(line: &[ResolvedItem], axis: Axis, leftover: Au) -> (Vec<(Au, Au)>, Au) {
+    let mut weights = Vec::with_capacity(line.len().saturating_mul(2));
+    for item in line {
+        let (leading, trailing) = axis.auto_main_margins(item.metrics);
+        weights.push(i64::from(leading));
+        weights.push(i64::from(trailing));
+    }
+    let takers = weights.iter().any(|weight| *weight > 0);
+    let shares = distribute(leftover.larger(Au::ZERO), &weights);
+    let mut shares = shares.into_iter();
+    let margins = line.iter().map(|item| {
+        let (leading, trailing) = axis.main_margins(item.metrics.edges().margin());
+        let added_before = shares.next().unwrap_or(Au::ZERO);
+        let added_after = shares.next().unwrap_or(Au::ZERO);
+        (
+            leading.saturating_add(added_before),
+            trailing.saturating_add(added_after),
+        )
+    });
+    let margins = margins.collect();
+    if takers && leftover > Au::ZERO {
+        return (margins, Au::ZERO);
+    }
+    (margins, leftover)
+}
+
 /// Where every item's border box starts along the main axis, in **abstract**
 /// start-to-end coordinates (main-start is always `0`, regardless of
 /// direction) — [`mirror_main_origin`] flips this into physical space for a
@@ -700,28 +851,22 @@ fn abstract_positions(
     line: &[ResolvedItem],
     resolved_mains: &[Au],
     axis: Axis,
-    justify: JustifyContent,
-    leftover: Au,
+    margins: &[(Au, Au)],
+    (start, gaps): (Au, Vec<Au>),
+    gap: Au,
 ) -> Vec<(Au, Au)> {
     let count = line.len();
-    let (start, gaps) = justify_offsets(justify, leftover, count);
     let mut cursor = start;
     let mut gap_iter = gaps.into_iter();
     let mut placed = Vec::with_capacity(count);
-    for (item, &main_size) in line.iter().zip(resolved_mains) {
-        let margin = item.metrics.edges().margin();
-        let (leading, trailing) = if axis.is_row() {
-            (margin.left(), margin.right())
-        } else {
-            (margin.top(), margin.bottom())
-        };
+    for ((item, &main_size), &(leading, trailing)) in line.iter().zip(resolved_mains).zip(margins) {
         let border_origin = cursor.saturating_add(leading);
         let border_main = main_size.saturating_add(axis.inner_main(item.metrics));
         placed.push((border_origin, border_main));
         let outer = leading.saturating_add(border_main).saturating_add(trailing);
         cursor = cursor.saturating_add(outer);
-        if let Some(gap) = gap_iter.next() {
-            cursor = cursor.saturating_add(gap);
+        if let Some(space) = gap_iter.next() {
+            cursor = cursor.saturating_add(space).saturating_add(gap);
         }
     }
     placed
@@ -862,7 +1007,8 @@ impl<M: TextMeasurer> Placing<'_, M> {
             ItemContent::Box(id)
                 if axis.is_row()
                     && matches!(effective_align, AlignItems::Stretch)
-                    && entry.item.metrics.height().is_none() =>
+                    && entry.item.metrics.height().is_none()
+                    && !axis.has_auto_cross_margin(entry.item.metrics) =>
             {
                 Some(id)
             }
@@ -876,7 +1022,11 @@ impl<M: TextMeasurer> Placing<'_, M> {
             let free_cross = self
                 .cross_size
                 .saturating_sub(axis.outer_cross(&entry.result));
-            cross_offset(effective_align, free_cross)
+            if axis.has_auto_cross_margin(entry.item.metrics) {
+                auto_margin_offset(axis.auto_cross_margins(entry.item.metrics), free_cross)
+            } else {
+                cross_offset(effective_align, free_cross)
+            }
         };
         let cross_origin = self
             .cross_start
@@ -902,11 +1052,12 @@ impl<M: TextMeasurer> Placing<'_, M> {
         let metrics = entry.item.metrics;
         let margin = metrics.edges().margin();
         let inner_cross = flex_ctx.axis.inner_cross(metrics);
-        let target = self
-            .cross_size
-            .saturating_sub(margin.vertical())
-            .saturating_sub(inner_cross)
-            .larger(Au::ZERO);
+        let target = metrics.limits().height.clamp(
+            self.cross_size
+                .saturating_sub(margin.vertical())
+                .saturating_sub(inner_cross)
+                .larger(Au::ZERO),
+        );
         let same_height = entry.result.height() == target.saturating_add(inner_cross);
         if same_height && !reads_definite_height(flex_ctx.context, id)? {
             self.put(entry.result, point);
@@ -965,6 +1116,17 @@ fn cross_offset(align: AlignItems, free_cross: Au) -> Au {
         AlignItems::FlexEnd => free_cross,
         AlignItems::Center => halve(free_cross),
         AlignItems::FlexStart | AlignItems::Stretch | AlignItems::Baseline => Au::ZERO,
+    }
+}
+
+/// Where `auto` cross margins put an item, which `align-self` then does not
+/// (CSS Flexbox L1 §8.1); an item larger than its line stays at the start.
+fn auto_margin_offset((start, end): (bool, bool), free_cross: Au) -> Au {
+    let free = free_cross.larger(Au::ZERO);
+    match (start, end) {
+        (true, true) => halve(free),
+        (true, false) => free,
+        _ => Au::ZERO,
     }
 }
 

@@ -136,7 +136,9 @@ fn inheriting_carries_colour_and_font_size_but_resets_the_rest() {
         .with_color(CssColor::rgb(9, 9, 9))
         .with_font_size(Length::Pixels(20.0))
         .with_visibility(Visibility::Hidden)
-        .with_margin(LengthEdges::uniform(Length::Pixels(5.0)));
+        .with_margin(LengthEdges::uniform(css::Sizing::Fixed(Length::Pixels(
+            5.0,
+        ))));
     let child = ComputedStyle::inheriting_from(&parent);
 
     assert_eq!(child.color(), CssColor::rgb(9, 9, 9), "colour inherits");
@@ -150,7 +152,11 @@ fn inheriting_carries_colour_and_font_size_but_resets_the_rest() {
         Visibility::Hidden,
         "visibility inherits"
     );
-    assert_eq!(child.margin(), LengthEdges::ZERO, "margin does not inherit");
+    assert_eq!(
+        child.margin(),
+        LengthEdges::NO_MARGIN,
+        "margin does not inherit"
+    );
 }
 
 #[test]
@@ -289,8 +295,8 @@ fn source_span_and_stage_print_readably() {
 #[test]
 fn the_port_schema_version_and_support_registries_are_pinned() {
     assert_eq!(
-        PORT_SCHEMA_VERSION, 23,
-        "version 23 resolves `rem` against the root font size (issue #221, ADR-0011 item 3)"
+        PORT_SCHEMA_VERSION, 24,
+        "version 24 lets margins be `auto` (issue #54, ADR-0011 item 3)"
     );
     assert_eq!(SUPPORTED_PROPERTIES.len(), 147);
     assert!(SUPPORTED_PROPERTIES.contains(&"outline"));

@@ -35,6 +35,7 @@ use crate::domain::error::CssError;
 use crate::domain::font_context::FontContext;
 use crate::domain::layout_box_tree::{LayoutBoxTree, LayoutBoxTreeBuilder};
 use crate::domain::length::Length;
+use crate::domain::limits::{Limits, SizeLimits};
 use crate::domain::replaced::DeclaredSize;
 use crate::domain::styled_tree::{StyledNode, StyledTree};
 use crate::domain::viewport::ViewportConstraints;
@@ -188,11 +189,21 @@ impl<'tree, M: TextMeasurer> BoxFrame<'tree, M> {
             input.forced_content_width().or_else(|| metrics.width()),
             input.forced_content_height().or_else(|| metrics.height()),
         );
-        let replaced = OwnBox::of(context, node).replaced_box(forced, authored);
+        // A forced size is already the used one: its axis takes no boundary.
+        let limits = SizeLimits {
+            width: unforced(input.forced_content_width(), metrics.limits().width),
+            height: unforced(input.forced_content_height(), metrics.limits().height),
+        };
+        let replaced = OwnBox::of(context, node).replaced_box(forced, authored, limits);
         let content_width = input
             .forced_content_width()
             .or_else(|| replaced.map(ReplacedBox::width))
             .unwrap_or_else(|| metrics.content_width_within(input.containing_width()));
+        let metrics = if is_block_level_in_flow(context, node)? {
+            metrics.with_auto_margins_filled(input.containing_width(), content_width)
+        } else {
+            metrics
+        };
         let inner = ContainingBlock::new(content_width, definite_content_height(metrics, input));
         let formatting = match replaced {
             Some(_) => Content::Replaced,
@@ -217,10 +228,42 @@ impl<'tree, M: TextMeasurer> BoxFrame<'tree, M> {
             Content::Block(block) => block.resume(context, answer)?,
             Content::Flex(flex) => flex.resume(answer)?,
         };
-        match step {
-            Step::Need(request) => Ok(Step::Need(request)),
-            Step::Done(children) => self.finish(context, children).map(Step::Done),
+        let children = match step {
+            Step::Need(request) => return Ok(Step::Need(request)),
+            Step::Done(children) => children,
+        };
+        if let Some(height) = self.clamped_flex_height(children.height()) {
+            self.lay_out_again_at(context, height)?;
+            return self.resume(context, None);
         }
+        self.finish(context, children).map(Step::Done)
+    }
+
+    /// The height `min-height` / `max-height` give a flex container whose own
+    /// height is `auto`, when its content asks for another — its items flex,
+    /// justify and stretch against it.
+    fn clamped_flex_height(&self, content: Au) -> Option<Au> {
+        if !matches!(self.content, Content::Flex(_)) {
+            return None;
+        }
+        if definite_content_height(self.resolved.metrics, self.input).is_some() {
+            return None;
+        }
+        let used = self.resolved.metrics.limits().height.clamp(content);
+        (used != content).then_some(used)
+    }
+
+    /// Opens the formatting context again with the content height pinned, so
+    /// that this happens once.
+    fn lay_out_again_at(
+        &mut self,
+        context: &'tree LayoutContext<'tree, M>,
+        height: Au,
+    ) -> Result<(), CssError> {
+        self.input = self.input.with_forced_content_height(height);
+        let inner = ContainingBlock::new(self.resolved.content_width, Some(height));
+        self.content = Content::open(context, self.node, inner, self.font_size)?;
+        Ok(())
     }
 
     fn finish(
@@ -256,11 +299,36 @@ impl<'tree, M: TextMeasurer> Content<'tree, M> {
     }
 }
 
+/// Whether `node` is a block-level box in normal flow — neither an atomic
+/// inline nor a flex item, which place their `auto` margins differently.
+fn is_block_level_in_flow<M: TextMeasurer>(
+    context: &LayoutContext<'_, M>,
+    node: &StyledNode,
+) -> Result<bool, CssError> {
+    if node.is_atomic_inline() {
+        return Ok(false);
+    }
+    let Some(parent) = node.parent() else {
+        return Ok(true);
+    };
+    Ok(context.node(parent)?.style().display() != Display::Flex)
+}
+
 /// The content height this box's children may resolve percentages against: a
 /// forced height (a flex item) or a declared one, never the height its
 /// content will produce (CSS 2.1 §10.5).
 fn definite_content_height(metrics: BoxMetrics, input: BlockInput) -> Option<Au> {
-    input.forced_content_height().or_else(|| metrics.height())
+    input
+        .forced_content_height()
+        .or_else(|| metrics.used_height())
+}
+
+/// The boundaries of an axis, or none when its size is forced.
+const fn unforced(forced: Option<Au>, limits: Limits) -> Limits {
+    match forced {
+        Some(_) => Limits::NONE,
+        None => limits,
+    }
 }
 
 /// The `direction` of `node`'s containing block — its parent's — which decides
@@ -455,18 +523,31 @@ fn assemble<M: TextMeasurer>(
         CollapsedMargin::from_length(margin.top()),
         children.leading_margin(),
     );
-    let (bottom_margin, trailing_extra) = bottom_arrangement(
-        collapses_at_bottom(edges, metrics.height()) && child_margins.adjoin_own(),
-        CollapsedMargin::from_length(margin.bottom()),
-        children.trailing_margin(),
-    );
+    let adjoins = collapses_at_bottom(edges, metrics.height()) && child_margins.adjoin_own();
+    // The margins adjoin while the computed height is `auto` (CSS 2.2 §8.3.1).
+    // Where `min-height` / `max-height` then move the box's bottom edge, the
+    // last child's margin is dropped rather than moved past it, as browsers do.
+    let used = children.height().saturating_add(children_offset);
+    let bound = metrics.limits().height.clamp(used) != used;
+    let own_bottom = CollapsedMargin::from_length(margin.bottom());
+    let (bottom_margin, trailing_extra) = if adjoins && bound {
+        (own_bottom, Au::ZERO)
+    } else {
+        bottom_arrangement(adjoins, own_bottom, children.trailing_margin())
+    };
     let natural_height = resolved.replaced_height().unwrap_or_else(|| {
         children
             .height()
             .saturating_add(children_offset)
             .saturating_add(trailing_extra)
     });
-    let content_height = definite_content_height(metrics, input).unwrap_or(natural_height);
+    let content_height = resolved.replaced_height().map_or_else(
+        || {
+            definite_content_height(metrics, input)
+                .unwrap_or_else(|| metrics.limits().height.clamp(natural_height))
+        },
+        |height| input.forced_content_height().unwrap_or(height),
+    );
     let flow = flow_of(&children, metrics, content_height, input, child_margins);
     let fragments = assemble_fragments(
         context,

@@ -12,6 +12,7 @@ pub mod identifier;
 pub mod input_type;
 pub mod layout_box_tree;
 pub mod length;
+pub(crate) mod limits;
 pub mod media;
 pub mod node_role;
 pub mod parse_notes;

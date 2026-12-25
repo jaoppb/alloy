@@ -16,6 +16,7 @@ use html::TagName;
 
 use crate::domain::dimension_value::{DimensionValue, non_negative_integer};
 use crate::domain::dom_snapshot::NodeRef;
+use crate::domain::limits::{Limits, SizeLimits};
 
 /// The elements whose size comes from a resource rather than from CSS
 /// (HTML Living Standard, "replaced elements").
@@ -200,21 +201,35 @@ impl ReplacedElement {
     /// §10.3.2, §10.6.2): both axes declared win; one declared axis gives the
     /// other through the ratio, else through the natural size, else through the
     /// default; neither gives the natural size, else the default.
-    pub(crate) fn used_size(self, resource: ReplacedResource, declared: DeclaredSize) -> UsedSize {
+    pub(crate) fn used_size(
+        self,
+        resource: ReplacedResource,
+        declared: DeclaredSize,
+        limits: SizeLimits,
+    ) -> UsedSize {
         let natural = loaded_size(resource)
             .map(natural_as_used)
             .or_else(|| self.own_natural_size());
         let ratio = natural.and_then(UsedSize::ratio).or(self.attribute_ratio);
         let fallback = natural.unwrap_or_else(|| self.default_size());
-        let width = declared
-            .width
-            .or_else(|| scaled(ratio, declared.height, AspectRatio::width_for))
+        // A declared axis is clamped first, and the other follows it through
+        // the ratio before being clamped itself (CSS 2.2 §10.4, §10.7).
+        let declared_width = declared.width.map(|width| limits.width.clamp(width));
+        let declared_height = declared.height.map(|height| limits.height.clamp(height));
+        let width = declared_width
+            .or_else(|| scaled(ratio, declared_height, AspectRatio::width_for))
             .unwrap_or(fallback.width);
-        let height = declared
-            .height
-            .or_else(|| scaled(ratio, declared.width, AspectRatio::height_for))
+        let height = declared_height
+            .or_else(|| scaled(ratio, declared_width, AspectRatio::height_for))
             .unwrap_or(fallback.height);
-        UsedSize { width, height }
+        let size = UsedSize { width, height };
+        if declared.width.is_none() && declared.height.is_none() && ratio.is_some() {
+            return size.constrained(limits);
+        }
+        UsedSize {
+            width: declared_width.unwrap_or_else(|| limits.width.clamp(width)),
+            height: declared_height.unwrap_or_else(|| limits.height.clamp(height)),
+        }
     }
 
     /// The natural size an element has without any resource: a canvas's
@@ -238,6 +253,86 @@ impl ReplacedElement {
                 height: DEFAULT_OBJECT_HEIGHT,
             },
         }
+    }
+}
+
+impl UsedSize {
+    /// The CSS 2.2 §10.4 table: this size, both axes `auto`, brought inside
+    /// `limits` keeping its ratio wherever the limits allow.
+    fn constrained(self, limits: SizeLimits) -> Self {
+        let Some(ratio) = self.ratio() else {
+            return Self {
+                width: limits.width.clamp(self.width),
+                height: limits.height.clamp(self.height),
+            };
+        };
+        let across = Violation::of(self.width, limits.width);
+        let down = Violation::of(self.height, limits.height);
+        let width = limits.width.clamp(self.width);
+        let height = limits.height.clamp(self.height);
+        // The width that goes with the clamped height, and the reverse.
+        let following_width = limits.width.clamp(ratio.width_for(height));
+        let following_height = limits.height.clamp(ratio.height_for(width));
+        let width_leads = Self {
+            width,
+            height: following_height,
+        };
+        let height_leads = Self {
+            width: following_width,
+            height,
+        };
+        match (across, down) {
+            (Violation::None, Violation::None) => self,
+            (_, Violation::None) => width_leads,
+            (Violation::None, _) => height_leads,
+            // Both too large: the axis that shrinks more leads.
+            (Violation::Above, Violation::Above) => {
+                if self.shrinks_more_across(width, height) {
+                    width_leads
+                } else {
+                    height_leads
+                }
+            }
+            // Both too small: the axis that grows more leads.
+            (Violation::Below, Violation::Below) => {
+                if self.shrinks_more_across(width, height) {
+                    height_leads
+                } else {
+                    width_leads
+                }
+            }
+            (Violation::Above, Violation::Below) | (Violation::Below, Violation::Above) => {
+                Self { width, height }
+            }
+        }
+    }
+
+    /// Whether `width / self.width <= height / self.height`.
+    fn shrinks_more_across(self, width: Au, height: Au) -> bool {
+        let across = i64::from(width.raw()).saturating_mul(i64::from(self.height.raw()));
+        let down = i64::from(height.raw()).saturating_mul(i64::from(self.width.raw()));
+        across <= down
+    }
+}
+
+/// Which boundary of one axis a size breaks.
+#[derive(Clone, Copy)]
+enum Violation {
+    None,
+    Above,
+    Below,
+}
+
+impl Violation {
+    fn of(size: Au, limits: Limits) -> Self {
+        let used = limits.clamp(size);
+        if used < size {
+            return Self::Above;
+        }
+        if used > size {
+            return Self::Below;
+        }
+        Self::None
     }
 }
 

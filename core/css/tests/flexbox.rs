@@ -781,3 +781,262 @@ fn a_row_too_narrow_for_its_items_does_not_overlap_them() {
         );
     }
 }
+
+// ---- min / max sizes on flex items and containers --------------------------
+
+/// The border boxes, as `(x, y, width, height)`, of the ids laid out from the
+/// parsed `body` in a body with no margin.
+fn rects(style: &str, body: &str, ids: &[&str]) -> Vec<(i32, i32, i32, i32)> {
+    let markup = format!(
+        "<!doctype html><html><head><style>body {{ margin: 0 }} {style}</style></head><body>{body}</body></html>"
+    );
+    let tree = dom::parse(&markup).expect("the fixture parses").into_tree();
+    let dom = snapshot(&tree, tree.document());
+    let sheets = collect_style_sheets(&dom).expect("the fixture's CSS is readable");
+    let styled = UaCascade::new()
+        .resolve(&dom, &sheets)
+        .expect("cascade resolves");
+    let boxes = BlockLayout::monospace()
+        .layout(&styled, &ViewportConstraints::new(au(800), au(600)))
+        .expect("layout succeeds");
+    let pixels = |value: Au| value.raw().checked_div(au(1).raw()).unwrap();
+    ids.iter()
+        .map(|id| {
+            let rect = box_of(&boxes, &dom, id).border_box();
+            (
+                pixels(rect.min_x()),
+                pixels(rect.min_y()),
+                pixels(rect.size().width()),
+                pixels(rect.size().height()),
+            )
+        })
+        .collect()
+}
+
+const TWO: &str = "<div id=c><div id=a></div><div id=b></div></div>";
+
+#[test]
+fn max_width_freezes_a_growing_item_and_the_rest_takes_its_share() {
+    let style = "#c{display:flex;width:300px} #c>div{flex-grow:1;height:10px} #a{max-width:50px}";
+    assert_eq!(
+        rects(style, TWO, &["a", "b"]),
+        [(0, 0, 50, 10), (50, 0, 250, 10)]
+    );
+}
+
+#[test]
+fn min_and_max_violations_are_frozen_by_the_sign_of_their_total() {
+    let style = "#c{display:flex;width:300px} #c>div{flex-grow:1;height:10px} \
+                 #a{min-width:250px} #b{max-width:100px}";
+    assert_eq!(
+        rects(style, TWO, &["a", "b"]),
+        [(0, 0, 250, 10), (250, 0, 50, 10)]
+    );
+}
+
+#[test]
+fn max_width_caps_a_basis_larger_than_it_before_shrinking() {
+    let style = "#c{display:flex;width:300px} #c>div{width:250px;height:10px} #a{max-width:50px}";
+    assert_eq!(
+        rects(style, TWO, &["a", "b"]),
+        [(0, 0, 50, 10), (50, 0, 250, 10)]
+    );
+}
+
+#[test]
+fn a_stretched_item_is_clamped_on_the_cross_axis() {
+    let style = "#c{display:flex;height:100px} #c>div{width:10px} #a{max-height:30px}";
+    assert_eq!(
+        rects(style, TWO, &["a", "b"]),
+        [(0, 0, 10, 30), (10, 0, 10, 100)]
+    );
+}
+
+#[test]
+fn a_column_item_is_clamped_on_both_axes() {
+    let style = "#c{display:flex;flex-direction:column;width:300px} \
+                 #a{max-width:100px;min-height:40px} #b{max-height:5px;height:50px}";
+    assert_eq!(
+        rects(style, TWO, &["a", "b"]),
+        [(0, 0, 100, 40), (0, 40, 300, 5)]
+    );
+}
+
+#[test]
+fn a_column_with_a_min_height_grows_its_items_to_it() {
+    let style = "#c{display:flex;flex-direction:column;min-height:600px} \
+                 #a{height:40px} #b{flex-grow:1}";
+    assert_eq!(
+        rects(style, TWO, &["c", "b"]),
+        [(0, 0, 800, 600), (0, 40, 800, 560)]
+    );
+}
+
+#[test]
+fn a_column_with_a_min_height_justifies_inside_it() {
+    let style = "#c{display:flex;flex-direction:column;min-height:100px;justify-content:center} \
+                 #a{height:20px}";
+    assert_eq!(
+        rects(style, "<div id=c><div id=a></div></div>", &["a"]),
+        [(0, 40, 800, 20)]
+    );
+}
+
+#[test]
+fn a_column_with_a_max_height_shrinks_its_items_into_it() {
+    let style = "#c{display:flex;flex-direction:column;max-height:100px} #c>div{height:80px}";
+    assert_eq!(
+        rects(style, TWO, &["c", "a", "b"]),
+        [(0, 0, 800, 100), (0, 0, 800, 50), (0, 50, 800, 50)]
+    );
+}
+
+#[test]
+fn a_row_with_a_min_height_stretches_its_items() {
+    let style = "#c{display:flex;min-height:100px} #a{width:10px;height:10px} #b{width:10px}";
+    assert_eq!(
+        rects(style, TWO, &["c", "b"]),
+        [(0, 0, 800, 100), (10, 0, 10, 100)]
+    );
+}
+
+#[test]
+fn an_auto_height_column_counts_the_last_items_trailing_margin() {
+    let style = "#c{display:flex;flex-direction:column} #c>div{height:20px;margin-bottom:30px}";
+    assert_eq!(rects(style, TWO, &["c"]), [(0, 0, 800, 100)]);
+}
+
+#[test]
+fn a_reversed_column_keeps_each_margin_on_its_own_side() {
+    let style = "#c{display:flex;flex-direction:column-reverse} \
+                 #c>div{height:20px} #a{margin-bottom:30px}";
+    assert_eq!(
+        rects(style, TWO, &["c", "a", "b"]),
+        [(0, 0, 800, 70), (0, 20, 800, 20), (0, 0, 800, 20)]
+    );
+}
+
+// ---- gap -----------------------------------------------------------------
+
+#[test]
+fn gap_separates_the_items_of_a_row_before_they_flex() {
+    let fixed = "#c{display:flex;gap:80px} #c>div{width:10px;height:10px}";
+    assert_eq!(rects(fixed, TWO, &["b"]), [(90, 0, 10, 10)]);
+    let flexing = "#c{display:flex;width:300px;column-gap:100px} #c>div{flex-grow:1;height:10px}";
+    assert_eq!(
+        rects(flexing, TWO, &["a", "b"]),
+        [(0, 0, 100, 10), (200, 0, 100, 10)]
+    );
+}
+
+#[test]
+fn gap_separates_the_items_of_a_column_and_counts_in_its_height() {
+    let style = "#c{display:flex;flex-direction:column;row-gap:30px} #c>div{height:20px}";
+    assert_eq!(
+        rects(style, TWO, &["c", "b"]),
+        [(0, 0, 800, 70), (0, 50, 800, 20)]
+    );
+}
+
+#[test]
+fn gap_separates_wrapped_lines_and_decides_where_they_break() {
+    let style = "#c{display:flex;flex-wrap:wrap;width:100px;gap:5px 20px} \
+                 #c>div{width:45px;height:10px}";
+    assert_eq!(
+        rects(style, TWO, &["c", "b"]),
+        [(0, 0, 100, 25), (0, 15, 45, 10)]
+    );
+}
+
+#[test]
+fn a_percentage_column_gap_resolves_against_the_container_width() {
+    let style = "#c{display:flex;width:200px;column-gap:25%} #c>div{width:10px;height:10px}";
+    assert_eq!(rects(style, TWO, &["b"]), [(60, 0, 10, 10)]);
+}
+
+#[test]
+fn a_shrink_to_fit_flex_container_includes_its_gaps() {
+    let style = "#s{display:inline-block} #c{display:flex;gap:40px} #c>div{width:10px}";
+    let body = format!("<span id=s>{TWO}</span>");
+    assert_eq!(rects(style, &body, &["s"])[0].2, 60);
+}
+
+// ---- auto margins (CSS Flexbox L1 §8.1) ----------------------------------
+
+#[test]
+fn an_auto_main_margin_takes_the_free_space_before_justify_content() {
+    let style = "#c{display:flex;width:300px;justify-content:center} \
+                 #c>div{width:50px;height:10px} #b{margin-left:auto}";
+    assert_eq!(
+        rects(style, TWO, &["a", "b"]),
+        [(0, 0, 50, 10), (250, 0, 50, 10)]
+    );
+}
+
+#[test]
+fn auto_main_margins_share_the_free_space_equally() {
+    let style = "#c{display:flex;width:300px} #c>div{width:50px;height:10px;margin:0 auto}";
+    assert_eq!(
+        rects(style, TWO, &["a", "b"]),
+        [(50, 0, 50, 10), (200, 0, 50, 10)]
+    );
+}
+
+#[test]
+fn auto_cross_margins_centre_an_item_instead_of_stretching_it() {
+    let row = "#c{display:flex;height:100px} #a{width:10px;height:20px;margin:auto 0} \
+               #b{width:10px;margin-top:auto}";
+    assert_eq!(
+        rects(row, TWO, &["a", "b"]),
+        [(0, 40, 10, 20), (10, 100, 10, 0)]
+    );
+    let column = "#c{display:flex;flex-direction:column;width:300px} \
+                  #a{width:100px;height:10px;margin:0 auto} #b{margin:0 auto;height:10px}";
+    assert_eq!(
+        rects(column, TWO, &["a", "b"]),
+        [(100, 0, 100, 10), (150, 10, 0, 10)]
+    );
+}
+
+#[test]
+fn an_item_centres_in_a_column_with_a_min_height() {
+    let style = "#c{display:flex;flex-direction:column;min-height:100px} \
+                 #a{height:20px;margin:auto}";
+    let body = "<div id=c><div id=a></div></div>";
+    assert_eq!(rects(style, body, &["a"])[0].1, 40);
+}
+
+#[test]
+fn constraints_bind_where_items_are_measured_and_flexed() {
+    let one = "<div id=c><div id=a><div id=b></div></div></div>";
+    let column = "#c{display:flex;flex-direction:column;align-items:flex-start} #a{max-width:50px} #b{width:200px;height:10px}";
+    assert_eq!(rects(column, one, &["a"]), [(0, 0, 50, 10)]);
+    let nested = "#c{display:flex} #a{ display:flex } #b{width:200px;max-width:50px;height:10px}";
+    assert_eq!(rects(nested, one, &["a"]), [(0, 0, 50, 10)]);
+    let overflowing = "#c{display:flex;width:100px;justify-content:flex-end} \
+                       #c>div{width:80px;height:10px;flex-shrink:0} #b{margin-left:auto}";
+    assert_eq!(
+        rects(overflowing, TWO, &["a", "b"]),
+        [(-60, 0, 80, 10), (20, 0, 80, 10)]
+    );
+}
+
+#[test]
+fn a_shrink_target_below_zero_is_corrected_before_the_rest_is_shared() {
+    let style =
+        "#c{display:flex;width:60px} #c>div{width:100px;min-width:0;height:10px} #b{flex-shrink:4}";
+    assert_eq!(
+        rects(style, TWO, &["a", "b"]),
+        [(0, 0, 60, 10), (60, 0, 0, 10)]
+    );
+}
+
+#[test]
+fn negative_bounds_and_gaps_are_ignored() {
+    let style = "#c{display:flex;column-gap:20px;gap:-10px} #c>div{width:50px;height:10px} \
+                 #a{max-width:-5px;max-inline-size:-5px;min-width:-5px}";
+    assert_eq!(
+        rects(style, TWO, &["a", "b"]),
+        [(0, 0, 50, 10), (70, 0, 50, 10)]
+    );
+}

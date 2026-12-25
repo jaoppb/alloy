@@ -99,7 +99,7 @@ fn a_style_element_is_applied_through_the_cascade_resolver() {
     assert_eq!(style.color(), BLUE, "the author rule set the colour");
     assert_eq!(
         style.margin(),
-        LengthEdges::uniform(Length::Pixels(4.0)),
+        LengthEdges::uniform(css::Sizing::Fixed(Length::Pixels(4.0))),
         "the author rule replaced the UA `<p>` margin"
     );
 }
@@ -118,7 +118,7 @@ fn a_style_attribute_outranks_every_rule_that_selects_the_same_node() {
     );
     assert_eq!(
         style.margin().top(),
-        Length::Pixels(9.0),
+        css::Sizing::Fixed(Length::Pixels(9.0)),
         "a longhand from the inline block lands on its own side"
     );
 }
@@ -307,13 +307,13 @@ fn the_ua_sheet_still_gives_a_heading_and_a_paragraph_their_classic_shape() {
     assert_eq!(heading_style.font_size(), Length::Pixels(32.0));
     assert_eq!(
         heading_style.margin(),
-        LengthEdges::vertical(Length::Em(0.67))
+        margins_above_and_below(Length::Em(0.67))
     );
 
     let paragraph_style = styled.node(styled_id(&dom, "p")).expect("styled").style();
     assert_eq!(
         paragraph_style.margin(),
-        LengthEdges::vertical(Length::Pixels(16.0)),
+        margins_above_and_below(Length::Pixels(16.0)),
         "the UA `<p>` margin still comes through, now from assets/ua.css"
     );
 }
@@ -451,7 +451,10 @@ fn a_recovered_rule_leaves_a_note_without_costing_the_rules_around_it() {
     let style = styled.node(paragraph).expect("styled").style();
 
     assert_eq!(style.color(), BLUE);
-    assert_eq!(style.margin(), LengthEdges::uniform(Length::Pixels(3.0)));
+    assert_eq!(
+        style.margin(),
+        LengthEdges::uniform(css::Sizing::Fixed(Length::Pixels(3.0)))
+    );
 }
 
 #[test]
@@ -660,4 +663,11 @@ fn style_element_media_attribute_is_attached_to_rules() {
 
     assert_eq!(matching_400.len(), 1);
     assert_eq!(matching_200.len(), 0);
+}
+
+/// `length` above and below, and no margin at either side.
+const fn margins_above_and_below(length: Length) -> css::MarginEdges {
+    let side = css::Sizing::Fixed(length);
+    let none = css::Sizing::Fixed(Length::ZERO);
+    LengthEdges::new(side, none, side, none)
 }

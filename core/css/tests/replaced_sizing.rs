@@ -656,3 +656,72 @@ fn a_column_image_item_shrinks_past_its_declared_height_to_its_natural_one() {
 
     assert_eq!(laid.content_px("img").1, 60);
 }
+
+// ---- min / max constraints (CSS 2.2 §10.4) -------------------------------
+
+/// A 400×200 image under `style`.
+fn constrained(style: &str) -> (i32, i32) {
+    Laid::with_resources(
+        &format!("<img style='{style}'>"),
+        Resources::default().with("img", loaded(400, 200)),
+    )
+    .content_px("img")
+}
+
+#[test]
+fn an_auto_sized_image_keeps_its_ratio_inside_its_constraints() {
+    for (style, expected) in [
+        ("max-width:100px", (100, 50)),
+        ("max-height:50px", (100, 50)),
+        ("max-width:100px;max-height:10px", (20, 10)),
+        ("max-width:40px;max-height:100px", (40, 20)),
+        ("min-width:800px", (800, 400)),
+        ("min-width:800px;min-height:600px", (1200, 600)),
+        ("min-height:300px", (600, 300)),
+        ("max-width:100px;min-height:150px", (100, 150)),
+        ("min-width:500px;max-height:100px", (500, 100)),
+    ] {
+        assert_eq!(constrained(style), expected, "{style}");
+    }
+}
+
+#[test]
+fn a_percentage_max_width_shrinks_an_image_into_its_column() {
+    let laid = Laid::with_resources(
+        "<div style='width:100px'><img style='max-width:100%'></div>",
+        Resources::default().with("img", loaded(400, 200)),
+    );
+    assert_eq!(laid.content_px("img"), (100, 50));
+}
+
+#[test]
+fn the_axis_following_a_declared_one_follows_its_clamped_size() {
+    assert_eq!(constrained("width:300px;max-width:100px"), (100, 50));
+    assert_eq!(constrained("height:100px;max-height:20px"), (40, 20));
+    assert_eq!(
+        constrained("width:300px;height:30px;max-width:100px"),
+        (100, 30)
+    );
+}
+
+#[test]
+fn auto_margins_centre_a_block_image_but_not_an_inline_one() {
+    let left = |style: &str| {
+        let laid = Laid::with_resources(
+            &format!("<img style='{style}'>"),
+            Resources::default().with("img", loaded(400, 200)),
+        );
+        whole_px(laid.box_of("img").content().min_x())
+    };
+    assert_eq!(left("display:block;margin:0 auto"), 200);
+    assert_eq!(left("margin:0 auto"), 0);
+}
+
+#[test]
+fn a_percentage_max_width_leaves_an_image_item_its_automatic_minimum() {
+    let body = "<div style=\"display:flex;width:300px;align-items:flex-start\">\
+                <img style=\"max-width:100%\"><div style=\"width:600px\"></div></div>";
+    let laid = Laid::with_resources(body, Resources::default().with("img", loaded(120, 40)));
+
+    assert_eq!(laid.content_px("img"), (120, 40));
+}

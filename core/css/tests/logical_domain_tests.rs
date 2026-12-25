@@ -262,10 +262,10 @@ fn test_logical_margins_ltr_and_rtl() {
         logical_values::apply_with_context(&style_ltr, ltr, "margin-block-end", &tokens("40px"))
             .unwrap();
 
-    assert_eq!(style_ltr.margin().left(), px(10.0));
-    assert_eq!(style_ltr.margin().right(), px(20.0));
-    assert_eq!(style_ltr.margin().top(), px(30.0));
-    assert_eq!(style_ltr.margin().bottom(), px(40.0));
+    assert_eq!(style_ltr.margin().left(), css::Sizing::Fixed(px(10.0)));
+    assert_eq!(style_ltr.margin().right(), css::Sizing::Fixed(px(20.0)));
+    assert_eq!(style_ltr.margin().top(), css::Sizing::Fixed(px(30.0)));
+    assert_eq!(style_ltr.margin().bottom(), css::Sizing::Fixed(px(40.0)));
 
     let mut style_rtl = ComputedStyle::initial();
     style_rtl =
@@ -282,10 +282,10 @@ fn test_logical_margins_ltr_and_rtl() {
             .unwrap();
 
     // In RTL: inline-start -> right, inline-end -> left
-    assert_eq!(style_rtl.margin().right(), px(10.0));
-    assert_eq!(style_rtl.margin().left(), px(20.0));
-    assert_eq!(style_rtl.margin().top(), px(30.0));
-    assert_eq!(style_rtl.margin().bottom(), px(40.0));
+    assert_eq!(style_rtl.margin().right(), css::Sizing::Fixed(px(10.0)));
+    assert_eq!(style_rtl.margin().left(), css::Sizing::Fixed(px(20.0)));
+    assert_eq!(style_rtl.margin().top(), css::Sizing::Fixed(px(30.0)));
+    assert_eq!(style_rtl.margin().bottom(), css::Sizing::Fixed(px(40.0)));
 }
 
 #[test]
@@ -296,14 +296,14 @@ fn test_logical_margin_shorthands() {
     // 1 value shorthand
     style =
         logical_values::apply_with_context(&style, ctx, "margin-inline", &tokens("15px")).unwrap();
-    assert_eq!(style.margin().left(), px(15.0));
-    assert_eq!(style.margin().right(), px(15.0));
+    assert_eq!(style.margin().left(), css::Sizing::Fixed(px(15.0)));
+    assert_eq!(style.margin().right(), css::Sizing::Fixed(px(15.0)));
 
     // 2 value shorthand: start end
     style = logical_values::apply_with_context(&style, ctx, "margin-block", &tokens("10px 20px"))
         .unwrap();
-    assert_eq!(style.margin().top(), px(10.0));
-    assert_eq!(style.margin().bottom(), px(20.0));
+    assert_eq!(style.margin().top(), css::Sizing::Fixed(px(10.0)));
+    assert_eq!(style.margin().bottom(), css::Sizing::Fixed(px(20.0)));
 }
 
 // =========================================================================
@@ -527,8 +527,11 @@ fn test_logical_style_lifecycle() {
         logical.sizing().inline_size(),
         css::domain::computed::sizing::Sizing::Fixed(px(300.0))
     );
-    assert_eq!(logical.margin().inline_start(), px(10.0));
-    assert_eq!(logical.margin().inline_end(), px(20.0));
+    assert_eq!(
+        logical.margin().inline_start(),
+        css::Sizing::Fixed(px(10.0))
+    );
+    assert_eq!(logical.margin().inline_end(), css::Sizing::Fixed(px(20.0)));
     assert_eq!(logical.padding().block_start(), px(5.0));
     assert_eq!(logical.border().block_start(), px(2.0));
     assert_eq!(
@@ -712,7 +715,7 @@ fn a_child_inherits_the_writing_context_but_not_the_flow_relative_box_values() {
     let rtl = WritingContext::new(WritingMode::VerticalRl, Direction::Rtl);
     let logical = LogicalStyle::initial()
         .with_context(rtl)
-        .with_margin(LogicalEdges::uniform(px(5.0)))
+        .with_margin(LogicalEdges::uniform(css::Sizing::Fixed(px(5.0))))
         .with_sizing(
             LogicalSizing::initial()
                 .with_inline_size(css::domain::computed::sizing::Sizing::Fixed(px(50.0))),

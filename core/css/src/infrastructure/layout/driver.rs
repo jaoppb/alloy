@@ -15,8 +15,9 @@ use crate::domain::computed::sizing::Sizing;
 use crate::domain::computed::style::ComputedStyle;
 use crate::domain::dom_snapshot::SnapshotId;
 use crate::domain::error::{CssError, CssStage};
+use crate::domain::limits::Limits;
 use crate::infrastructure::layout::block::BoxFrame;
-use crate::infrastructure::layout::box_model;
+use crate::infrastructure::layout::box_model::{self, BoxMetrics};
 use crate::infrastructure::layout::context::{
     BlockInput, BlockResult, ContainingHeight, ItemKey, LayoutContext,
 };
@@ -198,24 +199,24 @@ fn open_inline_block<'tree, M: TextMeasurer>(
     if style.width() != Sizing::Auto || OwnBox::of(context, node).sizes_itself() {
         return open_remembered(context, frames, node_id, input);
     }
-    let available = available_content_width(context, style, input)?;
+    let metrics = metrics_in(context, style, input)?;
     frames.push(Frame::Fit(FitFrame {
         node: node_id,
         input,
-        available,
+        available: metrics.unclamped_width_within(input.containing_width()),
+        limits: metrics.limits().width,
     }));
     Ok(None)
 }
 
-/// The content width an `auto`-width box would get from its containing block.
-fn available_content_width<M: TextMeasurer>(
+/// The box of an atomic inline inside its containing block.
+fn metrics_in<M: TextMeasurer>(
     context: &LayoutContext<'_, M>,
     style: &ComputedStyle,
     input: BlockInput,
-) -> Result<Au, CssError> {
+) -> Result<BoxMetrics, CssError> {
     let font_size = box_model::font_size_of(style, context.fonts(input.parent_font_size()));
-    let metrics = box_model::resolve(style, context.fonts(font_size), input.containing_width())?;
-    Ok(metrics.content_width_within(input.containing_width()))
+    box_model::resolve(style, context.fonts(font_size), input.containing_width())
 }
 
 /// Shrink-to-fit in progress: the widths, then the layout at the fitted one.
@@ -223,6 +224,7 @@ struct FitFrame {
     node: SnapshotId,
     input: BlockInput,
     available: Au,
+    limits: Limits,
 }
 
 impl FitFrame {
@@ -237,7 +239,7 @@ impl FitFrame {
         let Some(widths) = context.widths(self.node) else {
             return Step::Need(Request::Widths(self.node, self.input.parent_font_size()));
         };
-        let fitted = widths.fit(self.available);
+        let fitted = self.limits.clamp(widths.fit(self.available));
         let input = self.input.with_forced_content_width(fitted);
         Step::Need(Request::Remembered(self.node, input))
     }

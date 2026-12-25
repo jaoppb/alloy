@@ -396,3 +396,52 @@ fn position_relative_top_percentage_in_a_flex_item_uses_the_container_height() {
     ));
     assert_eq!(shifted.min_y(), au(20));
 }
+
+// ---- auto margins (CSS 2.2 §10.3.3) ----------------------------------------
+
+/// Where `#a` starts and how wide its left margin is, under `style` in an
+/// 800px container.
+fn placed(style: &str) -> (Au, Au) {
+    let mut tree = dom::DomTree::new();
+    let root = tree.document();
+    let container = element(&mut tree, root, "container");
+    element(&mut tree, container, "a");
+
+    let source = format!("#a {{ height: 10px; {style} }}");
+    let dom = snapshot(&tree, root);
+    let boxes = layout_boxes(&tree, root, &source);
+    let a = box_of(&boxes, &dom, "a");
+    (a.border_box().min_x(), a.margin().left())
+}
+
+#[test]
+fn auto_side_margins_centre_a_box_narrower_than_its_container() {
+    for style in [
+        "width: 200px; margin: 0 auto;",
+        "max-width: 200px; margin: 0 auto;",
+        "width: 200px; margin-inline: auto;",
+        "width: 200px; margin-left: auto; margin-right: auto;",
+    ] {
+        assert_eq!(placed(style), (au(300), au(300)), "{style}");
+    }
+}
+
+#[test]
+fn one_auto_side_margin_pushes_the_box_to_the_other_side() {
+    assert_eq!(
+        placed("width: 200px; margin-left: auto;"),
+        (au(600), au(600))
+    );
+    assert_eq!(placed("width: 200px; margin-right: auto;"), (au(0), au(0)));
+    assert_eq!(
+        placed("width: 200px; margin: 0 50px 0 auto;"),
+        (au(550), au(550))
+    );
+}
+
+#[test]
+fn auto_margins_are_zero_without_space_to_share() {
+    assert_eq!(placed("margin: 0 auto;"), (au(0), au(0)));
+    assert_eq!(placed("width: 900px; margin: 0 auto;"), (au(0), au(0)));
+    assert_eq!(placed("width: 200px; margin: auto 0;"), (au(0), au(0)));
+}

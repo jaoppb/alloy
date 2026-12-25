@@ -14,7 +14,7 @@ use graphics::Opacity;
 
 use crate::domain::color::CssColor;
 use crate::domain::computed::display::Display;
-use crate::domain::computed::edges::LengthEdges;
+use crate::domain::computed::edges::{LengthEdges, MarginEdges};
 use crate::domain::computed::flex::{
     AlignContent, AlignItems, AlignSelf, FlexDirection, FlexFactor, FlexWrap, JustifyContent,
 };
@@ -115,7 +115,18 @@ pub(crate) fn parse_length_edges(tokens: &[Token]) -> Option<LengthEdges> {
     expand_edges(&lengths?)
 }
 
-fn expand_edges(lengths: &[Length]) -> Option<LengthEdges> {
+/// The `margin` shorthand: as [`parse_length_edges`], where any component may
+/// also be `auto`.
+#[must_use]
+pub(crate) fn parse_margin_edges(tokens: &[Token]) -> Option<MarginEdges> {
+    let margins: Option<Vec<Sizing>> = tokens
+        .iter()
+        .map(|token| parse_sizing(core::slice::from_ref(token)))
+        .collect();
+    expand_edges(&margins?)
+}
+
+fn expand_edges<T: Copy>(lengths: &[T]) -> Option<LengthEdges<T>> {
     match lengths {
         [all] => Some(LengthEdges::uniform(*all)),
         [block, inline] => Some(LengthEdges::new(*block, *inline, *block, *inline)),
@@ -669,5 +680,8 @@ pub(crate) fn parse_constraint_sizing(tokens: &[Token]) -> Option<Sizing> {
     if keyword(tokens).is_some_and(|name| name == "auto" || name == "none") {
         return Some(Sizing::Auto);
     }
-    parse_length(tokens).map(Sizing::Fixed)
+    // Negative `min-*` / `max-*` values are invalid (CSS Sizing 3 §3).
+    parse_length(tokens)
+        .filter(|length| length.magnitude() >= 0.0)
+        .map(Sizing::Fixed)
 }
