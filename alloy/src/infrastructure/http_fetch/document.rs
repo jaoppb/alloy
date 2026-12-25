@@ -1,8 +1,8 @@
-//! Document fetching (v0.5 Phase I4): `DocumentRequest -> RequestPolicy ->
-//! HttpTransport -> core/html -> LoadedDocument`.
+//! Document fetching (v0.5 Phase I4): `DocumentRequest -> HttpTransport (under
+//! the RequestPolicy) -> core/html -> LoadedDocument`.
 //!
 //! The document half of [`HttpFetcher`]: the request goes through
-//! [`HttpFetcher::send`] (policy before mechanism), then the body is checked
+//! [`HttpFetcher::send`] (under the policy), then the body is checked
 //! and parsed.
 
 use browser::{DocumentRequest, LoadedDocument};
@@ -26,7 +26,10 @@ impl<T: HttpTransport, P: RequestPolicy, D: ImageDecoder> HttpFetcher<T, P, D> {
         document: &DocumentRequest,
     ) -> Result<LoadedDocument, AlloyError> {
         let url = document.url();
-        let response = self.send(document.to_http_request())?;
+        let response = self.send(&document.to_http_request())?;
+        // Everything relative in the document, and the address bar, follow
+        // where the answer came from rather than what was asked for.
+        let url = response.url().unwrap_or(url);
         if response.body().is_empty() {
             return Err(AlloyError::EmptyDocument {
                 url: url.to_string(),
@@ -48,7 +51,7 @@ impl<T: HttpTransport, P: RequestPolicy, D: ImageDecoder> HttpFetcher<T, P, D> {
 mod tests {
     use browser::{DocumentRequest, LoadedDocument};
     use network::{
-        AllowAllPolicy, Body, HeaderMap, HttpRequest, HttpResponse, Method, MockTransport,
+        AllowAllPolicy, Body, HeaderMap, Hop, HttpRequest, HttpResponse, Method, MockTransport,
         NetworkError, PolicyVerdict, RequestPolicy, StatusCode, Url,
     };
 
@@ -147,7 +150,7 @@ mod tests {
     struct QuotingPolicy;
 
     impl RequestPolicy for QuotingPolicy {
-        fn decide(&self, request: &HttpRequest) -> Result<PolicyVerdict, NetworkError> {
+        fn decide(&self, request: &HttpRequest, _hop: &Hop) -> Result<PolicyVerdict, NetworkError> {
             Ok(PolicyVerdict::deny(format!(
                 "{} carrying {} body bytes",
                 request.method(),

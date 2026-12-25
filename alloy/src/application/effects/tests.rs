@@ -168,3 +168,20 @@ fn a_rejected_submit_redraws_the_chrome_and_fetches_nothing() {
     assert!(!fixture.damage.needs_content());
     assert!(fixture.fetcher.started.borrow().is_empty());
 }
+
+/// A redirect makes the loaded URL differ from the one navigated to.
+#[test]
+fn the_address_bar_follows_the_url_the_document_came_from() {
+    let mut fixture = Fixture::new();
+    fixture.executor().navigate(url("http://example.com/start"));
+    let navigation = fixture.browsing.current_navigation();
+    let tree = dom::parse("<p>moved</p>").unwrap().into_tree();
+    let loaded = LoadedDocument::new(tree, url("http://example.com/docs/page"));
+
+    fixture.executor().complete(FetchResult::new(
+        navigation,
+        FetchPayload::Document(Ok(loaded)),
+    ));
+
+    assert_eq!(fixture.ui.omnibox().text(), "http://example.com/docs/page");
+}

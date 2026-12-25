@@ -10,6 +10,7 @@ use crate::domain::body::Body;
 use crate::domain::header_map::{HeaderMap, HeaderName};
 use crate::domain::media_type::MediaType;
 use crate::domain::status::StatusCode;
+use crate::domain::url::Url;
 
 /// A response, with its body already decoded.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,6 +20,7 @@ pub struct HttpResponse {
     headers: HeaderMap,
     body: Body,
     media_type: Option<MediaType>,
+    url: Option<Url>,
 }
 
 impl HttpResponse {
@@ -40,6 +42,7 @@ impl HttpResponse {
             headers,
             body,
             media_type,
+            url: None,
         }
     }
 
@@ -47,6 +50,15 @@ impl HttpResponse {
         headers
             .text(&HeaderName::content_type())
             .and_then(|raw| MediaType::parse(raw).ok())
+    }
+
+    /// The URL this response came from: the last one the transport sent, after
+    /// every redirect and policy rewrite. Every response a
+    /// [`HttpTransport`](crate::application::ports::HttpTransport) returns has
+    /// one; a response assembled by hand has none.
+    #[must_use]
+    pub const fn url(&self) -> Option<&Url> {
+        self.url.as_ref()
     }
 
     /// The status.
@@ -71,6 +83,13 @@ impl HttpResponse {
     #[must_use]
     pub const fn media_type(&self) -> Option<&MediaType> {
         self.media_type.as_ref()
+    }
+
+    /// The same response, marked as having come from `url`.
+    #[must_use]
+    pub fn answered_from(mut self, url: Url) -> Self {
+        self.url = Some(url);
+        self
     }
 
     /// The same response carrying a different payload — how the transport

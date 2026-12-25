@@ -71,7 +71,7 @@ pub mod infrastructure;
 /// `ADR-0011` item 3. Bumped on any change a transport, a policy or a consumer
 /// could notice; **frozen at I4**, after which a change also needs a migration
 /// note in `PRD-009`.
-pub const PORT_SCHEMA_VERSION: u32 = 2;
+pub const PORT_SCHEMA_VERSION: u32 = 3;
 
 /// The content codings [`decode_payload`](infrastructure::decode::decode_payload)
 /// can undo — exactly what the request's `Accept-Encoding` advertises.
@@ -86,7 +86,7 @@ pub const SUPPORTED_CONTENT_ENCODINGS: [&str; 3] = ["identity", "gzip", "deflate
 pub const SUPPORTED_CHARSETS: [&str; 2] = ["utf-8", "windows-1252"];
 
 pub use application::conformance;
-pub use application::ports::{HttpTransport, PolicyVerdict, RequestPolicy};
+pub use application::ports::{Hop, HttpTransport, PolicyVerdict, RequestPolicy};
 pub use domain::authority::{Authority, Host, Port};
 pub use domain::body::Body;
 pub use domain::defect::{

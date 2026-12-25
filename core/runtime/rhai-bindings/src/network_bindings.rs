@@ -12,7 +12,7 @@ use engine::{
     SubsystemName, VariableName, profiles,
 };
 use network::{
-    AllowAllPolicy, HeaderName, HeaderValue, HttpRequest, NetworkError, PolicyVerdict,
+    AllowAllPolicy, HeaderName, HeaderValue, Hop, HttpRequest, NetworkError, PolicyVerdict,
     RequestPolicy, Url,
 };
 use rhai_runtime::{
@@ -212,6 +212,7 @@ impl ScriptRequestPolicy {
     fn evaluate_request(
         &self,
         request: &HttpRequest,
+        hop: &Hop,
         compiled: Option<&RhaiCompiledScript>,
     ) -> Result<(PolicyVerdict, EngineValue), EngineError> {
         let Some(script) = compiled else {
@@ -229,6 +230,9 @@ impl ScriptRequestPolicy {
         let request_url = EngineValue::Text(request.url().to_string());
         context.set_variable(&request_variable, request_url)?;
 
+        let from_variable = VariableName::parse("redirected_from")?;
+        context.set_variable(&from_variable, redirected_from(hop))?;
+
         let outcome = {
             let _quiet = PanicHookGuard::install();
             self.engine.eval_compiled_value(&mut context, script)?
@@ -236,6 +240,14 @@ impl ScriptRequestPolicy {
 
         let verdict = parse_verdict(outcome.clone(), request)?;
         Ok((verdict, outcome))
+    }
+}
+
+/// The URL that redirected here, or empty text for the first request.
+fn redirected_from(hop: &Hop) -> EngineValue {
+    match hop {
+        Hop::Redirect { from } => EngineValue::Text(from.to_string()),
+        _ => EngineValue::Text(String::new()),
     }
 }
 
@@ -309,17 +321,17 @@ fn parse_verdict_string(
 }
 
 impl RequestPolicy for ScriptRequestPolicy {
-    fn decide(&self, request: &HttpRequest) -> Result<PolicyVerdict, NetworkError> {
+    fn decide(&self, request: &HttpRequest, hop: &Hop) -> Result<PolicyVerdict, NetworkError> {
         let (verdict, _) = run_with_fallback(
             None,
-            || self.evaluate_request(request, self.primary_script.as_ref()),
+            || self.evaluate_request(request, hop, self.primary_script.as_ref()),
             || {
-                self.evaluate_request(request, self.default_script.as_ref())
+                self.evaluate_request(request, hop, self.default_script.as_ref())
                     .map(|(verdict, _)| verdict)
             },
             || {
                 self.fallback
-                    .decide(request)
+                    .decide(request, hop)
                     .unwrap_or(PolicyVerdict::Allow)
             },
         );

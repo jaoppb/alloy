@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::io::BufReader;
 
-use crate::application::ports::{HttpTransport, PolicyVerdict, RequestPolicy};
+use crate::application::ports::{Hop, HttpTransport, PolicyVerdict, RequestPolicy};
 use crate::domain::body::Body;
 use crate::domain::error::NetworkError;
 use crate::domain::method::Method;
@@ -19,6 +19,7 @@ use crate::infrastructure::deadline::Deadline;
 use crate::infrastructure::deadline::PhaseTimeouts;
 use crate::infrastructure::http1::exchange::read_response;
 use crate::infrastructure::limits::WireLimits;
+use crate::infrastructure::redirect::{self, RedirectLimit};
 
 /// A transport that answers from a fixture map instead of a network.
 ///
@@ -87,8 +88,9 @@ impl MockTransport {
     }
 }
 
-impl HttpTransport for MockTransport {
-    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, NetworkError> {
+impl MockTransport {
+    /// The fixture for one request, redirects not followed.
+    fn exchange(&self, request: &HttpRequest) -> Result<HttpResponse, NetworkError> {
         let url = request.url();
         let response = self.fixtures.get(url).cloned().ok_or_else(|| {
             NetworkError::unreachable(url.authority().to_text(), "no fixture serves this target")
@@ -97,6 +99,19 @@ impl HttpTransport for MockTransport {
             return Ok(response);
         }
         Ok(response.with_body(Body::empty()))
+    }
+}
+
+/// Follows redirect fixtures under the same hop rules as the real transport.
+impl HttpTransport for MockTransport {
+    fn execute(
+        &self,
+        request: &HttpRequest,
+        policy: &dyn RequestPolicy,
+    ) -> Result<HttpResponse, NetworkError> {
+        redirect::follow(request, policy, RedirectLimit::DEFAULT, |hop| {
+            self.exchange(hop)
+        })
     }
 }
 
@@ -119,7 +134,7 @@ impl AllowAllPolicy {
 }
 
 impl RequestPolicy for AllowAllPolicy {
-    fn decide(&self, _request: &HttpRequest) -> Result<PolicyVerdict, NetworkError> {
+    fn decide(&self, _request: &HttpRequest, _hop: &Hop) -> Result<PolicyVerdict, NetworkError> {
         Ok(PolicyVerdict::Allow)
     }
 }

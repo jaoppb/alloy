@@ -3,4 +3,4 @@
 pub mod conformance;
 pub mod ports;
 
-pub use ports::{HttpTransport, PolicyVerdict, RequestPolicy};
+pub use ports::{Hop, HttpTransport, PolicyVerdict, RequestPolicy};

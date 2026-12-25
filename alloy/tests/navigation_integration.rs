@@ -320,3 +320,63 @@ fn a_loaded_page_names_the_window_after_its_title() {
     assert_eq!(stats.navigations(), 1);
     assert_eq!(system.title(), Some(&WindowTitle::from("x")));
 }
+
+fn redirect_response(location: &str) -> HttpResponse {
+    let mut headers = HeaderMap::new();
+    headers.set(
+        HeaderName::location(),
+        HeaderValue::from_text(location).expect("valid header value"),
+    );
+    HttpResponse::new(
+        StatusCode::new(302).unwrap(),
+        headers,
+        network::Body::empty(),
+    )
+}
+
+fn png_response() -> HttpResponse {
+    let size = graphics::SurfaceSize::new(4, 4).unwrap();
+    let pixels = graphics::Framebuffer::filled(size, graphics::Color::rgb(0, 0, 0)).unwrap();
+    HttpResponse::new(
+        StatusCode::OK,
+        HeaderMap::new(),
+        network::Body::from_slice(&graphics::png::encode(&pixels)),
+    )
+}
+
+#[test]
+fn a_redirected_page_resolves_its_image_and_link_against_the_final_url() {
+    let page = r#"<html><body>
+        <a href="next" style="display: block; width: 100px; height: 50px;">Next</a>
+        <img src="pic.png">
+    </body></html>"#;
+    let next = "<html><head><title>next</title></head><body>next</body></html>";
+    let start = Url::parse("http://example.com/start").unwrap();
+    let url = |path| start.join(path).unwrap();
+    let transport = MockTransport::new()
+        .with_response(start.clone(), redirect_response("/docs/page"))
+        .with_response(url("/docs/page"), text_response(page))
+        .with_response(url("/docs/pic.png"), png_response())
+        .with_response(url("/docs/next"), text_response(next));
+    let page_ready = Rc::new(Cell::new(false));
+    let mut system = ClickWhenReadyWindowSystem::new(link_position(), Rc::clone(&page_ready));
+    let mut presenter = RecordingPresenter::new();
+    let size = window::SurfaceSize::new(200, 150).unwrap();
+    system
+        .create_window(&WindowAttributes::new(WindowTitle::from("test"), size))
+        .unwrap();
+
+    let mut cycles = 0_usize;
+    let stats = BrowserApp::new(size, services(transport), compositor(), Keymap::default())
+        .run_until(&start, &mut system, &mut presenter, |stats| {
+            cycles += 1;
+            page_ready.set(first_page_laid_out(stats) && stats.images_loaded() >= 1);
+            stats.navigations() >= 2 || cycles >= MAX_LOOP_CYCLES
+        })
+        .expect("browser loop runs");
+
+    assert_eq!(stats.images_loaded(), 1);
+    assert_eq!(stats.navigations(), 2);
+    assert_eq!(stats.navigation_errors(), 0);
+    assert_eq!(system.inner.title(), Some(&WindowTitle::from("next")));
+}

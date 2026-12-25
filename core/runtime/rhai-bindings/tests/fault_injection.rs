@@ -18,7 +18,7 @@ use engine::{
     Arity, Capability, CapabilitySet, EngineError, EngineValue, ExecutionLimits, FunctionName,
     RuntimeEngine, native_fn, profiles,
 };
-use network::{HttpRequest, PolicyVerdict, RequestPolicy, Url};
+use network::{Hop, HttpRequest, PolicyVerdict, RequestPolicy, Url};
 use rhai_bindings::{
     NETWORK_BINDINGS, ScriptCascadeResolver, ScriptRequestPolicy, WINDOW_BINDINGS,
     minimal_document, register_network_bindings, register_window_bindings, run_dom_with_fallback,
@@ -296,7 +296,9 @@ fn panicking_network_script_policy_falls_back_safely() {
 
     let url = Url::parse("https://example.com").expect("url");
     let request = HttpRequest::get(url);
-    let verdict = policy.decide(&request).expect("verdict via fallback");
+    let verdict = policy
+        .decide(&request, &Hop::First)
+        .expect("verdict via fallback");
     assert_eq!(verdict, PolicyVerdict::Allow);
 }
 

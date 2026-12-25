@@ -24,8 +24,9 @@ use network::infrastructure::http1::message::read_line;
 use network::infrastructure::socket::BoundedSocket;
 use network::infrastructure::tls::TlsConnector;
 use network::{
-    ByteCap, Deadline, FramingDefect, HttpRequest, HttpTransport, MalformedPart, NetworkError,
-    PhaseTimeouts, ProtocolPhase, RealHttpTransport, RedirectDefect, Url, WireLimit, WireLimits,
+    AllowAllPolicy, ByteCap, Deadline, FramingDefect, HttpRequest, HttpTransport, MalformedPart,
+    NetworkError, PhaseTimeouts, ProtocolPhase, RealHttpTransport, RedirectDefect, Url, WireLimit,
+    WireLimits,
 };
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::{ServerConfig, ServerConnection};
@@ -42,7 +43,7 @@ fn failure_under(limits: WireLimits, wire: Vec<u8>) -> NetworkError {
     let server = LoopbackServer::start(move |_| Reply::send(wire.clone()).then_close());
     transport()
         .with_limits(limits)
-        .execute(&HttpRequest::get(server.url("/")))
+        .execute(&HttpRequest::get(server.url("/")), &AllowAllPolicy)
         .expect_err("a hostile response must not be accepted")
 }
 
@@ -191,7 +192,7 @@ fn assert_stall_is_bounded(head: &'static str, phase: ProtocolPhase) {
     let started = Instant::now();
 
     let error = transport()
-        .execute(&HttpRequest::get(server.url("/")))
+        .execute(&HttpRequest::get(server.url("/")), &AllowAllPolicy)
         .unwrap_err();
 
     assert_timeout(&error, phase);
@@ -273,7 +274,7 @@ fn a_header_line_that_dribbles_over_the_wire_is_abandoned() {
     let started = Instant::now();
 
     let error = transport()
-        .execute(&HttpRequest::get(server.url("/")))
+        .execute(&HttpRequest::get(server.url("/")), &AllowAllPolicy)
         .unwrap_err();
 
     assert_timeout(&error, ProtocolPhase::Header);
@@ -342,7 +343,7 @@ fn a_redirect_cycle_ends_the_chain() {
     });
 
     let error = transport()
-        .execute(&HttpRequest::get(server.url("/a")))
+        .execute(&HttpRequest::get(server.url("/a")), &AllowAllPolicy)
         .unwrap_err();
 
     assert_eq!(error, NetworkError::redirect(RedirectDefect::Cycle));
@@ -388,7 +389,9 @@ fn self_signed_server() -> (Url, mpsc::Receiver<(u8, bool)>) {
 fn an_untrusted_certificate_is_rejected_before_any_request_is_sent() {
     let (url, reports) = self_signed_server();
 
-    let error = transport().execute(&HttpRequest::get(url)).unwrap_err();
+    let error = transport()
+        .execute(&HttpRequest::get(url), &AllowAllPolicy)
+        .unwrap_err();
 
     assert_eq!(error.phase(), ProtocolPhase::Handshake, "{error:?}");
     let NetworkError::HandshakeRejected { reason, .. } = &error else {

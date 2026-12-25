@@ -2,9 +2,8 @@
 //! maps to how it is fetched, and a response maps to a [`FetchPayload`].
 //!
 //! Every request, document (in `document`) or subresource, goes through [`HttpFetcher::send`]:
-//! policy runs before mechanism (`PRD-009` §3.3), so `decide` is consulted
-//! before [`HttpTransport::execute`] ever opens a socket and a denial costs no
-//! connection. Runs wherever the executor runs it — a worker thread in
+//! [`HttpTransport::execute`] takes the policy and consults it for every hop
+//! before opening a socket (`PRD-009` §3.3), so a denial costs no connection. Runs wherever the executor runs it — a worker thread in
 //! production, the caller's own thread in a deterministic test.
 
 use browser::{FetchPayload, FetchRequest, SubresourceRequest};
@@ -50,20 +49,18 @@ impl<T: HttpTransport, P: RequestPolicy, D: ImageDecoder> HttpFetcher<T, P, D> {
         }
     }
 
-    /// Sends `requested` through the policy, then the transport, and rejects a
-    /// non-`2xx` answer: a fetch that redirected to an error page still
-    /// "succeeds" at the transport layer, and an HTML 404/500 body must never
-    /// reach a parser as if it were the resource.
-    fn send(&self, requested: HttpRequest) -> Result<HttpResponse, AlloyError> {
-        let verdict = self.policy.decide(&requested)?;
-        let request = verdict.into_request(requested)?;
-        let response = self.transport.execute(&request)?;
-        ensure_success(request.url(), response.status())?;
+    /// Sends `requested` over the transport, which puts every redirect hop to
+    /// the policy, and rejects a non-`2xx` answer: a fetch that redirected to
+    /// an error page still "succeeds" at the transport layer, and an HTML
+    /// 404/500 body must never reach a parser as if it were the resource.
+    fn send(&self, requested: &HttpRequest) -> Result<HttpResponse, AlloyError> {
+        let response = self.transport.execute(requested, &self.policy)?;
+        ensure_success(final_url(&response, requested.url()), response.status())?;
         Ok(response)
     }
 
     fn fetch_stylesheet_text(&self, url: &Url) -> Result<String, AlloyError> {
-        let response = self.send(HttpRequest::get(url.clone()))?;
+        let response = self.send(&HttpRequest::get(url.clone()))?;
         let body = response
             .body()
             .as_str()
@@ -72,6 +69,7 @@ impl<T: HttpTransport, P: RequestPolicy, D: ImageDecoder> HttpFetcher<T, P, D> {
         tracing::debug!(
             %url,
             status = response.status().code(),
+            answered_from = %final_url(&response, url),
             bytes = body.len(),
             "stylesheet fetched"
         );
@@ -79,9 +77,14 @@ impl<T: HttpTransport, P: RequestPolicy, D: ImageDecoder> HttpFetcher<T, P, D> {
     }
 
     fn fetch_image(&self, url: &Url) -> Result<Framebuffer, AlloyError> {
-        let response = self.send(HttpRequest::get(url.clone()))?;
+        let response = self.send(&HttpRequest::get(url.clone()))?;
         self.decoder.decode(response.body().as_bytes())
     }
+}
+
+/// Where `response` came from; `requested` for a transport that does not say.
+fn final_url<'a>(response: &'a HttpResponse, requested: &'a Url) -> &'a Url {
+    response.url().unwrap_or(requested)
 }
 
 /// Rejects a non-`2xx` status with a typed [`AlloyError::HttpStatus`].
@@ -101,8 +104,8 @@ mod document;
 #[allow(clippy::unwrap_used)]
 mod tests {
     use network::{
-        AllowAllPolicy, Body, HeaderMap, HttpRequest, HttpResponse, MockTransport, NetworkError,
-        PolicyVerdict, RequestPolicy, StatusCode, Url,
+        AllowAllPolicy, Body, HeaderMap, HeaderName, HeaderValue, Hop, HttpRequest, HttpResponse,
+        MockTransport, NetworkError, PolicyVerdict, RequestPolicy, StatusCode, Url,
     };
 
     use super::HttpFetcher;
@@ -150,7 +153,11 @@ mod tests {
     struct DenyAll;
 
     impl RequestPolicy for DenyAll {
-        fn decide(&self, _request: &HttpRequest) -> Result<PolicyVerdict, NetworkError> {
+        fn decide(
+            &self,
+            _request: &HttpRequest,
+            _hop: &Hop,
+        ) -> Result<PolicyVerdict, NetworkError> {
             Ok(PolicyVerdict::deny("blocked"))
         }
     }
@@ -171,6 +178,30 @@ mod tests {
                 result,
                 Err(AlloyError::Network(NetworkError::PolicyDenied { .. }))
             ),
+            "got {result:?}"
+        );
+    }
+
+    #[test]
+    fn a_status_error_names_the_url_that_answered_not_the_one_asked_for() {
+        let asked = Url::parse("http://example.com/old.css").unwrap();
+        let mut headers = HeaderMap::new();
+        headers.set(
+            HeaderName::location(),
+            HeaderValue::from_text("/new.css").unwrap(),
+        );
+        let moved = HttpResponse::new(StatusCode::new(302).unwrap(), headers, Body::empty());
+        let answered = Url::parse("http://example.com/new.css").unwrap();
+        let missing = HttpResponse::new(StatusCode::NOT_FOUND, HeaderMap::new(), Body::empty());
+        let transport = MockTransport::new()
+            .with_response(asked.clone(), moved)
+            .with_response(answered, missing);
+        let fetcher = HttpFetcher::new(transport, AllowAllPolicy::new(), PngImageDecoder);
+
+        let result = fetcher.fetch_stylesheet_text(&asked);
+
+        assert!(
+            matches!(&result, Err(AlloyError::HttpStatus { url, .. }) if url.ends_with("/new.css")),
             "got {result:?}"
         );
     }
