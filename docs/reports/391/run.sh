@@ -14,8 +14,9 @@ export XDG_RUNTIME_DIR SWAYSOCK WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 python3 -I "$here/pages.py" "$out/pages" --serve 8391 &
 server=$!
 trap 'kill $server' EXIT
-sleep 3
-curl --fail --silent --output /dev/null http://127.0.0.1:8391/text.html
+# Generating the images takes a few seconds; wait for the server, not a fixed time.
+curl --fail --silent --output /dev/null --retry 60 --retry-delay 1 --retry-connrefused \
+    http://127.0.0.1:8391/text.html
 # A private mount namespace gives alloy a real font without installing one on the host.
 bwrap --die-with-parent --dev-bind / / --tmpfs /usr/share --ro-bind "$fonts/share/fonts/truetype" /usr/share/fonts/TTF -- \
     python3 -I "$here/bench.py" "$binary" "$out" "$@"

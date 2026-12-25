@@ -10,7 +10,6 @@ Each scenario runs three times: CPU use (nothing attached), phase spans, and `pe
 import json
 import os
 import pathlib
-import random
 import re
 import socket
 import struct
@@ -119,7 +118,7 @@ def measure_phases(binary, scenario, output):
     environment = {"ALLOY_LOG": "info,alloy::phase=trace", "ALLOY_LOG_FORMAT": "json"}
     with log.open("w") as sink:
         start, elapsed, _, _ = session([binary], scenario, environment, sink)
-    durations = {}
+    durations, relayouts_before = {}, 0
     for line in log.read_text().splitlines():
         event = json.loads(line) if line.startswith("{") else {}
         if event.get("target") != "alloy::phase" or event["fields"].get("message") != "close":
@@ -128,6 +127,7 @@ def measure_phases(binary, scenario, output):
         seconds = stamp.tm_sec + 60 * stamp.tm_min + 3600 * stamp.tm_hour
         moment = start - start % 86400 + seconds + float("0" + event["timestamp"][19:-1])
         if SCENARIOS[scenario][1] and not start <= moment <= start + elapsed:
+            relayouts_before += event["span"]["name"] == "relayout" and moment < start
             continue
         durations.setdefault(event["span"]["name"], []).append(busy_ms(event["fields"]["time.busy"]))
     log.unlink()
@@ -137,7 +137,11 @@ def measure_phases(binary, scenario, output):
         table[name] = {"count": len(values), "median_ms": round(values[len(values) // 2], 4),
                        "p95_ms": round(values[int(len(values) * 0.95)], 4),
                        "total_ms": round(sum(values), 1)}
-    return {"seconds": round(elapsed, 1), "phases": table}
+    result = {"seconds": round(elapsed, 1), "phases": table}
+    if SCENARIOS[scenario][1]:
+        # Proof that the page was up: the phases above start at the window.
+        result["relayouts_before_window"] = relayouts_before
+    return result
 
 
 def measure_profile(binary, scenario, output):
@@ -157,7 +161,6 @@ def measure_profile(binary, scenario, output):
 def main():
     binary, output = sys.argv[1], pathlib.Path(sys.argv[2])
     output.mkdir(parents=True, exist_ok=True)
-    random.seed(391)
     for scenario in sys.argv[3:] or SCENARIOS:
         result = {"cpu": measure_cpu(binary, scenario), **measure_phases(binary, scenario, output)}
         measure_profile(binary, scenario, output)
