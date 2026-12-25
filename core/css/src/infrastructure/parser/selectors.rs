@@ -30,6 +30,7 @@ use crate::domain::selector::{
     PseudoClass, SelectorList, SelectorStep, TypeSelector,
 };
 use crate::infrastructure::parser::token::{Token, TokenStream};
+use crate::infrastructure::parser::values::integer_value;
 
 /// Whether a construct was found where one was optional.
 enum Progress {
@@ -576,16 +577,6 @@ fn signed_offset(sign: char, value: f32, span: SourceSpan) -> Result<i32, CssErr
         '-' => magnitude.checked_neg().ok_or_else(|| not_an_nth(span)),
         _ => Err(not_an_nth(span)),
     }
-}
-
-/// The integer a numeric token stands for, or `None` when it is not one.
-///
-/// `as` casts are denied (`Cargo.toml:82`) and there is no `TryFrom<f32>` for
-/// `i32`, so the value is round-tripped through its decimal text: `2.0` prints
-/// as `2` and parses as `2`, while `1.5` prints as `1.5` and fails to parse —
-/// which is exactly the acceptance rule `an+b` needs.
-fn integer_value(value: f32) -> Option<i32> {
-    format!("{value}").parse::<i32>().ok()
 }
 
 fn not_an_nth(span: SourceSpan) -> CssError {

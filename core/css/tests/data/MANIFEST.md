@@ -212,6 +212,7 @@ clamp used sizes, keeping a replaced box's ratio where it can (§10.4).
 | an over-constrained box in an `rtl` containing block (§10.3.3)       | as in `ltr`: it overflows to the right                                       | v0.7        |
 | percentage `min-height` / `max-height`, against a definite height too | ignored; flex items in a `column` of definite height do resolve them        | #195        |
 | percentages inside a height that only `min-height` / `max-height`, or an outer `column`'s flexing, gave a flex container | they resolve against it, although CSS Flexbox L1 §9.8 treats it as indefinite; `flex: 1` there splits the height instead of following the content | v0.7 |
+| the content height of a `column` item whose percentage `flex-basis` has nothing to resolve against | a non-replaced item is measured with its declared `height` still applied, so content that depends on it leaks into the basis | v0.7 |
 
 ### Inline formatting simplifications
 

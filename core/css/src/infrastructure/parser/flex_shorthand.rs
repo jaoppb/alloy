@@ -6,7 +6,7 @@ use crate::domain::computed::sizing::Sizing;
 use crate::domain::length::Length;
 use crate::infrastructure::parser::token::Token;
 use crate::infrastructure::parser::values::{
-    parse_flex_direction, parse_flex_factor, parse_flex_wrap, parse_sizing,
+    integer_value, parse_flex_direction, parse_flex_factor, parse_flex_wrap, parse_sizing,
 };
 
 /// The three longhands a `flex` value sets.
@@ -125,5 +125,5 @@ pub fn parse_order(tokens: &[Token]) -> Option<FlexOrder> {
     let [Token::Number(value)] = tokens else {
         return None;
     };
-    format!("{value}").parse::<i32>().ok().map(FlexOrder::new)
+    integer_value(*value).map(FlexOrder::new)
 }

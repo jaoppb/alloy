@@ -1151,6 +1151,7 @@ fn an_invalid_flex_value_drops_the_whole_declaration() {
         "1 2 3",
         "-1",
         "1 -5px",
+        "1 -5%",
         "10px 20px",
         "none 1",
         "1 1 auto 1",
@@ -1183,7 +1184,7 @@ fn the_new_properties_take_css_wide_keywords_and_variables() {
     let initial = flex_of("#a { color: red; }");
     assert_eq!(
         flex_of(
-            "#a { flex: 2; order: 4; flex-flow: column; flex: initial; order: initial; flex-flow: initial; }"
+            "#a { flex: 2; order: 4; flex-flow: column wrap; flex: initial; order: initial; flex-flow: initial; }"
         ),
         initial
     );
@@ -1192,6 +1193,10 @@ fn the_new_properties_take_css_wide_keywords_and_variables() {
         flex_of("#a { flex: 2; }")
     );
     assert_eq!(flex_of("#a { order: 1.5; }"), initial);
+    assert_eq!(
+        flex_of("#a { order: 9999999999; }").order(),
+        css::domain::computed::flex::FlexOrder::new(i32::MAX)
+    );
 }
 
 #[test]
