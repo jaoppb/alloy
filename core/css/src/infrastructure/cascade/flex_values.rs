@@ -1,12 +1,16 @@
-//! The Flexbox half of the cascade (v0.5 B4): the nine properties of
-//! [`FlexStyle`], applied, reset to `initial` and copied for `inherit`.
+//! The Flexbox half of the cascade (v0.5 B4): the ten properties of
+//! [`FlexStyle`] and the `flex` and `flex-flow` shorthands, applied, reset to
+//! `initial` and copied for `inherit`.
 //!
 //! Split out of `values.rs` so neither file grows a third page of `match`
-//! arms — nine properties times three operations is exactly the kind of growth
+//! arms — ten properties times three operations is exactly the kind of growth
 //! `ADR-0010` rule 7 asks to be given its own home.
 
 use crate::domain::computed::flex::FlexStyle;
 use crate::domain::computed::style::ComputedStyle;
+use crate::infrastructure::parser::flex_shorthand::{
+    Flexibility, parse_flex, parse_flex_flow, parse_order,
+};
 use crate::infrastructure::parser::token::Token;
 use crate::infrastructure::parser::values::{
     parse_align_content, parse_align_items, parse_align_self, parse_flex_direction,
@@ -37,8 +41,18 @@ fn updated(flex: FlexStyle, property: &str, tokens: &[Token]) -> Option<FlexStyl
         "flex-grow" => parse_flex_factor(tokens).map(|value| flex.with_grow(value)),
         "flex-shrink" => parse_flex_factor(tokens).map(|value| flex.with_shrink(value)),
         "flex-basis" => parse_sizing(tokens).map(|value| flex.with_basis(value)),
+        "flex" => parse_flex(tokens).map(|value| with_flexibility(flex, value)),
+        "flex-flow" => parse_flex_flow(tokens)
+            .map(|(direction, wrap)| flex.with_direction(direction).with_wrap(wrap)),
+        "order" => parse_order(tokens).map(|value| flex.with_order(value)),
         _ => None,
     }
+}
+
+const fn with_flexibility(flex: FlexStyle, value: Flexibility) -> FlexStyle {
+    flex.with_grow(value.grow)
+        .with_shrink(value.shrink)
+        .with_basis(value.basis)
 }
 
 /// `style` with one Flexbox property reset to its CSS `initial` value.
@@ -72,6 +86,16 @@ fn taken(flex: FlexStyle, source: FlexStyle, property: &str) -> Option<FlexStyle
         "flex-grow" => Some(flex.with_grow(source.grow())),
         "flex-shrink" => Some(flex.with_shrink(source.shrink())),
         "flex-basis" => Some(flex.with_basis(source.basis())),
+        "flex" => Some(
+            flex.with_grow(source.grow())
+                .with_shrink(source.shrink())
+                .with_basis(source.basis()),
+        ),
+        "flex-flow" => Some(
+            flex.with_direction(source.direction())
+                .with_wrap(source.wrap()),
+        ),
+        "order" => Some(flex.with_order(source.order())),
         _ => None,
     }
 }

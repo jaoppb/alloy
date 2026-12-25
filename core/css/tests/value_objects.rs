@@ -295,10 +295,13 @@ fn source_span_and_stage_print_readably() {
 #[test]
 fn the_port_schema_version_and_support_registries_are_pinned() {
     assert_eq!(
-        PORT_SCHEMA_VERSION, 25,
-        "version 25 makes parsing infallible (issue #191, ADR-0011 item 3)"
+        PORT_SCHEMA_VERSION, 26,
+        "version 26 adds `flex`, `flex-flow` and `order` (issue #66, ADR-0011 item 3)"
     );
-    assert_eq!(SUPPORTED_PROPERTIES.len(), 147);
+    assert_eq!(SUPPORTED_PROPERTIES.len(), 150);
+    assert!(SUPPORTED_PROPERTIES.contains(&"flex"));
+    assert!(SUPPORTED_PROPERTIES.contains(&"flex-flow"));
+    assert!(SUPPORTED_PROPERTIES.contains(&"order"));
     assert!(SUPPORTED_PROPERTIES.contains(&"outline"));
     assert!(SUPPORTED_PROPERTIES.contains(&"outline-offset"));
     assert!(SUPPORTED_PROPERTIES.contains(&"outline-color"));

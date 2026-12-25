@@ -1040,3 +1040,183 @@ fn negative_bounds_and_gaps_are_ignored() {
         [(0, 0, 50, 10), (70, 0, 50, 10)]
     );
 }
+
+// ---- the `flex` and `flex-flow` shorthands and `order` (issue #66) ----------
+
+/// A container `#c` holding `#a`, `#b` and `#d`, styled by `source`.
+fn three_items(source: &str) -> (DomSnapshot, css::LayoutBoxTree) {
+    let mut tree = dom::DomTree::new();
+    let root = tree.document();
+    let container = element(&mut tree, root, "c");
+    for id in ["a", "b", "d"] {
+        element(&mut tree, container, id);
+    }
+    (snapshot(&tree, root), layout_boxes(&tree, root, source))
+}
+
+fn flex_of(source: &str) -> css::domain::computed::flex::FlexStyle {
+    let mut tree = dom::DomTree::new();
+    let root = tree.document();
+    element(&mut tree, root, "a");
+    let dom = snapshot(&tree, root);
+    let sheet = parse_stylesheet(source, Origin::Author);
+    let styled = UaCascade::new()
+        .resolve(&dom, &sheet)
+        .expect("cascade resolves");
+    styled.node(find(&dom, "a")).unwrap().style().flex()
+}
+
+#[test]
+fn two_items_with_flex_one_halve_the_row() {
+    let (dom, boxes) = three_items(
+        "#c { display: flex; width: 300px; } #a, #b { flex: 1; height: 10px; } #d { display: none; }",
+    );
+    for (id, left) in [("a", 0), ("b", 150)] {
+        let border_box = box_of(&boxes, &dom, id).border_box();
+        assert_eq!(border_box.size().width(), au(150), "{id}");
+        assert_eq!(border_box.origin().horizontal(), au(left), "{id}");
+    }
+}
+
+#[test]
+fn a_lower_order_is_laid_out_and_painted_first_and_ties_keep_document_order() {
+    let (dom, boxes) = three_items(
+        "#c { display: flex; width: 300px; } #a, #b, #d { width: 50px; height: 10px; } #b { order: -1; }",
+    );
+    let lefts =
+        ["b", "a", "d"].map(|id| box_of(&boxes, &dom, id).border_box().origin().horizontal());
+    assert_eq!(lefts, [au(0), au(50), au(100)]);
+
+    let ids = ["a", "b", "d"].map(|id| find(&dom, id));
+    let painted: Vec<SnapshotId> = boxes
+        .boxes_in_document_order()
+        .map(LayoutBox::node)
+        .filter(|node| ids.contains(node))
+        .collect();
+    assert_eq!(painted, [ids[1], ids[0], ids[2]]);
+}
+
+#[test]
+fn order_puts_an_element_before_the_text_around_it() {
+    let page = Parsed::new(
+        "#c { display: flex; width: 300px; } #a { order: -1; }",
+        "<div id=\"c\">text<div id=\"a\">a</div></div>",
+    );
+    assert_eq!(
+        box_of(&page.boxes, &page.dom, "a")
+            .border_box()
+            .origin()
+            .horizontal(),
+        au(0)
+    );
+}
+
+#[test]
+fn the_flex_shorthand_sets_all_three_longhands() {
+    let cases = [
+        ("none", "0 0 auto"),
+        ("auto", "1 1 auto"),
+        ("2", "2 1 0%"),
+        ("0", "0 1 0%"),
+        ("10px", "1 1 10px"),
+        ("2 3", "2 3 0%"),
+        ("2 30%", "2 1 30%"),
+        ("2 auto", "2 1 auto"),
+        ("30px 2", "2 1 30px"),
+        ("0 0 200px", "0 0 200px"),
+        ("200px 0 0", "0 0 200px"),
+        ("0 0 0", "0 0 0px"),
+    ];
+    for (shorthand, longhands) in cases {
+        let [grow, shrink, basis] = longhands.split(' ').collect::<Vec<_>>()[..] else {
+            panic!("three longhands")
+        };
+        assert_eq!(
+            flex_of(&format!("#a {{ flex: {shorthand}; }}")),
+            flex_of(&format!(
+                "#a {{ flex-grow: {grow}; flex-shrink: {shrink}; flex-basis: {basis}; }}"
+            )),
+            "flex: {shorthand}"
+        );
+    }
+}
+
+#[test]
+fn an_invalid_flex_value_drops_the_whole_declaration() {
+    let initial = flex_of("#a { color: red; }");
+    for value in [
+        "content",
+        "1 0px 1",
+        "0 1 1",
+        "1 2 3",
+        "-1",
+        "1 -5px",
+        "1 -5%",
+        "10px 20px",
+        "none 1",
+        "1 1 auto 1",
+    ] {
+        assert_eq!(
+            flex_of(&format!("#a {{ flex: {value}; }}")),
+            initial,
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn flex_flow_takes_direction_and_wrap_in_either_order() {
+    let longhands = flex_of("#a { flex-direction: column; flex-wrap: wrap; }");
+    assert_eq!(flex_of("#a { flex-flow: column wrap; }"), longhands);
+    assert_eq!(flex_of("#a { flex-flow: wrap column; }"), longhands);
+    assert_eq!(
+        flex_of("#a { flex-wrap: wrap; flex-flow: column; }"),
+        flex_of("#a { flex-direction: column; }")
+    );
+    assert_eq!(
+        flex_of("#a { flex-flow: row column; }"),
+        flex_of("#a { color: red; }")
+    );
+}
+
+#[test]
+fn the_new_properties_take_css_wide_keywords_and_variables() {
+    let initial = flex_of("#a { color: red; }");
+    assert_eq!(
+        flex_of(
+            "#a { flex: 2; order: 4; flex-flow: column wrap; flex: initial; order: initial; flex-flow: initial; }"
+        ),
+        initial
+    );
+    assert_eq!(
+        flex_of("#a { --grow: 2; flex: var(--grow); }"),
+        flex_of("#a { flex: 2; }")
+    );
+    assert_eq!(flex_of("#a { order: 1.5; }"), initial);
+    assert_eq!(
+        flex_of("#a { order: 9999999999; }").order(),
+        css::domain::computed::flex::FlexOrder::new(i32::MAX)
+    );
+}
+
+#[test]
+fn a_percentage_basis_of_an_indefinite_column_is_the_content_not_the_height() {
+    for declaration in ["flex: 1", "flex-basis: 50%"] {
+        let mut tree = dom::DomTree::new();
+        let root = tree.document();
+        let column = element(&mut tree, root, "c");
+        let item = element(&mut tree, column, "a");
+        element(&mut tree, item, "inner");
+        let dom = snapshot(&tree, root);
+        let source = format!(
+            "#c {{ display: flex; flex-direction: column; width: 100px; }}
+             #a {{ {declaration}; height: 50px; min-height: 0; }} #inner {{ height: 20px; }}"
+        );
+        let boxes = layout_boxes(&tree, root, &source);
+        assert_eq!(
+            box_of(&boxes, &dom, "a").border_box().size().height(),
+            au(20),
+            "{declaration}"
+        );
+    }
+}

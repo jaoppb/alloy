@@ -725,3 +725,12 @@ fn a_percentage_max_width_leaves_an_image_item_its_automatic_minimum() {
 
     assert_eq!(laid.content_px("img"), (120, 40));
 }
+
+#[test]
+fn flex_one_sizes_a_canvas_in_an_auto_column_by_its_ratio_not_its_height() {
+    let body = "<div style=\"display:flex;flex-direction:column;align-items:flex-start\">\
+                <canvas width=60 height=30 style=\"flex:1;width:120px;height:50px\"></canvas></div>";
+    let laid = Laid::with_resources(body, Resources::default());
+
+    assert_eq!(laid.content_px("canvas"), (120, 60));
+}

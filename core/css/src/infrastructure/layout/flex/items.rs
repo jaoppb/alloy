@@ -263,18 +263,19 @@ const fn resolved(axis: Axis, element: Element<'_>, basis: Au, bounds: Limits) -
     }
 }
 
-/// CSS Flexbox L1 §9.2 step 3: a definite `flex-basis` wins, then the item's
-/// own main-size property, then the size of its content.
+/// CSS Flexbox L1 §9.2 step 3: a definite `flex-basis` wins; `auto` takes the
+/// item's own main-size property, then the size of its content; a percentage
+/// of an indefinite main size is the size of its content.
 fn base_size<M>(
     flex_ctx: FlexContext<'_, M>,
     element: Element<'_>,
     declared: Option<Au>,
     content: Au,
 ) -> Au {
-    let basis = element.style().flex().basis();
-    main_length(flex_ctx, element, basis)
-        .or(declared)
-        .unwrap_or(content)
+    match element.style().flex().basis() {
+        Sizing::Auto => declared.unwrap_or(content),
+        basis => main_length(flex_ctx, element, basis).unwrap_or(content),
+    }
 }
 
 /// The item's used minimum and maximum main sizes, from its declared `min` and

@@ -648,6 +648,18 @@ pub(crate) fn parse_position(tokens: &[Token]) -> Option<PositionType> {
     })
 }
 
+/// The integer a numeric token stands for, or `None` when it is not one. A
+/// value past the `i32` range takes the closest supported one (CSS Values L4
+/// §5).
+///
+/// `as` casts are denied and there is no `TryFrom<f32>` for `i32`, so the value
+/// is round-tripped through its decimal text: `2.0` prints as `2`, while `1.5`
+/// prints as `1.5` and fails to parse.
+pub(crate) fn integer_value(value: f32) -> Option<i32> {
+    let wide = format!("{value}").parse::<i128>().ok()?;
+    i32::try_from(wide.clamp(i128::from(i32::MIN), i128::from(i32::MAX))).ok()
+}
+
 /// `z-index` (CSS Positioned Layout L3 §4).
 #[must_use]
 pub(crate) fn parse_z_index(tokens: &[Token]) -> Option<ZIndex> {
@@ -657,7 +669,7 @@ pub(crate) fn parse_z_index(tokens: &[Token]) -> Option<ZIndex> {
     let [Token::Number(value)] = tokens else {
         return None;
     };
-    format!("{value}").parse::<i32>().ok().map(ZIndex::Index)
+    integer_value(*value).map(ZIndex::Index)
 }
 
 /// `overflow` (CSS Overflow L3 §3).
