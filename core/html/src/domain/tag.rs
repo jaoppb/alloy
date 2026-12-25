@@ -389,20 +389,20 @@ impl TagName {
         )
     }
 
-    /// Whether this open element in `namespace` ends "button scope"
-    /// (WHATWG §13.2.4.2).
+    /// Whether this open element in `namespace` ends "element scope"
+    /// (WHATWG §13.2.4.2 "has an element in scope").
     #[must_use]
-    pub fn is_button_scope_boundary(&self, namespace: Namespace) -> bool {
+    pub fn is_element_scope_boundary(&self, namespace: Namespace) -> bool {
         let name = self.as_str();
         match namespace {
             Namespace::Html => matches!(
                 name,
                 "applet"
-                    | "button"
                     | "caption"
                     | "html"
                     | "marquee"
                     | "object"
+                    | "select"
                     | "table"
                     | "td"
                     | "template"
@@ -414,6 +414,14 @@ impl TagName {
             // Tag names are lowercased, `foreignObject` included.
             Namespace::Svg => matches!(name, "desc" | "foreignobject" | "title"),
         }
+    }
+
+    /// Whether this open element in `namespace` ends "button scope": the
+    /// element scope list plus the HTML `button`.
+    #[must_use]
+    pub fn is_button_scope_boundary(&self, namespace: Namespace) -> bool {
+        let is_html_button = *self == Self::Button && !namespace.is_foreign();
+        is_html_button || self.is_element_scope_boundary(namespace)
     }
 
     /// Whether this start tag ends foreign (SVG, `MathML`) content
@@ -598,6 +606,26 @@ impl TagName {
                 | Self::Style
                 | Self::Template
                 | Self::Title
+        )
+    }
+
+    /// Whether this start tag leaves a `<template>`'s insertion mode undecided
+    /// (WHATWG §13.2.6.4.22 "in template"). Unlike [`Self::is_head_content`],
+    /// `noscript` is not in this list.
+    #[must_use]
+    pub fn keeps_template_mode(&self) -> bool {
+        matches!(
+            self.as_str(),
+            "base"
+                | "basefont"
+                | "bgsound"
+                | "link"
+                | "meta"
+                | "noframes"
+                | "script"
+                | "style"
+                | "template"
+                | "title"
         )
     }
 
@@ -800,29 +828,97 @@ mod tests {
     }
 
     #[test]
-    fn button_scope_boundaries_depend_on_the_namespace() {
-        for name in ["button", "template", "object", "marquee", "td", "html"] {
-            assert!(
-                tag(name).is_button_scope_boundary(Namespace::Html),
-                "{name}"
-            );
+    fn button_scope_boundaries_are_the_spec_list_in_each_namespace() {
+        let lists: [(Namespace, &[&str]); 3] = [
+            (
+                Namespace::Html,
+                &[
+                    "applet", "button", "caption", "html", "marquee", "object", "select", "table",
+                    "td", "template", "th",
+                ],
+            ),
+            (
+                Namespace::MathMl,
+                &["annotation-xml", "mi", "mn", "mo", "ms", "mtext"],
+            ),
+            (Namespace::Svg, &["desc", "foreignObject", "title"]),
+        ];
+        for (namespace, names) in lists {
+            for name in names {
+                assert!(tag(name).is_button_scope_boundary(namespace), "{name}");
+            }
         }
         assert!(!tag("div").is_button_scope_boundary(Namespace::Html));
-        assert!(tag("foreignObject").is_button_scope_boundary(Namespace::Svg));
-        assert!(tag("title").is_button_scope_boundary(Namespace::Svg));
         assert!(!tag("title").is_button_scope_boundary(Namespace::Html));
-        assert!(tag("mtext").is_button_scope_boundary(Namespace::MathMl));
+        assert!(!tag("button").is_element_scope_boundary(Namespace::Html));
     }
 
     #[test]
     fn foreign_breakout_follows_the_spec_list() {
         let none = AttributeList::new();
-        for name in ["div", "p", "listing", "menu", "nobr", "tt"] {
+        for name in [
+            "b",
+            "big",
+            "blockquote",
+            "body",
+            "br",
+            "center",
+            "code",
+            "dd",
+            "div",
+            "dl",
+            "dt",
+            "em",
+            "embed",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "h5",
+            "h6",
+            "head",
+            "hr",
+            "i",
+            "img",
+            "li",
+            "listing",
+            "menu",
+            "meta",
+            "nobr",
+            "ol",
+            "p",
+            "pre",
+            "ruby",
+            "s",
+            "small",
+            "span",
+            "strike",
+            "strong",
+            "sub",
+            "sup",
+            "table",
+            "tt",
+            "u",
+            "ul",
+            "var",
+        ] {
             assert!(tag(name).breaks_out_of_foreign_content(&none), "{name}");
         }
         for name in ["main", "font", "a", "path"] {
             assert!(!tag(name).breaks_out_of_foreign_content(&none), "{name}");
         }
+    }
+
+    #[test]
+    fn keeping_the_template_mode_follows_the_spec_list() {
+        for name in [
+            "base", "basefont", "bgsound", "link", "meta", "noframes", "script", "style",
+            "template", "title",
+        ] {
+            assert!(tag(name).keeps_template_mode(), "{name}");
+        }
+        assert!(!tag("noscript").keeps_template_mode());
+        assert!(!tag("div").keeps_template_mode());
     }
 
     #[test]
