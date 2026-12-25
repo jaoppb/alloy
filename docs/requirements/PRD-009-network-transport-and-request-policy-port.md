@@ -47,7 +47,8 @@ Every byte `HttpTransport::execute` reads comes from a network peer and is **hos
   downgrade to plaintext or a bypassed verification step.
 - A redirect chain that cycles or exceeds a bound — `RedirectDefect`, via `infrastructure::redirect::RedirectLimit`.
 - A response whose declared charset or content-encoding this crate cannot decode — a typed `DecodeDefect`, never a panic
-  on the decode path (`infrastructure::decode`, `infrastructure::charset`, `infrastructure::inflate`).
+  on the decode path (`infrastructure::decode`, `infrastructure::charset`, `infrastructure::inflate`). Stacked content
+  codings are undone in reverse order, at most four, each under the decoded-body ceiling.
 
 A `RequestPolicy` is, by contrast, **trusted input**: it is either the built-in Rust default or a `.rhai` muscle script
 the user authored (`PRD-003:21-24` — buggy, not adversarial). `RequestPolicy::decide` is pure and I/O-free by contract,
@@ -136,9 +137,10 @@ exercise instead of real sockets. `AllowAllPolicy` is the reference policy.
 
 - [x] `HttpTransport` and `RequestPolicy` traits defined in `core/network`, both object-safe, no companion needed.
 - [x] `network::conformance::run_transport_suite` — totality, boundedness, re-entrancy, self-consistency — passed by
-      both `RealHttpTransport` and `MockTransport`.
+      both `RealHttpTransport` and `MockTransport`; `run_transport_suite_at` runs the same rules for `RealHttpTransport`
+      against a loopback server (`core/network/tests/real_transport.rs`).
 - [x] `core/network/tests/hostile_responses.rs` pins the hostile-response classes (lying `Content-Length`, bad chunk,
-      giant header, redirect cycle) against a real fixture server.
+      giant header, redirect cycle, untrusted certificate) against a real fixture server.
 - [x] `cargo test -p network --no-default-features` builds and passes with no TLS stack linked.
 - [x] `cargo tree -p network` names no `engine`, `rhai`, `dom`, `css`, or `graphics` (`layering` CI job).
 - [x] `NETWORK_BINDINGS` scriptable policy: a script without `NETWORK_FETCH` that calls `fetch` gets
