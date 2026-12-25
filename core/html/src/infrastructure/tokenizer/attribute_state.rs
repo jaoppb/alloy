@@ -153,9 +153,10 @@ pub fn handle_before_attribute_value(
             );
             return commit_and_emit(cursor, state, tag);
         }
+        // §13.2.5.36: reconsumed, so the unquoted state's rules cover the first character too.
         *state = State::AttributeValueUnquoted;
         tag.start_value();
-        tag.push_value_character(character);
+        cursor.reconsume(character);
         return None;
     }
     eof_in_tag(cursor, state, tag)
@@ -196,10 +197,6 @@ pub fn handle_attribute_value_unquoted(
         if character.is_ascii_whitespace() {
             tag.commit_attribute(cursor);
             *state = State::BeforeAttributeName;
-            return None;
-        }
-        if character == '/' {
-            commit_and_self_close(cursor, state, tag);
             return None;
         }
         if character == '>' {

@@ -9,11 +9,13 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
+use alloy::application::FetchExecutor;
 use alloy::application::paint::DEFAULT_FONT;
 use alloy::infrastructure::{PngImageDecoder, SleepPause, ThreadFetchExecutor};
 use alloy::{BrowserApp, BrowserServices, Compositor, DEFAULT_FONT_SIZE, software_compositor};
+use browser::{FetchRequest, NavigationId};
 use graphics::{SoftwareCpuBackend, SyntheticFontProvider};
 use network::{
     AllowAllPolicy, HeaderMap, HeaderName, HeaderValue, HttpResponse, MockTransport, StatusCode,
@@ -222,6 +224,66 @@ fn clicking_an_anchor_fragment_does_not_trigger_network_navigation() {
         stats.navigations(),
         1,
         "in-page anchor must not trigger additional network navigation"
+    );
+}
+
+/// A [`FetchExecutor`] that records every URL the browser asks for.
+struct RecordingExecutor {
+    inner: ThreadFetchExecutor<MockTransport, AllowAllPolicy, PngImageDecoder>,
+    requested: Arc<Mutex<Vec<String>>>,
+}
+
+impl FetchExecutor for RecordingExecutor {
+    fn execute(&self, request: FetchRequest, navigation: NavigationId) {
+        self.requested
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(request.url().to_string());
+        self.inner.execute(request, navigation);
+    }
+}
+
+/// Issue #472: an unquoted address keeps its slashes into the requests the browser makes.
+#[test]
+fn unquoted_addresses_request_the_full_urls() {
+    let page = "<!DOCTYPE html><html><head><link rel=stylesheet href=css/site.css></head><body>\
+        <a href=/docs/page-b.html style='display: block; width: 100px; height: 50px;'>B</a>\
+        <img src=img/a.png></body></html>";
+    let start_url = Url::parse("http://example.com/dir/index.html").unwrap();
+    let requested = Arc::new(Mutex::new(Vec::new()));
+    let transport = MockTransport::new().with_response(start_url.clone(), text_response(page));
+    let (inner, fetch_inbox) = ThreadFetchExecutor::connected(transport, AllowAllPolicy::new());
+    let executor = RecordingExecutor {
+        inner,
+        requested: Arc::clone(&requested),
+    };
+    let services = BrowserServices::new(font_provider(), executor, fetch_inbox, SleepPause);
+    let page_ready = Rc::new(Cell::new(false));
+    let mut system = ClickWhenReadyWindowSystem::new(link_position(), Rc::clone(&page_ready));
+    let mut presenter = RecordingPresenter::new();
+    let size = window::SurfaceSize::new(200, 150).unwrap();
+    let attributes = WindowAttributes::new(WindowTitle::from("test"), size);
+    system.create_window(&attributes).unwrap();
+
+    let mut cycles = 0_usize;
+    BrowserApp::new(size, services, compositor(), Keymap::default())
+        .run_until(&start_url, &mut system, &mut presenter, |stats| {
+            cycles += 1;
+            page_ready.set(first_page_laid_out(stats));
+            requested.lock().unwrap().len() >= 4 || cycles >= MAX_LOOP_CYCLES
+        })
+        .expect("browser loop runs");
+
+    let mut urls = requested.lock().unwrap().clone();
+    urls.sort();
+    assert_eq!(
+        urls,
+        [
+            "http://example.com/dir/css/site.css",
+            "http://example.com/dir/img/a.png",
+            "http://example.com/dir/index.html",
+            "http://example.com/docs/page-b.html",
+        ]
     );
 }
 
