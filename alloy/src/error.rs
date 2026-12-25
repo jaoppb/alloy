@@ -56,8 +56,8 @@ pub enum AlloyError {
     #[error(transparent)]
     Graphics(#[from] graphics::GraphicsError),
 
-    /// Surface dimensions were invalid (must be positive).
-    #[error("invalid surface dimensions: width and height must be positive")]
+    /// Surface dimensions were zero, over a size limit, or did not fit each other.
+    #[error("invalid surface dimensions: zero, too large or inconsistent")]
     InvalidDimensions,
 
     /// Navigation or a subresource fetch failed (v0.5 Phase I4).

@@ -9,8 +9,8 @@
 
 use graphics::{
     AU_PER_PX, Au, BackendTier, Color, CommandIndex, CommandKind, CommandRejection, FontId,
-    FrameOperation, FrameState, GlyphId, GlyphInstance, GraphicsError, ImageId, Opacity, Point, Px,
-    Rect, Size, SurfaceSize,
+    FrameOperation, FrameState, Framebuffer, GlyphId, GlyphInstance, GraphicsError, ImageId,
+    Opacity, Point, Px, Rect, Size, SurfaceSize,
 };
 
 // ---- Au and the one author-input crossing ----
@@ -123,6 +123,13 @@ fn a_surface_with_a_zero_dimension_is_refused() {
         SurfaceSize::new(800, 600).unwrap().pixel_count(),
         Some(480_000)
     );
+}
+
+#[test]
+fn a_framebuffer_the_allocator_refuses_is_none_rather_than_an_abort() {
+    // About 16 PiB: addressable on 64-bit, so only the reservation can refuse it.
+    let size = SurfaceSize::new(u32::MAX, 1 << 20).unwrap();
+    assert_eq!(Framebuffer::filled(size, Color::TRANSPARENT), None);
 }
 
 #[test]

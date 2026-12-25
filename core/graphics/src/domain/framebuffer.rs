@@ -23,13 +23,14 @@ impl Framebuffer {
     /// A buffer of `size`, every pixel `color`.
     ///
     /// Returns `None` when the buffer would not be addressable on this
-    /// platform — the only way this can fail.
+    /// platform, or when the allocator refuses it.
     #[must_use]
     pub fn filled(size: SurfaceSize, color: Color) -> Option<Self> {
         let count = size.pixel_count()?;
         let bytes = count.checked_mul(BYTES_PER_PIXEL)?;
         let channels = color.to_rgba8();
-        let mut pixels = Vec::with_capacity(bytes);
+        let mut pixels = Vec::new();
+        pixels.try_reserve_exact(bytes).ok()?;
         for _ in 0..count {
             pixels.extend_from_slice(&channels);
         }
