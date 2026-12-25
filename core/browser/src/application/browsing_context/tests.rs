@@ -600,3 +600,32 @@ fn a_title_inside_a_template_does_not_name_the_document() {
 
     assert_eq!(titles, ["real"]);
 }
+
+#[test]
+fn an_image_over_the_pages_budget_is_marked_failed_and_the_page_laid_out_again() {
+    let mut context = context();
+    let navigation = load(&mut context, "<body></body>", &page("a.html"));
+    let size = SurfaceSize::new(4096, 4096).unwrap();
+    // 64 MiB of untouched zero pages each; four fill the default budget.
+    let mut deliver = |id| {
+        let frame = Framebuffer::from_rgba8(size, vec![0; 4096 * 4096 * 4]).unwrap();
+        let payload = FetchPayload::Image(ImageId::new(id), Ok(frame));
+        context.complete(FetchResult::new(navigation, payload))
+    };
+    for id in 0..4 {
+        deliver(id);
+    }
+
+    let effects = deliver(4);
+
+    assert!(matches!(
+        effects.as_slice(),
+        [BrowserEffect::ContentDamaged(_)]
+    ));
+    let images = context.document().unwrap().images();
+    assert_eq!(images.state(ImageId::new(4)), Some(ImageState::Failed));
+    assert_eq!(
+        images.state(ImageId::new(3)),
+        Some(ImageState::Decoded(size))
+    );
+}

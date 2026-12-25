@@ -102,7 +102,9 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
         let Some(document) = self.document_to_update("image") else {
             return Effects::none();
         };
-        document.insert_image(id, frame);
+        if let Err(refused) = document.insert_image(id, frame) {
+            return self.reject_image(id, &FetchFailure::new(refused.to_string()));
+        }
         self.stats.record(Accepted::Image);
         Effects::from_iter([self.content_damaged()])
     }
