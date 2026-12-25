@@ -9,15 +9,15 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use alloy::application::paint::DEFAULT_FONT;
 use alloy::infrastructure::{PngImageDecoder, SleepPause, ThreadFetchExecutor};
 use alloy::{BrowserApp, BrowserServices, Compositor, DEFAULT_FONT_SIZE, software_compositor};
 use graphics::{SoftwareCpuBackend, SyntheticFontProvider};
 use network::{
-    AllowAllPolicy, HeaderMap, HeaderName, HeaderValue, HttpResponse, MockTransport, StatusCode,
-    Url,
+    AllowAllPolicy, HeaderMap, HeaderName, HeaderValue, HttpRequest, HttpResponse, HttpTransport,
+    MockTransport, NetworkError, StatusCode, Url,
 };
 use ui::{Keymap, OmniboxTheme};
 use window::{
@@ -28,11 +28,11 @@ use window::{
 
 /// The deterministic synthetic font keeps these tests independent of the
 /// host's installed fonts.
-fn services(
-    transport: MockTransport,
+fn services<T: HttpTransport + 'static>(
+    transport: T,
 ) -> BrowserServices<
     SyntheticFontProvider,
-    ThreadFetchExecutor<MockTransport, AllowAllPolicy, PngImageDecoder>,
+    ThreadFetchExecutor<T, AllowAllPolicy, PngImageDecoder>,
     SleepPause,
 > {
     let (fetch_executor, fetch_inbox) =
@@ -319,4 +319,62 @@ fn a_loaded_page_names_the_window_after_its_title() {
 
     assert_eq!(stats.navigations(), 1);
     assert_eq!(system.title(), Some(&WindowTitle::from("x")));
+}
+
+/// A [`MockTransport`] that records every URL asked of it.
+#[derive(Clone)]
+struct RecordingTransport {
+    inner: MockTransport,
+    requested: Arc<Mutex<Vec<String>>>,
+}
+
+impl HttpTransport for RecordingTransport {
+    fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, NetworkError> {
+        self.requested
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(request.url().to_string());
+        self.inner.execute(request)
+    }
+}
+
+/// Issue #472: an unquoted address keeps its slashes all the way to the transport.
+#[test]
+fn unquoted_addresses_request_the_full_urls() {
+    let page = "<!DOCTYPE html><html><head><link rel=stylesheet href=css/site.css></head><body>\
+        <a href=/docs/page-b.html style='display: block; width: 100px; height: 50px;'>B</a>\
+        <img src=img/a.png></body></html>";
+    let start_url = Url::parse("http://example.com/dir/index.html").unwrap();
+    let requested = Arc::new(Mutex::new(Vec::new()));
+    let transport = RecordingTransport {
+        inner: MockTransport::new().with_response(start_url.clone(), text_response(page)),
+        requested: Arc::clone(&requested),
+    };
+    let page_ready = Rc::new(Cell::new(false));
+    let mut system = ClickWhenReadyWindowSystem::new(link_position(), Rc::clone(&page_ready));
+    let mut presenter = RecordingPresenter::new();
+    let size = window::SurfaceSize::new(200, 150).unwrap();
+    let attributes = WindowAttributes::new(WindowTitle::from("test"), size);
+    system.create_window(&attributes).unwrap();
+
+    let mut cycles = 0_usize;
+    BrowserApp::new(size, services(transport), compositor(), Keymap::default())
+        .run_until(&start_url, &mut system, &mut presenter, |stats| {
+            cycles += 1;
+            page_ready.set(first_page_laid_out(stats));
+            requested.lock().unwrap().len() >= 4 || cycles >= MAX_LOOP_CYCLES
+        })
+        .expect("browser loop runs");
+
+    let mut urls = requested.lock().unwrap().clone();
+    urls.sort();
+    assert_eq!(
+        urls,
+        [
+            "http://example.com/dir/css/site.css",
+            "http://example.com/dir/img/a.png",
+            "http://example.com/dir/index.html",
+            "http://example.com/docs/page-b.html",
+        ]
+    );
 }

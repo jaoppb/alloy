@@ -69,7 +69,7 @@ Syntactic constructs handled by the HTML5 tokenizer state machine and tree build
 | `<!DOCTYPE html>`           | B5    | standard HTML5 document type declaration                                      |
 | `<tag attr="val">`          | B5    | double-quoted attribute syntax                                                |
 | `<tag attr='val'>`          | B5    | single-quoted attribute syntax                                                |
-| `<tag attr=val>`            | B5    | unquoted attribute syntax                                                     |
+| `<tag attr=val>`            | B5    | unquoted attribute syntax; only whitespace or `>` ends it, `/` is kept        |
 | `<tag bool-attr>`           | B5    | boolean attribute syntax without value                                        |
 | `<tag />`                   | B5    | self-closing tag syntax                                                       |
 | `<!-- comment -->`          | B5    | HTML comment syntax                                                           |
