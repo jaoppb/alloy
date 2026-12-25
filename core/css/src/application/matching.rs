@@ -1,15 +1,19 @@
 //! [`matches`] — does one parsed selector select one snapshot node?
 //!
-//! Right to left, never recursive. The rightmost [`SelectorStep`] is the
+//! Right to left, never recursive. The rightmost
+//! [`SelectorStep`](crate::domain::selector::SelectorStep) is the
 //! **subject**: the element a match is about. It is tested first, and only if it
 //! holds does the walk look leftward — which is why a page-wide sheet costs one
 //! compound test per node instead of one subtree walk per rule.
 //!
-//! The walk is an explicit work stack of [`MatchFrame`]s, the same discipline
-//! as `application/snapshot.rs:22-31`: a selector nested a
-//! thousand combinators deep is a heap allocation, never a blown stack.
-//! Termination is structural — every frame pushed carries a **strictly smaller**
-//! step index, so the walk cannot cycle.
+//! The leftward walk backtracks **greedily** (issue #164), as Servo and Blink
+//! do. It takes the nearest candidate for each step and, on a failure, only ever
+//! returns to the latest `~` choice or the latest descendant choice: if the
+//! steps to the left of one of those cannot be satisfied from the nearest
+//! candidate, no choice made further right can rescue them. So one [`Walk`]
+//! tests each (step, node) pair at most once — `O(steps * nodes)` rather than
+//! one test per path through the tree — and a selector a thousand combinators
+//! deep costs two restart points, not a stack.
 //!
 //! `:hover` / `:active` / `:focus` parse, weigh towards specificity, and never
 //! match: a [`DomSnapshot`] projects elements, attributes and tree shape
@@ -24,15 +28,14 @@ use crate::domain::selector::{
 };
 use crate::domain::specificity::Specificity;
 
-/// One frame of the right-to-left match walk: a selector step index paired
-/// with the snapshot node it must be tested against.
+/// A selector step and the node it is to be tested against.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct MatchFrame {
+struct Position {
     step_index: usize,
     candidate: SnapshotId,
 }
 
-impl MatchFrame {
+impl Position {
     const fn new(step_index: usize, candidate: SnapshotId) -> Self {
         Self {
             step_index,
@@ -41,26 +44,116 @@ impl MatchFrame {
     }
 }
 
-/// The explicit work stack [`matches`] drives instead of recursing — the same
-/// discipline as `application/snapshot.rs:22-31` (module doc).
+/// The element children of the parent last walked, so that a run of `+` / `~`
+/// candidates under one parent lists them once.
 #[derive(Debug, Default)]
-struct WorkStack {
-    frames: Vec<MatchFrame>,
+struct SiblingCache {
+    parent: Option<SnapshotId>,
+    elements: Vec<SnapshotId>,
 }
 
-impl WorkStack {
-    fn starting_from(frame: MatchFrame) -> Self {
+impl SiblingCache {
+    /// The element sibling immediately before `node`. Ids are pre-order, so the
+    /// list is sorted and `node` is found by binary search.
+    fn before(&mut self, node: NodeRef<'_>, snapshot: &DomSnapshot) -> Option<SnapshotId> {
+        self.load(node, snapshot);
+        let position = self.elements.binary_search(&node.id()).ok()?;
+        self.elements.get(position.checked_sub(1)?).copied()
+    }
+
+    fn load(&mut self, node: NodeRef<'_>, snapshot: &DomSnapshot) {
+        if self.parent == node.parent() {
+            return;
+        }
+        self.parent = node.parent();
+        self.elements = element_siblings(node, snapshot);
+    }
+}
+
+/// The leftward walk's state: where it may resume after a failure.
+///
+/// Each restart point is the last candidate tried for a `~` or a descendant
+/// combinator. A method answering `None` means no candidate is left anywhere,
+/// so the selector does not match.
+struct Walk<'snapshot> {
+    snapshot: &'snapshot DomSnapshot,
+    sibling_restart: Option<Position>,
+    ancestor_restart: Option<Position>,
+    siblings: SiblingCache,
+}
+
+impl<'snapshot> Walk<'snapshot> {
+    fn new(snapshot: &'snapshot DomSnapshot) -> Self {
         Self {
-            frames: vec![frame],
+            snapshot,
+            sibling_restart: None,
+            ancestor_restart: None,
+            siblings: SiblingCache::default(),
         }
     }
 
-    fn push(&mut self, frame: MatchFrame) {
-        self.frames.push(frame);
+    /// The first candidate for `step_index`, the step to the right of which
+    /// matched `right` and is joined to it by `combinator`.
+    fn step_left(
+        &mut self,
+        step_index: usize,
+        combinator: Combinator,
+        right: SnapshotId,
+    ) -> Option<Position> {
+        let from = Position::new(step_index, right);
+        match combinator {
+            Combinator::Descendant => self.enter_ancestors(from),
+            Combinator::Child => self.enter_parent(from),
+            Combinator::NextSibling => self.earlier_sibling(from).or_else(|| self.next_ancestor()),
+            Combinator::SubsequentSibling => self.next_sibling(from),
+        }
     }
 
-    fn pop(&mut self) -> Option<MatchFrame> {
-        self.frames.pop()
+    /// The candidate to try after one failed its compound.
+    fn retry(&mut self) -> Option<Position> {
+        match self.sibling_restart.take() {
+            Some(tried) => self.next_sibling(tried),
+            None => self.next_ancestor(),
+        }
+    }
+
+    /// A `~` choice further right cannot help once a `>` has to hold: every
+    /// sibling shares the parent.
+    fn enter_parent(&mut self, from: Position) -> Option<Position> {
+        self.sibling_restart = None;
+        self.parent_of(from)
+    }
+
+    fn enter_ancestors(&mut self, from: Position) -> Option<Position> {
+        self.ancestor_restart = Some(from);
+        self.next_ancestor()
+    }
+
+    /// Moves the latest descendant choice one ancestor up, abandoning every
+    /// choice made to its left.
+    fn next_ancestor(&mut self) -> Option<Position> {
+        self.sibling_restart = None;
+        let tried = self.ancestor_restart?;
+        self.ancestor_restart = self.parent_of(tried);
+        self.ancestor_restart
+    }
+
+    /// Moves a `~` choice one sibling back; out of siblings, only a higher
+    /// ancestor can still help.
+    fn next_sibling(&mut self, tried: Position) -> Option<Position> {
+        self.sibling_restart = self.earlier_sibling(tried);
+        self.sibling_restart.or_else(|| self.next_ancestor())
+    }
+
+    fn parent_of(&self, from: Position) -> Option<Position> {
+        let parent = self.snapshot.node(from.candidate)?.parent()?;
+        Some(Position::new(from.step_index, parent))
+    }
+
+    fn earlier_sibling(&mut self, from: Position) -> Option<Position> {
+        let node = self.snapshot.node(from.candidate)?;
+        let sibling = self.siblings.before(node, self.snapshot)?;
+        Some(Position::new(from.step_index, sibling))
     }
 }
 
@@ -70,16 +163,54 @@ impl WorkStack {
 /// reference would only add an indirection (`trivially_copy_pass_by_ref`).
 #[must_use]
 pub fn matches(selector: &ComplexSelector, node: NodeRef<'_>, snapshot: &DomSnapshot) -> bool {
+    walk(selector, node, snapshot, |_| {})
+}
+
+/// [`matches`], reporting every position it tests to `observe` — the seam the
+/// at-most-once test reads.
+fn walk(
+    selector: &ComplexSelector,
+    node: NodeRef<'_>,
+    snapshot: &DomSnapshot,
+    mut observe: impl FnMut(Position),
+) -> bool {
     let Some(subject) = selector.subject_index() else {
         return false;
     };
-    let mut work = WorkStack::starting_from(MatchFrame::new(subject, node.id()));
-    while let Some(frame) = work.pop() {
-        if step_reached_the_leftmost(selector, frame, snapshot, &mut work) {
-            return true;
+    let mut walk = Walk::new(snapshot);
+    let mut next = Some(Position::new(subject, node.id()));
+    while let Some(position) = next {
+        observe(position);
+        if !position_holds(selector, position, snapshot) {
+            next = walk.retry();
+            continue;
         }
+        let Some(previous) = position.step_index.checked_sub(1) else {
+            return true;
+        };
+        let combinator = combinator_of(selector, position.step_index);
+        next = walk.step_left(previous, combinator, position.candidate);
     }
     false
+}
+
+/// Whether the compound of `position`'s step holds for its node. Foreign ids
+/// hold nothing.
+fn position_holds(selector: &ComplexSelector, position: Position, snapshot: &DomSnapshot) -> bool {
+    let Some(step) = selector.step(position.step_index) else {
+        return false;
+    };
+    snapshot
+        .node(position.candidate)
+        .is_some_and(|node| compound_matches(step.compound(), node, snapshot))
+}
+
+/// The combinator binding step `step_index` to the one before it.
+fn combinator_of(selector: &ComplexSelector, step_index: usize) -> Combinator {
+    selector
+        .step(step_index)
+        .map(SelectorStep::combinator)
+        .unwrap_or_default()
 }
 
 /// The strongest specificity among the selectors of `list` that match `node`, or
@@ -95,94 +226,6 @@ pub fn strongest_match(
         .filter(|selector| matches(selector, node, snapshot))
         .map(ComplexSelector::specificity)
         .max()
-}
-
-/// Tests one frame. Answers whether the whole selector is satisfied; otherwise
-/// it pushes the frames the combinator opens and answers `false`.
-///
-/// Command and query in one call is the deliberate exception this file makes,
-/// for the same reason `infrastructure/parser/selectors.rs:11-15` makes it: the
-/// alternative is re-deriving the frontier the caller just computed.
-fn step_reached_the_leftmost(
-    selector: &ComplexSelector,
-    frame: MatchFrame,
-    snapshot: &DomSnapshot,
-    work: &mut WorkStack,
-) -> bool {
-    let Some((step, node)) = step_and_node(selector, frame, snapshot) else {
-        return false;
-    };
-    if !compound_matches(step.compound(), node, snapshot) {
-        return false;
-    }
-    let Some(previous) = frame.step_index.checked_sub(1) else {
-        return true;
-    };
-    push_candidates(work, previous, step.combinator(), node, snapshot);
-    false
-}
-
-/// The step and node one frame names, or `None` when either id is foreign.
-fn step_and_node<'selector, 'snapshot>(
-    selector: &'selector ComplexSelector,
-    frame: MatchFrame,
-    snapshot: &'snapshot DomSnapshot,
-) -> Option<(&'selector SelectorStep, NodeRef<'snapshot>)> {
-    let step = selector.step(frame.step_index)?;
-    let node = snapshot.node(frame.candidate)?;
-    Some((step, node))
-}
-
-/// Pushes every node that could satisfy step `previous`, given that the step to
-/// its right matched `node`.
-fn push_candidates(
-    work: &mut WorkStack,
-    previous: usize,
-    combinator: Combinator,
-    node: NodeRef<'_>,
-    snapshot: &DomSnapshot,
-) {
-    for candidate in candidates_for(combinator, node, snapshot) {
-        work.push(MatchFrame::new(previous, candidate));
-    }
-}
-
-/// What each combinator means, read right to left.
-fn candidates_for(
-    combinator: Combinator,
-    node: NodeRef<'_>,
-    snapshot: &DomSnapshot,
-) -> Vec<SnapshotId> {
-    match combinator {
-        Combinator::Descendant => ancestors(node, snapshot),
-        Combinator::Child => node.parent().into_iter().collect(),
-        Combinator::NextSibling => nearest_previous_sibling(node, snapshot),
-        Combinator::SubsequentSibling => previous_element_siblings(node, snapshot),
-    }
-}
-
-/// Every ancestor of `node`, nearest first.
-fn ancestors(node: NodeRef<'_>, snapshot: &DomSnapshot) -> Vec<SnapshotId> {
-    let mut chain: Vec<SnapshotId> = Vec::new();
-    let mut cursor = node.parent();
-    while let Some(id) = cursor {
-        chain.push(id);
-        cursor = snapshot.node(id).and_then(NodeRef::parent);
-    }
-    chain
-}
-
-/// The one element sibling immediately before `node`, for `A + B`.
-fn nearest_previous_sibling(node: NodeRef<'_>, snapshot: &DomSnapshot) -> Vec<SnapshotId> {
-    let mut earlier = previous_element_siblings(node, snapshot);
-    earlier.pop().into_iter().collect()
-}
-
-/// Every element sibling before `node`, in document order, for `A ~ B`.
-fn previous_element_siblings(node: NodeRef<'_>, snapshot: &DomSnapshot) -> Vec<SnapshotId> {
-    let siblings = element_siblings(node, snapshot);
-    let position = position_among(&siblings, node).unwrap_or(0);
-    siblings.into_iter().take(position).collect()
 }
 
 // ---- compound matching --------------------------------------------------
@@ -312,4 +355,154 @@ fn is_element(id: SnapshotId, snapshot: &DomSnapshot) -> bool {
     snapshot
         .node(id)
         .is_some_and(|node| node.kind() == SnapshotNodeKind::Element)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::collections::HashSet;
+
+    use super::*;
+    use crate::application::snapshot::snapshot;
+    use crate::domain::identifier::Identifier;
+
+    const CASES: usize = 4000;
+    const MAXIMUM_ELEMENTS: usize = 14;
+    const MAXIMUM_STEPS: usize = 6;
+
+    /// A seeded xorshift, so every run draws the same trees and selectors.
+    struct Random(u64);
+
+    impl Random {
+        fn below(&mut self, bound: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            let drawn = self.0.checked_rem(u64::try_from(bound).unwrap()).unwrap();
+            usize::try_from(drawn).unwrap()
+        }
+
+        fn tag(&mut self) -> &'static str {
+            ["a", "b"][self.below(2)]
+        }
+    }
+
+    /// A random tree. Parents are drawn from the latest elements, which gives
+    /// both long ancestor chains and long sibling runs.
+    fn random_tree(random: &mut Random) -> DomSnapshot {
+        let mut tree = dom::DomTree::new();
+        let mut elements = vec![tree.document()];
+        for _ in 0..=random.below(MAXIMUM_ELEMENTS) {
+            let recent = random.below(elements.len().min(4));
+            let parent = elements[elements.len().saturating_sub(recent.saturating_add(1))];
+            let element = tree.create_element(html::TagName::new(random.tag()).unwrap());
+            tree.append_child(parent, element).unwrap();
+            elements.push(element);
+        }
+        let root = tree.document();
+        snapshot(&tree, root)
+    }
+
+    fn random_step(random: &mut Random) -> SelectorStep {
+        let combinator = [
+            Combinator::Descendant,
+            Combinator::Child,
+            Combinator::NextSibling,
+            Combinator::SubsequentSibling,
+        ][random.below(4)];
+        let mut compound = CompoundSelector::universal();
+        if random.below(4) > 0 {
+            let name = Identifier::new(random.tag()).unwrap();
+            compound.set_type_selector(TypeSelector::Named(name));
+        }
+        SelectorStep::new(combinator, compound)
+    }
+
+    fn random_selector(random: &mut Random) -> ComplexSelector {
+        let length = random.below(MAXIMUM_STEPS).saturating_add(1);
+        ComplexSelector::new((0..length).map(|_| random_step(random)))
+    }
+
+    /// The definition of a match, tried along every path: exponential, obviously
+    /// right, and the oracle the greedy walk is held to.
+    fn matches_every_path(
+        selector: &ComplexSelector,
+        position: Position,
+        dom: &DomSnapshot,
+    ) -> bool {
+        if !position_holds(selector, position, dom) {
+            return false;
+        }
+        let Some(previous) = position.step_index.checked_sub(1) else {
+            return true;
+        };
+        let node = dom.node(position.candidate).unwrap();
+        every_candidate(combinator_of(selector, position.step_index), node, dom)
+            .into_iter()
+            .any(|id| matches_every_path(selector, Position::new(previous, id), dom))
+    }
+
+    fn every_candidate(
+        combinator: Combinator,
+        node: NodeRef<'_>,
+        dom: &DomSnapshot,
+    ) -> Vec<SnapshotId> {
+        match combinator {
+            Combinator::Descendant => {
+                core::iter::successors(node.parent(), |id| dom.node(*id)?.parent()).collect()
+            }
+            Combinator::Child => node.parent().into_iter().collect(),
+            Combinator::NextSibling => earlier_elements(node, dom)
+                .last()
+                .copied()
+                .into_iter()
+                .collect(),
+            Combinator::SubsequentSibling => earlier_elements(node, dom),
+        }
+    }
+
+    fn earlier_elements(node: NodeRef<'_>, dom: &DomSnapshot) -> Vec<SnapshotId> {
+        element_siblings(node, dom)
+            .into_iter()
+            .filter(|id| *id < node.id())
+            .collect()
+    }
+
+    /// Runs one walk, asserting that no (step, node) pair is tested twice.
+    fn walk_once_per_pair(
+        selector: &ComplexSelector,
+        node: NodeRef<'_>,
+        dom: &DomSnapshot,
+    ) -> bool {
+        let mut tested = HashSet::new();
+        walk(selector, node, dom, |position| {
+            assert!(
+                tested.insert((position.step_index, position.candidate)),
+                "`{selector}` tested {position:?} twice from {} in {dom:?}",
+                node.id()
+            );
+        })
+    }
+
+    #[test]
+    fn the_greedy_walk_agrees_with_every_path_and_never_repeats_a_test() {
+        let mut random = Random(0x9e37_79b9_7f4a_7c15);
+        let mut outcomes = [0_usize; 2];
+        for _ in 0..CASES {
+            let dom = random_tree(&mut random);
+            let selector = random_selector(&mut random);
+            let subject = selector.subject_index().unwrap();
+            for id in dom.nodes_in_document_order() {
+                let expected = matches_every_path(&selector, Position::new(subject, id), &dom);
+                let actual = walk_once_per_pair(&selector, dom.node(id).unwrap(), &dom);
+                assert_eq!(actual, expected, "`{selector}` on {id} in {dom:?}");
+                outcomes[usize::from(actual)] = outcomes[usize::from(actual)].saturating_add(1);
+            }
+        }
+        assert!(
+            outcomes.iter().all(|count| *count > 1000),
+            "both outcomes must be exercised: {outcomes:?}"
+        );
+    }
 }
