@@ -7,7 +7,8 @@ use graphics::{Au, FaceMetrics, FontId, FontSize, GlyphId};
 
 use super::breaking::Join;
 use super::extent::Extent;
-use super::spacing::Slice;
+use super::spacing::{SOFT_HYPHEN, Slice};
+use crate::domain::computed::inline_style::WhiteSpace;
 use crate::domain::dom_snapshot::SnapshotId;
 
 /// What a piece of segmented text is.
@@ -16,13 +17,40 @@ pub(super) enum PieceKind {
     /// Ink: a word, or the part of one a line may break after.
     Word,
     /// Spaces: one collapsed space, or a preserved run of them.
-    Space { collapsible: bool },
+    Space { trailing: Trailing },
+    /// A preserved tab, which runs to the next multiple of `step` from the
+    /// start of its line.
+    Tab { step: Au, trailing: Trailing },
     /// A `\n` under `white-space: pre` or a `<br>` — a mandatory break.
     Break,
     /// An atomic inline (`inline-block`): placed like a word, never split.
     Atomic,
     /// Where an inline box with no content sits.
     Mark,
+}
+
+/// What becomes of white space a line ends in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Trailing {
+    /// Collapsed space: dropped, at a line's start as at its end.
+    Trimmed,
+    /// Preserved space of text that wraps: it stays, and alignment,
+    /// justification and min-content do not see it.
+    Hangs,
+    /// Preserved space of text that never wraps: as any other content.
+    Stands,
+}
+
+impl Trailing {
+    pub(super) const fn of(white_space: WhiteSpace) -> Self {
+        if white_space.collapses_spaces() {
+            return Self::Trimmed;
+        }
+        if white_space.allows_soft_wrap() {
+            return Self::Hangs;
+        }
+        Self::Stands
+    }
 }
 
 /// A piece's room on its line: how wide, and how far it reaches above and
@@ -49,6 +77,10 @@ impl Metrics {
     /// edge (CSS 2.1 §10.8.1).
     pub(super) const fn on_baseline(width: Au, height: Au) -> Self {
         Self::new(width, height, Au::ZERO)
+    }
+
+    pub(super) const fn with_width(self, width: Au) -> Self {
+        Self { width, ..self }
     }
 
     pub(super) const fn width(self) -> Au {
@@ -141,6 +173,8 @@ pub(super) struct Piece {
     pub(super) join: Join,
     pub(super) text: Option<Rc<str>>,
     pub(super) glyphs: Rc<[PieceGlyph]>,
+    /// The hyphen to add when a line breaks after the piece.
+    pub(super) hyphen: Option<Rc<Slice>>,
     /// The places justification may widen: the space itself, or each no-break
     /// space of a word.
     pub(super) gaps: i32,
@@ -157,6 +191,7 @@ impl Piece {
             join: Join::Held,
             text: None,
             glyphs: Rc::from([]),
+            hyphen: None,
             gaps: 0,
         }
     }
@@ -179,6 +214,7 @@ impl Piece {
     pub(super) fn drawing(self, text: &str, slice: Slice, face: FaceMetrics) -> Self {
         let gaps = match self.kind {
             PieceKind::Space { .. } => i32::try_from(text.len()).unwrap_or(i32::MAX),
+            PieceKind::Tab { .. } => 0,
             _ => slice.no_break_spaces,
         };
         Self {
@@ -187,6 +223,59 @@ impl Piece {
             glyphs: Rc::from(slice.glyphs),
             gaps,
             ..self
+        }
+    }
+
+    /// Whether white space, or a mark, that a line may end in without it.
+    pub(super) const fn may_trail(&self) -> bool {
+        match self.kind {
+            PieceKind::Mark => true,
+            PieceKind::Space { trailing } | PieceKind::Tab { trailing, .. } => {
+                !matches!(trailing, Trailing::Stands)
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) const fn is_trimmed_space(&self) -> bool {
+        matches!(
+            self.kind,
+            PieceKind::Space {
+                trailing: Trailing::Trimmed
+            }
+        )
+    }
+
+    pub(super) fn ends_in_soft_hyphen(&self) -> bool {
+        self.text
+            .as_deref()
+            .is_some_and(|text| text.ends_with(SOFT_HYPHEN))
+    }
+
+    /// Where the pen is after this piece, from `pen`, and the width that
+    /// takes: its own, or for a tab the way to the next stop.
+    pub(super) const fn width_from(&self, pen: Au) -> Au {
+        let PieceKind::Tab { step, .. } = self.kind else {
+            return self.metrics.width();
+        };
+        let Some(past) = pen.raw().checked_rem(step.raw()) else {
+            return Au::ZERO;
+        };
+        step.saturating_sub(Au::from_raw(past))
+    }
+
+    /// This piece ending a line at its soft hyphen, the hyphen shown.
+    pub(super) fn hyphenated(&self) -> Self {
+        let Some(hyphen) = &self.hyphen else {
+            return self.clone();
+        };
+        let width = self.metrics.width();
+        let added = hyphen.glyphs.iter().map(|glyph| glyph.shifted(width));
+        Self {
+            metrics: self.metrics.with_width(width.saturating_add(hyphen.width)),
+            glyphs: self.glyphs.iter().copied().chain(added).collect(),
+            hyphen: None,
+            ..self.clone()
         }
     }
 }

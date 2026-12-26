@@ -109,10 +109,13 @@ fn place_line(line: &Line, placement: LinePlacement, line_index: usize, placed: 
     let mut cursor = start_offset(line, placement);
     let extra = justification(line, placement);
     let mut gaps = 0;
-    let standing = line.standing();
+    let justifiable = line.justifiable();
     for (index, piece) in line.pieces.iter().enumerate() {
-        // Hanging spaces take no share of the free space.
-        let share = if index < standing { piece.gaps } else { 0 };
+        let share = if justifiable.contains(&index) {
+            piece.gaps
+        } else {
+            0
+        };
         let width = piece
             .metrics
             .width()

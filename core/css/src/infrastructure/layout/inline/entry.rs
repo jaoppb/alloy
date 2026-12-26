@@ -13,6 +13,8 @@ pub(super) enum Entry {
     Atom(Piece, Rules),
     /// Where an inline box with no content sits.
     Mark(Piece),
+    /// A `<wbr>`, which sits on its line as a mark does.
+    Opportunity(Piece),
     /// A `<br>`.
     Break(SnapshotId, Setting),
 }

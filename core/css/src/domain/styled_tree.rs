@@ -417,12 +417,13 @@ fn blockified_at_root(style: ComputedStyle, node_ref: NodeRef<'_>) -> ComputedSt
     style.with_display(display)
 }
 
-/// A `<br>` is inline-level whatever its author `display`, unless `none`
+/// A `<br>` or `<wbr>` is inline-level whatever its author `display`, unless `none`
 /// (WHATWG HTML §15.3.4, `br { display-outside: newline }`): coerced here, like
 /// the root's blockification, so block, flex and block-in-inline segmentation
 /// see an ordinary inline box and no resolver can skip the rule (issue #82).
 fn inline_when_line_break(style: ComputedStyle, role: NodeRole) -> ComputedStyle {
-    if !role.is_line_break() || style.display().is_none() {
+    let is_inline_only = role.is_line_break() || role.is_break_opportunity();
+    if !is_inline_only || style.display().is_none() {
         return style;
     }
     style.with_display(Display::Inline)

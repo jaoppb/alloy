@@ -249,6 +249,10 @@ acronym[title] {
 	text-decoration: dotted underline;
 }
 
+pre[wrap] {
+	white-space: pre-wrap;
+}
+
 nobr {
 	white-space: nowrap;
 }
@@ -840,7 +844,6 @@ textarea {
 	border: 1px solid #767676;
 	background-color: #ffffff;
 	padding: 2px;
-	/* Dropped silently by the cascade until `pre-wrap` is supported (MANIFEST cut); kept as the intended value. */
 	white-space: pre-wrap;
 	font-family: monospace;
 	width: 12em;

@@ -5,6 +5,8 @@
 //! that no line has room for is split at its emergency breaks, if it has any,
 //! and else overflows.
 
+use core::ops::Range;
+
 use graphics::Au;
 
 use super::breaking::Join;
@@ -51,8 +53,10 @@ impl Line {
         self.end == LineEnd::Forced
     }
 
-    fn push(&mut self, piece: Piece) {
-        self.full_width = self.full_width.saturating_add(piece.metrics.width());
+    fn push(&mut self, mut piece: Piece) {
+        let width = piece.width_from(self.full_width);
+        piece.metrics = piece.metrics.with_width(width);
+        self.full_width = self.full_width.saturating_add(width);
         self.raise(piece.line);
         self.pieces.push(piece);
     }
@@ -73,29 +77,122 @@ impl Line {
         standing(&self.pieces)
     }
 
+    /// The pieces justification may widen: those past the last tab, whose
+    /// stop must not move, and before the white space that trails.
+    pub(super) fn justifiable(&self) -> Range<usize> {
+        let end = self.standing();
+        let tabbed = self
+            .pieces
+            .iter()
+            .take(end)
+            .rposition(|piece| matches!(piece.kind, PieceKind::Tab { .. }));
+        tabbed.map_or(0, |tab| tab.saturating_add(1))..end
+    }
+
     /// How many places `text-align: justify` may widen on this line.
     pub(super) fn gap_count(&self) -> i32 {
+        let range = self.justifiable();
         self.pieces
+            .get(range)
+            .unwrap_or_default()
             .iter()
-            .take(self.standing())
             .fold(0, |count, piece| count.saturating_add(piece.gaps))
+    }
+
+    /// Shows the hyphen of a line broken at a soft one.
+    fn hyphenate(&mut self) {
+        let last = self
+            .pieces
+            .iter_mut()
+            .rev()
+            .find(|piece| piece.kind != PieceKind::Mark);
+        let Some(last) = last.filter(|piece| piece.hyphen.is_some()) else {
+            return;
+        };
+        *last = last.hyphenated();
+        self.remeasure();
+    }
+
+    fn remeasure(&mut self) {
+        let pieces = core::mem::take(&mut self.pieces);
+        self.full_width = Au::ZERO;
+        self.extent = None;
+        for piece in pieces {
+            self.push(piece);
+        }
     }
 }
 
-/// How many of `pieces` come before the spaces and marks that end them.
+/// How many of `pieces` come before the white space and marks that trail them.
 fn standing(pieces: &[Piece]) -> usize {
     let trailing = pieces
         .iter()
         .rev()
-        .take_while(|piece| matches!(piece.kind, PieceKind::Space { .. } | PieceKind::Mark))
+        .take_while(|piece| piece.may_trail())
         .count();
     pieces.len().saturating_sub(trailing)
 }
 
-fn width_of(pieces: &[Piece]) -> Au {
-    pieces.iter().fold(Au::ZERO, |width, piece| {
-        width.saturating_add(piece.metrics.width())
-    })
+/// Where the pen is after `pieces`, from `pen`.
+fn advance(pen: Au, pieces: &[Piece]) -> Au {
+    pieces
+        .iter()
+        .fold(pen, |pen, piece| pen.saturating_add(piece.width_from(pen)))
+}
+
+/// Where the pen is after what of `unit` stands on a line, from `pen`.
+fn advance_standing(pen: Au, unit: &[Piece]) -> Au {
+    advance(pen, unit.get(..standing(unit)).unwrap_or_default())
+}
+
+/// The width of the hyphen `unit` shows if a line breaks after it.
+fn hyphen_of(unit: &[Piece]) -> Option<Au> {
+    let last = unit
+        .iter()
+        .rev()
+        .find(|piece| piece.kind != PieceKind::Mark);
+    last.and_then(|piece| piece.hyphen.as_ref())
+        .map(|hyphen| hyphen.width)
+}
+
+/// What a line takes or leaves as one: a unit of pieces, or a forced break
+/// with the marks before it.
+enum Block {
+    Unit(Vec<Piece>),
+    Break(Piece, Vec<Piece>),
+}
+
+/// The pieces cut at the soft wrap opportunities and forced breaks, and the
+/// marks after the last of them.
+fn blocks_of(pieces: &[Piece]) -> (Vec<Block>, Vec<Piece>) {
+    let mut blocks = Vec::new();
+    let mut unit: Vec<Piece> = Vec::new();
+    // Marks wait for the piece that follows them, so each sits on its line.
+    let mut marks = Vec::new();
+    for piece in pieces {
+        match piece.kind {
+            PieceKind::Break => {
+                close_unit(&mut blocks, &mut unit);
+                blocks.push(Block::Break(piece.clone(), core::mem::take(&mut marks)));
+            }
+            PieceKind::Mark => marks.push(piece.clone()),
+            _ => {
+                if piece.join == Join::Soft {
+                    close_unit(&mut blocks, &mut unit);
+                }
+                unit.append(&mut marks);
+                unit.push(piece.clone());
+            }
+        }
+    }
+    close_unit(&mut blocks, &mut unit);
+    (blocks, marks)
+}
+
+fn close_unit(blocks: &mut Vec<Block>, unit: &mut Vec<Piece>) {
+    if !unit.is_empty() {
+        blocks.push(Block::Unit(core::mem::take(unit)));
+    }
 }
 
 /// Greedy line breaking: a unit that does not fit opens a new line, and the
@@ -106,26 +203,17 @@ pub(super) fn fill_lines(pieces: &[Piece], limit: Au) -> Vec<Line> {
         current: Line::new(),
         limit,
     };
-    let mut unit = Vec::new();
-    // Marks wait for the piece that follows them, so each sits on its line.
-    let mut marks = Vec::new();
-    for piece in pieces {
-        match piece.kind {
-            PieceKind::Break => {
-                filler.place(&mut unit);
-                filler.force_break(piece.clone(), &mut marks);
-            }
-            PieceKind::Mark => marks.push(piece.clone()),
-            _ => {
-                if piece.join == Join::Soft {
-                    filler.place(&mut unit);
-                }
-                unit.append(&mut marks);
-                unit.push(piece.clone());
+    let (mut blocks, marks) = blocks_of(pieces);
+    let mut rest = blocks.as_mut_slice();
+    while let Some((block, after)) = rest.split_first_mut() {
+        match block {
+            Block::Unit(unit) => filler.place(core::mem::take(unit), after),
+            Block::Break(piece, marks) => {
+                filler.force_break(piece.clone(), core::mem::take(marks));
             }
         }
+        rest = after;
     }
-    filler.place(&mut unit);
     filler.finish(marks)
 }
 
@@ -136,21 +224,45 @@ struct LineFiller {
 }
 
 impl LineFiller {
-    fn has_room_for(&self, unit: &[Piece]) -> bool {
-        let standing = unit.get(..standing(unit)).unwrap_or_default();
-        self.current.full_width.saturating_add(width_of(standing)) <= self.limit
+    /// Whether the current line takes `unit`, which `after` follows. A unit
+    /// ending in a soft hyphen leaves room for the hyphen, unless all the
+    /// word's further stretches fit too.
+    fn has_room_for(&self, unit: &[Piece], after: &[Block]) -> bool {
+        let pen = self.current.full_width;
+        let end = advance_standing(pen, unit);
+        if end > self.limit {
+            return false;
+        }
+        let Some(hyphen) = hyphen_of(unit) else {
+            return true;
+        };
+        end.saturating_add(hyphen) <= self.limit || self.takes_rest(advance(pen, unit), after)
     }
 
-    /// Puts `unit` on the line that takes it, emptying it.
-    fn place(&mut self, unit: &mut Vec<Piece>) {
-        if unit.is_empty() {
-            return;
+    /// Whether the units up to the first that ends in no soft hyphen all fit
+    /// from `pen`.
+    fn takes_rest(&self, mut pen: Au, after: &[Block]) -> bool {
+        for block in after {
+            let Block::Unit(unit) = block else {
+                return true;
+            };
+            if advance_standing(pen, unit) > self.limit {
+                return false;
+            }
+            if hyphen_of(unit).is_none() {
+                return true;
+            }
+            pen = advance(pen, unit);
         }
-        if self.current.has_content() && !self.has_room_for(unit) {
-            self.close();
+        true
+    }
+
+    /// Puts `unit` on the line that takes it.
+    fn place(&mut self, unit: Vec<Piece>, after: &[Block]) {
+        if self.current.has_content() && !self.has_room_for(&unit, after) {
+            self.wrap();
         }
-        let unit = core::mem::take(unit);
-        if self.has_room_for(&unit) {
+        if self.has_room_for(&unit, after) {
             return self.push_all(unit);
         }
         let mut part = Vec::new();
@@ -165,16 +277,15 @@ impl LineFiller {
 
     /// One stretch between two emergency breaks: each line takes at least one.
     fn place_part(&mut self, part: Vec<Piece>) {
-        if self.current.has_content() && !self.has_room_for(&part) {
-            self.close();
+        if self.current.has_content() && !self.has_room_for(&part, &[]) {
+            self.wrap();
         }
         self.push_all(part);
     }
 
     fn push_all(&mut self, pieces: Vec<Piece>) {
         for piece in pieces {
-            let collapsible = piece.kind == PieceKind::Space { collapsible: true };
-            if collapsible && !self.current.has_content() {
+            if piece.is_trimmed_space() && !self.current.has_content() {
                 continue;
             }
             self.current.push(piece);
@@ -183,14 +294,14 @@ impl LineFiller {
 
     /// A `\n` or a `<br>` counts towards its line's height, and on an
     /// otherwise empty line it is what occupies it.
-    fn force_break(&mut self, piece: Piece, marks: &mut Vec<Piece>) {
+    fn force_break(&mut self, piece: Piece, marks: Vec<Piece>) {
         self.trim();
         if self.current.has_content() {
             self.current.raise(piece.line);
         } else {
             self.current.push(piece);
         }
-        for mark in marks.drain(..) {
+        for mark in marks {
             self.current.push(mark);
         }
         self.current.end = LineEnd::Forced;
@@ -199,30 +310,29 @@ impl LineFiller {
 
     /// Drops the collapsible spaces the current line ends in.
     fn trim(&mut self) {
-        let pieces = &mut self.current.pieces;
-        let kept = standing(pieces);
-        let mut tail = pieces.split_off(kept);
+        let kept = self.current.standing();
+        let mut tail = self.current.pieces.split_off(kept);
         let before = tail.len();
-        tail.retain(|piece| piece.kind != PieceKind::Space { collapsible: true });
+        tail.retain(|piece| !piece.is_trimmed_space());
         let trimmed = tail.len() != before;
-        pieces.append(&mut tail);
+        self.current.pieces.append(&mut tail);
         if trimmed {
-            self.remeasure();
+            self.current.remeasure();
         }
     }
 
-    fn remeasure(&mut self) {
-        let pieces = core::mem::take(&mut self.current).pieces;
-        for piece in pieces {
-            self.current.push(piece);
-        }
+    /// Closes a line the next content does not fit on.
+    fn wrap(&mut self) {
+        self.trim();
+        self.current.hyphenate();
+        self.close();
     }
 
     fn close(&mut self) {
         self.trim();
         let mut finished = core::mem::take(&mut self.current);
         let standing = finished.pieces.get(..finished.standing());
-        finished.width = width_of(standing.unwrap_or_default());
+        finished.width = advance(Au::ZERO, standing.unwrap_or_default());
         self.lines.push(finished);
     }
 

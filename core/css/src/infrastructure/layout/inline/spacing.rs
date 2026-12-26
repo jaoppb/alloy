@@ -13,6 +13,12 @@ use crate::domain::text::{ShapedGlyph, ShapedText};
 /// The no-break space: spaced like a space, and never a place to break.
 pub(super) const NO_BREAK_SPACE: char = '\u{a0}';
 
+/// Invisible and without width until a line breaks at it.
+pub(super) const SOFT_HYPHEN: char = '\u{ad}';
+
+/// What a line broken at a soft hyphen ends in.
+pub(super) const HYPHEN: &str = "-";
+
 /// The used `letter-spacing` and `word-spacing` of one node.
 #[derive(Clone, Copy)]
 pub(super) struct Spacing {
@@ -38,6 +44,7 @@ struct Edge {
 }
 
 /// The part of a [`Spaced`] text one piece draws, placed from its left edge.
+#[derive(Default)]
 pub(super) struct Slice {
     pub(super) glyphs: Vec<PieceGlyph>,
     pub(super) width: Au,
@@ -74,6 +81,12 @@ impl Spacing {
         });
         for (face, glyph) in glyphs {
             let source = glyph.source().start;
+            if text
+                .get(source..)
+                .is_some_and(|rest| rest.starts_with(SOFT_HYPHEN))
+            {
+                continue;
+            }
             if starts.peek().is_some_and(|(start, _)| *start <= source) {
                 self.close(&mut spaced, after, base.take());
                 while starts.peek().is_some_and(|(start, _)| *start <= source) {

@@ -369,6 +369,12 @@ fn collect<M: TextMeasurer>(
     }
     let font_size = box_model::font_size_of(style, context.fonts(input.parent_font_size()));
     let setting = Setting::of(context, style, font_size, around);
+    if styled.role().is_break_opportunity() {
+        if flow.run.walk.takes_content() {
+            flow.run.entries.push(Entry::Opportunity(mark(styled)));
+        }
+        return Ok(None);
+    }
     if styled.role().is_line_break() {
         if flow.run.walk.takes_content() {
             flow.run.entries.push(Entry::Break(node_id, setting));

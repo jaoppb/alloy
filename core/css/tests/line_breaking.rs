@@ -161,3 +161,48 @@ fn an_inside_marker_stays_with_the_word_it_is_split_from() {
 
     assert_eq!(lines, ["1. a", "bcde", "fgh"]);
 }
+
+#[test]
+fn a_wbr_offers_a_break_even_where_lines_may_not_wrap() {
+    for style in ["", "white-space:nowrap"] {
+        assert_eq!(wrapped(NARROW, style, "aa<wbr>bb"), ["aa", "bb"], "{style}");
+    }
+    assert_eq!(wrapped("800px", "", "aa<wbr>bb"), ["aabb"]);
+}
+
+#[test]
+fn a_soft_hyphen_shows_only_where_a_line_breaks_at_it() {
+    let glyphs = |width: &str| {
+        let body = format!("<div style='width:{width}'>aaaa\u{ad}bbbb</div>");
+        let laid = Laid::new(&body);
+        let widths: Vec<i32> = laid
+            .fragments()
+            .iter()
+            .map(|found| found.content().size().width().raw())
+            .collect();
+        (laid.lines(), widths)
+    };
+
+    assert_eq!(
+        glyphs("800px"),
+        (vec!["aaaa\u{ad}bbbb".to_string()], vec![8 * ADVANCE])
+    );
+    let broken = vec!["aaaa\u{ad}".to_string(), "bbbb".to_string()];
+    assert_eq!(glyphs("60px"), (broken, vec![5 * ADVANCE, 4 * ADVANCE]));
+}
+
+#[test]
+fn a_break_at_a_soft_hyphen_leaves_room_for_the_hyphen() {
+    // "aaaa bbbb" would fit 9 advances, "aaaa bbbb-" does not.
+    let lines = wrapped("87px", "", "aaaa bbbb\u{ad}cccc");
+
+    assert_eq!(lines, ["aaaa", "bbbb\u{ad}cccc"]);
+}
+
+#[test]
+fn a_soft_hyphen_counts_towards_min_content() {
+    let body =
+        "<div style='width:0'><div id=item style='display:inline-block'>aaaa\u{ad}bb</div></div>";
+
+    assert_eq!(Laid::new(body).width_of("item"), 5 * ADVANCE);
+}
