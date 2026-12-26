@@ -13,4 +13,6 @@ pub enum UiHitTarget {
     PageLink(RegionId),
     /// The page content area (outside of links) was clicked.
     PageContent,
+    /// A scrollbar strip or the corner between the two.
+    Scrollbar,
 }

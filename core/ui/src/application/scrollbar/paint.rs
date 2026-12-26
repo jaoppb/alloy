@@ -94,7 +94,7 @@ impl Strip<'_> {
             ],
         );
         let area = self.area(handle.start(), handle.length(), inset, across);
-        builder.draw_rounded_rect(area, colour, self.theme.handle_radius())
+        builder.draw_rounded_rect(area, colour, self.theme.handle_radius().to_px())
     }
 
     fn paint_arrow(

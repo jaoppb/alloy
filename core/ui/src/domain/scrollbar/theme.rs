@@ -1,14 +1,14 @@
 //! Colours and sizes of the scrollbars.
 
-use graphics::{AU_PER_PX, Au, Color, Px};
+use graphics::{AU_PER_PX, Au, Color};
 
 /// Visual styling of the page's scrollbars.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScrollbarTheme {
     thickness: Au,
     minimum_handle: Au,
     handle_inset: Au,
-    handle_radius: Px,
+    handle_radius: Au,
     track: Color,
     button_hovered: Color,
     button_pressed: Color,
@@ -24,7 +24,7 @@ impl ScrollbarTheme {
         thickness: Au::from_raw(15 * AU_PER_PX),
         minimum_handle: Au::from_raw(30 * AU_PER_PX),
         handle_inset: Au::from_raw(2 * AU_PER_PX),
-        handle_radius: Px::new(4.0),
+        handle_radius: Au::from_raw(4 * AU_PER_PX),
         track: Color::rgb(243, 244, 246),
         button_hovered: Color::rgb(220, 222, 226),
         button_pressed: Color::rgb(191, 194, 200),
@@ -54,7 +54,7 @@ impl ScrollbarTheme {
     }
 
     #[must_use]
-    pub const fn handle_radius(&self) -> Px {
+    pub const fn handle_radius(&self) -> Au {
         self.handle_radius
     }
 

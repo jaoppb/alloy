@@ -66,8 +66,19 @@ fn a_loaded_page_reports_a_span_for_every_phase() {
     assert_eq!(
         seen,
         [
-            "cascade", "chrome", "compose", "convert", "fetch", "input", "layout", "paint",
-            "present", "pump", "raster", "relayout",
+            "cascade",
+            "chrome",
+            "compose",
+            "convert",
+            "fetch",
+            "input",
+            "layout",
+            "paint",
+            "present",
+            "pump",
+            "raster",
+            "relayout",
+            "scrollbars",
         ]
     );
 }

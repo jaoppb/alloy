@@ -3,7 +3,7 @@
 use clipboard::ClipboardText;
 use graphics::Au;
 use network::{NetworkError, Url};
-use region::RegionId;
+use region::{RegionId, ScrollAxis};
 
 use crate::domain::omnibox::{CutRequest, EditTicket};
 
@@ -26,6 +26,11 @@ pub enum UiEffect {
     ScrollBy {
         x: Au,
         y: Au,
+    },
+    /// Put one axis of the page at an offset, as a scrollbar does.
+    ScrollTo {
+        axis: ScrollAxis,
+        offset: Au,
     },
     ScrollToTop,
     ScrollToBottom,

@@ -67,7 +67,7 @@ fn a_press_left_of_the_strip_is_on_the_page() {
 #[test]
 fn a_dragged_handle_keeps_its_grab_and_follows_outside_the_strip() {
     let bars = vertical(0, 260);
-    let (press, action) = ScrollbarPress::begin(&bars, at(190, 20)).expect("on the handle");
+    let (mut press, action) = ScrollbarPress::begin(&bars, at(190, 20)).expect("on the handle");
     assert_eq!(action, None);
 
     let moved = press.dragged(&bars, at(-500, 45));
@@ -87,7 +87,7 @@ fn a_dragged_handle_keeps_its_grab_and_follows_outside_the_strip() {
 fn a_press_on_the_track_centres_the_handle_there_and_goes_on_as_a_drag() {
     let bars = vertical(0, 260);
 
-    let (press, action) = ScrollbarPress::begin(&bars, at(190, 90)).expect("on the track");
+    let (mut press, action) = ScrollbarPress::begin(&bars, at(190, 90)).expect("on the track");
 
     let to = |offset| {
         Some(BarAction::ScrollTo {
@@ -133,4 +133,12 @@ fn with_both_bars_each_strip_stops_at_the_corner() {
     assert_eq!(ends, [Some((au(200), au(115))), Some((au(185), au(130)))]);
     assert!(bars.covers(at(190, 120)));
     assert_eq!(bars.spot_at(at(190, 120)), None);
+}
+
+#[test]
+fn moving_across_a_bar_leaves_a_long_page_where_it_is() {
+    let bars = vertical(123_456, 1_000_000);
+    let (mut press, _) = ScrollbarPress::begin(&bars, at(190, 30)).expect("on the handle");
+
+    assert_eq!(press.dragged(&bars, at(100, 30)), None);
 }

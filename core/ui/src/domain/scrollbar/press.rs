@@ -14,6 +14,9 @@ const REPEAT_AFTER_TICKS: u32 = 6;
 pub struct ScrollbarPress {
     spot: BarSpot,
     grab: Au,
+    /// Where along the bar the pointer was last, so that only movement along
+    /// it scrolls.
+    along: Au,
     ticks: u32,
 }
 
@@ -29,6 +32,7 @@ impl ScrollbarPress {
         let mut press = Self {
             spot,
             grab: Au::ZERO,
+            along,
             ticks: 0,
         };
         let action = match spot.part {
@@ -40,7 +44,7 @@ impl ScrollbarPress {
             ScrollbarPart::Track => handle.and_then(|handle| {
                 press.spot.part = ScrollbarPart::Handle;
                 press.grab = Au::from_raw(handle.length().raw() / 2);
-                press.follow(bars, at)
+                press.follow(bars, along)
             }),
         };
         Some((press, action))
@@ -54,11 +58,13 @@ impl ScrollbarPress {
 
     /// The pointer moved, however far from the strip: a held handle follows.
     #[must_use]
-    pub fn dragged(&self, bars: &Scrollbars, at: Point) -> Option<BarAction> {
-        match self.spot.part {
-            ScrollbarPart::Handle => self.follow(bars, at),
-            _ => None,
+    pub fn dragged(&mut self, bars: &Scrollbars, at: Point) -> Option<BarAction> {
+        let along = bars.along(self.spot.axis, at);
+        if self.spot.part != ScrollbarPart::Handle || along == self.along {
+            return None;
         }
+        self.along = along;
+        self.follow(bars, along)
     }
 
     /// A hold tick: a held arrow repeats, after a delay and only while the
@@ -84,10 +90,13 @@ impl ScrollbarPress {
         })
     }
 
-    fn follow(&self, bars: &Scrollbars, at: Point) -> Option<BarAction> {
+    /// The handle may have shrunk under the grab: a grab past its end takes
+    /// hold of the end.
+    fn follow(&self, bars: &Scrollbars, along: Au) -> Option<BarAction> {
         let axis = self.spot.axis;
-        let start = bars.along(axis, at).saturating_sub(self.grab);
-        let offset = bars.bar(axis)?.offset_for(start)?;
+        let bar = bars.bar(axis)?;
+        let start = along.saturating_sub(self.grab.smaller(bar.handle()?.length()));
+        let offset = bar.offset_for(start)?;
         Some(BarAction::ScrollTo { axis, offset })
     }
 }

@@ -5,8 +5,8 @@
 //! within the window surface. Provides unified hit-testing without ad-hoc
 //! coordinate offsets or brittle coordinate checks.
 
-use graphics::{Au, Point, Rect, Size};
-use region::ContentRegion;
+use graphics::{Au, Point, Px, Rect, Size};
+use region::{ContentRegion, ContentScroll};
 use window::{PhysicalPosition, SurfaceSize};
 
 use super::builder::{build_chrome_node, build_content_node};
@@ -16,7 +16,16 @@ use super::node::UiNode;
 use super::node_children::UiNodeChildren;
 use super::node_kind::UiNodeKind;
 use crate::domain::error::UiError;
+use crate::domain::scrollbar::{ScrollbarTheme, Scrollbars};
 use crate::domain::theme::{ChromeHeight, OmniboxTheme};
+
+/// `pixels` rounded to a whole one; `None` when it is not finite.
+fn whole_pixel(pixels: f64) -> Option<Au> {
+    pixels
+        .is_finite()
+        .then(|| Au::from_px(Px::from_f64(pixels.round())))
+        .flatten()
+}
 
 /// The browser UI render tree.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +35,8 @@ pub struct UiRenderTree {
     root: UiNode,
     /// How far the page on screen is scrolled.
     scroll: Point,
+    /// The scrollbars on screen.
+    bars: (ContentScroll, ScrollbarTheme),
 }
 
 impl UiRenderTree {
@@ -80,6 +91,7 @@ impl UiRenderTree {
             chrome_height,
             root: window_node,
             scroll: Point::ORIGIN,
+            bars: (ContentScroll::NONE, ScrollbarTheme::DEFAULT),
         })
     }
 
@@ -106,7 +118,42 @@ impl UiRenderTree {
             chrome_height: theme.chrome_height(),
             root: UiNode::new(UiNodeKind::Window, Rect::default()),
             scroll: Point::ORIGIN,
+            bars: (ContentScroll::NONE, ScrollbarTheme::DEFAULT),
         }
+    }
+
+    /// Says which scrollbars the frame on screen has beside its page.
+    pub const fn set_scrollbars(&mut self, scroll: ContentScroll, theme: ScrollbarTheme) {
+        self.bars = (scroll, theme);
+    }
+
+    /// What [`Self::set_scrollbars`] was last told.
+    #[must_use]
+    pub const fn content_scroll(&self) -> ContentScroll {
+        self.bars.0
+    }
+
+    /// The scrollbars on screen, placed in the area below the chrome.
+    #[must_use]
+    pub fn scrollbars(&self) -> Option<Scrollbars> {
+        let (scroll, theme) = self.bars;
+        if scroll == ContentScroll::NONE {
+            return None;
+        }
+        let rows = self.content_size().ok().flatten()?;
+        let width = Au::from_surface_length(rows.width())?;
+        let height = Au::from_surface_length(rows.height())?;
+        Some(Scrollbars::new(Size::new(width, height)?, scroll, theme))
+    }
+
+    /// `position` relative to the top left of the area below the chrome,
+    /// which may be outside it.
+    #[must_use]
+    pub fn content_point(&self, position: PhysicalPosition) -> Option<Point> {
+        let x = whole_pixel(position.x())?;
+        let y = whole_pixel(position.y())?;
+        let top = self.chrome_height.to_au();
+        Some(Point::new(x, y.saturating_sub(top)))
     }
 
     /// Says how far the page on screen is scrolled. The content's link regions
@@ -125,8 +172,18 @@ impl UiRenderTree {
     /// Hit-tests a pointer position in window physical coordinates against the UI tree.
     #[must_use]
     pub fn hit_test(&self, position: PhysicalPosition) -> Option<UiHitTarget> {
+        if self.is_on_a_scrollbar(position) {
+            return Some(UiHitTarget::Scrollbar);
+        }
         let x = snapped_raw_au(position.x())?;
         let y = snapped_raw_au(position.y())?;
         self.root.hit_test(x, y, self.scroll)
+    }
+
+    /// The strips lie over the content node, so they are asked first.
+    fn is_on_a_scrollbar(&self, position: PhysicalPosition) -> bool {
+        let bars = self.scrollbars();
+        let at = self.content_point(position);
+        bars.zip(at).is_some_and(|(bars, at)| bars.covers(at))
     }
 }

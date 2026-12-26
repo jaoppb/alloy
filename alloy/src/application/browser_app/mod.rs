@@ -34,6 +34,8 @@ mod pointer_tests;
 #[cfg(test)]
 mod scroll_tests;
 #[cfg(test)]
+mod scrollbar_tests;
+#[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod tests;
@@ -43,7 +45,7 @@ use graphics::{FontProvider, RenderBackend};
 use history::UndoManager;
 use network::Url;
 use platform::{HostOs, HostPlatform};
-use ui::{Keymap, TextEdit, Theme, UiController, UiRenderTree};
+use ui::{BarHighlight, Keymap, TextEdit, Theme, UiController, UiRenderTree};
 use window::{
     CursorIcon, InputText, KeyEvent, PhysicalPosition, Presenter, SurfaceSize, WindowTitle,
 };
@@ -88,6 +90,8 @@ pub struct BrowserApp<F, X, W, B> {
     edits: UndoManager<TextEdit>,
     /// The pointer image the window was last asked for.
     cursor: CursorIcon,
+    /// What the scrollbars were last drawn lit up with.
+    highlight: BarHighlight,
     ui_tree: UiRenderTree,
     /// Boxed, unlike the other collaborators: it is used on a key press, never
     /// per frame, and most sessions in tests have none.
@@ -132,6 +136,7 @@ where
             theme,
             edits: UndoManager::default(),
             cursor: CursorIcon::Default,
+            highlight: BarHighlight::default(),
             ui_tree,
             clipboard: Box::new(NoClipboard),
             clock: Box::new(SessionClock::default()),

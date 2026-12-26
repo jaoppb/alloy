@@ -4,9 +4,10 @@ use core::ops::Range;
 use core::time::Duration;
 
 use clipboard::ClipboardText;
-use graphics::{Au, FontProvider};
+use graphics::{Au, FontProvider, Rect};
 use network::Url;
 use platform::HostOs;
+use region::ScrollAxis;
 use window::{
     CursorIcon, InputText, KeyEvent, Modifiers, PhysicalPosition, PointerButton, ScrollDelta,
 };
@@ -14,6 +15,7 @@ use window::{
 use super::bar_pointer::BarPointer;
 use super::input_router::InputRouter;
 use super::scroll_steps::{command_scroll, wheel_scroll};
+use super::scrollbar_pointer::ScrollbarPointer;
 use crate::application::omnibox::{BarLayout, BarView, OmniboxController};
 use crate::domain::input::{
     BrowserCommand, FocusTarget, Keymap, PointerCapture, PointerGesture, PointerPhase, UiEffect,
@@ -23,6 +25,7 @@ use crate::domain::omnibox::{
     CursorPosition, CutRequest, EditJournal, EditTicket, OmniboxState, TextEdit,
 };
 use crate::domain::render_tree::{UiHitTarget, UiRenderTree, snapped_raw_au};
+use crate::domain::scrollbar::BarHighlight;
 
 /// What of the address bar's state the eye sees change.
 type Shown = (bool, Option<Range<usize>>, CursorPosition, Au);
@@ -39,6 +42,7 @@ pub struct UiController {
     omnibox: OmniboxController,
     pointer: PointerCapture,
     bar: BarPointer,
+    scrollbar: ScrollbarPointer,
 }
 
 impl UiController {
@@ -49,6 +53,7 @@ impl UiController {
             omnibox: OmniboxController::new(),
             pointer: PointerCapture::default(),
             bar: BarPointer::default(),
+            scrollbar: ScrollbarPointer::default(),
         }
     }
 
@@ -155,7 +160,8 @@ impl UiController {
     /// release. A press on the address bar places the caret or selects, one on
     /// the rest of the chrome focuses it, one on the page moves focus there
     /// (cancelling address editing, which damages the chrome), and one on a
-    /// link also asks the browser to follow it.
+    /// link also asks the browser to follow it. One on a scrollbar scrolls and
+    /// leaves the focus where it is.
     pub fn handle_press<F: FontProvider>(
         &mut self,
         tree: &UiRenderTree,
@@ -181,6 +187,7 @@ impl UiController {
                 UiEffects::from(self.omnibox.handle_escape()).then(UiEffect::FollowLink(region))
             }
             Some(UiHitTarget::PageContent) => self.omnibox.handle_escape().into(),
+            Some(UiHitTarget::Scrollbar) => self.scrollbar.press(tree, position),
             None => UiEffects::none(),
         }
     }
@@ -249,49 +256,62 @@ impl UiController {
     /// The pointer moved with the button down, inside the window or not.
     pub fn pointer_dragged<F: FontProvider>(
         &mut self,
+        tree: &UiRenderTree,
         position: PhysicalPosition,
         layout: &BarLayout<'_, F>,
     ) -> UiEffects {
         let gesture = self.pointer.drag(position);
-        self.on_gesture(gesture, layout)
+        self.on_gesture(tree, gesture, layout)
     }
 
     /// The primary button came up.
     pub fn pointer_released<F: FontProvider>(
         &mut self,
+        tree: &UiRenderTree,
         position: PhysicalPosition,
         layout: &BarLayout<'_, F>,
     ) -> UiEffects {
         let gesture = self.pointer.release(position);
-        self.on_gesture(gesture, layout)
+        self.on_gesture(tree, gesture, layout)
     }
 
     /// The window lost the pointer: the release will not come.
-    pub fn pointer_lost<F: FontProvider>(&mut self, layout: &BarLayout<'_, F>) -> UiEffects {
+    pub fn pointer_lost<F: FontProvider>(
+        &mut self,
+        tree: &UiRenderTree,
+        layout: &BarLayout<'_, F>,
+    ) -> UiEffects {
         let gesture = self.pointer.cancel();
-        self.on_gesture(gesture, layout)
+        self.on_gesture(tree, gesture, layout)
     }
 
     /// Time passed, for what repeats while the button is held still.
     pub fn pointer_ticked<F: FontProvider>(
         &mut self,
+        tree: &UiRenderTree,
         at: Duration,
         layout: &BarLayout<'_, F>,
     ) -> UiEffects {
         let gesture = self.pointer.tick(at);
-        self.on_gesture(gesture, layout)
+        self.on_gesture(tree, gesture, layout)
     }
 
-    /// Gives a held press's movement to what was pressed. Only the address bar
-    /// follows it so far.
+    /// Gives a held press's movement to what was pressed: the address bar or
+    /// a scrollbar.
     fn on_gesture<F: FontProvider>(
         &mut self,
+        tree: &UiRenderTree,
         gesture: Option<PointerGesture>,
         layout: &BarLayout<'_, F>,
     ) -> UiEffects {
-        let Some(gesture) = gesture.filter(|held| held.target() == UiHitTarget::Omnibox) else {
+        let Some(gesture) = gesture else {
             return UiEffects::none();
         };
+        match gesture.target() {
+            UiHitTarget::Omnibox => {}
+            UiHitTarget::Scrollbar => return self.scrollbar.follow(tree, gesture),
+            _ => return UiEffects::none(),
+        }
         let position = gesture.position();
         let phase = gesture.phase();
         self.point_in_bar(position, layout, |bar, state, view, x| match phase {
@@ -299,6 +319,18 @@ impl UiController {
             PointerPhase::Held => bar.hold(state, view, x, position.x()),
             PointerPhase::Released | PointerPhase::Cancelled => bar.end(state),
         })
+    }
+
+    /// The scrollbar parts to draw as hovered or pressed, with the pointer at
+    /// `pointer`.
+    #[must_use]
+    pub fn bar_highlight(
+        &self,
+        tree: &UiRenderTree,
+        pointer: Option<PhysicalPosition>,
+    ) -> BarHighlight {
+        self.scrollbar
+            .highlight(tree, self.pointer_held_on(), pointer)
     }
 
     /// The pointer image for where it is, or for what it is dragging.
@@ -340,6 +372,11 @@ impl UiController {
 /// The rows the page has, or none when the window cannot hold any.
 fn page_height(tree: &UiRenderTree) -> Au {
     let rows = tree.content_size().ok().flatten();
-    rows.and_then(|size| Au::from_surface_length(size.height()))
-        .unwrap_or(Au::ZERO)
+    let area = rows
+        .and_then(|size| Au::from_surface_length(size.height()))
+        .unwrap_or(Au::ZERO);
+    let bottom = tree
+        .scrollbars()
+        .and_then(|bars| bars.strip(ScrollAxis::Horizontal));
+    bottom.map_or(area, Rect::min_y)
 }

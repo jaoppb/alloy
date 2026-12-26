@@ -68,7 +68,8 @@ where
                 self.browsing.document(),
                 self.ui_tree.content_size()?,
                 self.browsing.scroll_position(),
-            ),
+            )
+            .with_scrollbars(self.theme.scrollbar, self.highlight),
             self.services.font_provider(),
             self.viewport,
         );
@@ -105,12 +106,16 @@ where
         // Only now: a click must hit what is on screen.
         let scroll = self.compositor.content_scroll();
         self.ui_tree.set_scroll(Point::new(scroll.x(), scroll.y()));
+        let bars = self.compositor.content_bars();
+        self.ui_tree.set_scrollbars(bars, self.theme.scrollbar);
     }
 
     pub(super) fn rebuild_ui_tree(&mut self) {
         let scroll = self.ui_tree.scroll();
+        let bars = self.ui_tree.content_scroll();
         self.ui_tree = ui_tree_for(self.viewport, &self.theme, self.browsing.content_regions());
         self.ui_tree.set_scroll(scroll);
+        self.ui_tree.set_scrollbars(bars, self.theme.scrollbar);
     }
 }
 

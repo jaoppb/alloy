@@ -50,6 +50,7 @@ impl PumpEvents {
                 state: ButtonState::Released,
                 ..
             } => self.release(),
+            WindowEvent::PointerLeft => self.leave(),
             WindowEvent::FocusLost => self.lose_pointer(),
             WindowEvent::Key(key) => self.input.push(OrderedInput::Key(key.clone())),
             WindowEvent::Scroll { delta, modifiers } => {
@@ -80,6 +81,14 @@ impl PumpEvents {
         self.pointer_position = Some(position);
         if self.is_held() {
             self.input.drag(position);
+        }
+    }
+
+    /// The pointer is over nothing of ours. A held one still reports where it
+    /// is, so that is kept for the release.
+    const fn leave(&mut self) {
+        if !self.is_held() {
+            self.pointer_position = None;
         }
     }
 
