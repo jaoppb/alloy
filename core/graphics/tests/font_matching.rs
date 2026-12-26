@@ -294,6 +294,25 @@ fn a_character_the_face_lacks_is_found_in_list_serif_then_any_family() {
 }
 
 #[test]
+fn a_character_no_face_has_is_searched_for_once_whatever_asks() {
+    let fonts = provider(
+        "lacked",
+        &[
+            ("a.ttf", Named::new("One", 100).font()),
+            ("b.ttf", Named::new("Two", 200).font()),
+        ],
+    );
+    let found = |request: &FontRequest| units(&fonts, fonts.face_for_char(request, '?').unwrap());
+    let heavy = named("Two").with_weight(FaceWeight::new(700));
+
+    assert_eq!(found(&named("One")), 100);
+    assert_eq!(found(&named("Two")), 200, "each keeps its own primary face");
+    assert_eq!(found(&heavy), 200);
+
+    assert_eq!(fonts.character_searches(), 1);
+}
+
+#[test]
 fn a_dropped_face_is_read_again_under_the_same_id() {
     let fonts = provider(
         "dropped",
