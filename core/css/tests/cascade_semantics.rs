@@ -1098,3 +1098,24 @@ fn a_comment_between_two_names_or_numbers_keeps_them_apart() {
     assert_eq!(paragraph.border().top(), Length::Pixels(4.0));
     assert_eq!(paragraph.visual().border_styles().top(), BorderStyle::Solid);
 }
+
+// ---- :root (Selectors L4 §8.2) ---------------------------------------------
+
+#[test]
+fn custom_properties_declared_on_the_root_reach_a_descendant() {
+    let paragraph = style_of(":root { --a: 10px } p { margin: var(--a) }", "p");
+    assert_eq!(
+        paragraph.margin().top(),
+        Sizing::Fixed(Length::Pixels(10.0))
+    );
+}
+
+#[test]
+fn root_wins_over_the_html_type_selector_in_either_order() {
+    for sheet in [
+        ":root { color: red } html { color: blue }",
+        "html { color: blue } :root { color: red }",
+    ] {
+        assert_eq!(style_of(sheet, "html").color(), RED, "{sheet}");
+    }
+}

@@ -10,7 +10,7 @@
 //! member is outside the cut keeps the members that parsed and records a
 //! [`crate::ParseNote`] for each one dropped. This is a deliberate deviation
 //! from CSS Selectors L4 §3.1 ("invalid whole") — a real-world sheet groups
-//! dozens of selectors per rule and reaches for `::before` / `:not()` / `:root`
+//! dozens of selectors per rule and reaches for `::before` / `:not()` / `:has()`
 //! constantly, so dropping the whole rule on the first unknown member left
 //! `alloy <url>` rendering real pages with no author style at all. Only when
 //! **no** member of the group parses does the rule fall back to being dropped
@@ -421,6 +421,7 @@ fn plain_pseudo_class(
         "focus" => PseudoClass::Focus,
         "first-child" => PseudoClass::FirstChild,
         "last-child" => PseudoClass::LastChild,
+        "root" => PseudoClass::Root,
         _ => return Err(unsupported_pseudo_class(name, span)),
     };
     tokens.advance();

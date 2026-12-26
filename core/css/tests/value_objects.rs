@@ -325,7 +325,7 @@ fn the_port_schema_version_and_support_registries_are_pinned() {
     assert!(SUPPORTED_PROPERTIES.contains(&"font-weight"));
     assert!(SUPPORTED_PROPERTIES.contains(&"grid-template-columns"));
     assert!(SUPPORTED_PROPERTIES.contains(&"writing-mode"));
-    assert_eq!(SUPPORTED_SELECTORS.len(), 19);
+    assert_eq!(SUPPORTED_SELECTORS.len(), 20);
     assert!(SUPPORTED_SELECTORS.contains(&":nth-child()"));
 }
 

@@ -390,7 +390,7 @@ pub const SUPPORTED_PROPERTIES: [&str; 150] = [
 /// entry names one grammatical form rather than one example. Everything outside
 /// this list is **refused** by the parser, never accepted and ignored;
 /// `core/css/tests/manifest_runner.rs` proves both halves of that sentence.
-pub const SUPPORTED_SELECTORS: [&str; 19] = [
+pub const SUPPORTED_SELECTORS: [&str; 20] = [
     "E",
     "*",
     ".class",
@@ -408,6 +408,7 @@ pub const SUPPORTED_SELECTORS: [&str; 19] = [
     ":first-child",
     ":last-child",
     ":nth-child()",
+    ":root",
     "@media (min-width)",
     "@media (max-width)",
 ];
