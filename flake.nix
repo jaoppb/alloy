@@ -195,6 +195,8 @@
           coverage = mkShell { name = "coverage"; packages = coveragePackages; native = true; };
           # `just issues-check` / `repo-check` (needs a token and the network, so not in `just gate`).
           repo = mkShell { name = "repo"; packages = repoTools; };
+          # The publish job: it reads the release commit's dependencies for the third-party notices (#324).
+          release = mkShell { name = "release"; packages = repoTools ++ rustPackages; };
           fuzz = mkShell { name = "fuzz"; packages = fuzzPackages; native = true; };
           # Never entered by a job's commands: the nix-shell action's rooting step (`--profile`) realises and roots
           # it in the CI job that saves the shared `toolchain` Nix cache entry, so the entry holds the union of the

@@ -1,0 +1,135 @@
+name: Release
+
+# Publishes a release (#324, ADR-0030). A merged version bump (`tools release bump`) changes the workspace
+# version on main; this builds the binaries of that commit, tags it and creates the GitHub Release.
+# Running it by hand is the recovery: it releases exactly the requested tag.
+on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.toml
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (vX.Y.Z or vX.Y.Z-rc.N). Created at ref when missing; released as it is when it exists.
+        required: true
+        type: string
+      ref:
+        description: Commit or branch to tag when the tag is missing (default the commit this run uses).
+        required: false
+        type: string
+        default: ''
+
+# Least privilege: no token scopes by default; only `publish` may write.
+permissions: {}
+
+# Keyed by commit: a run waiting behind a shared group could be replaced by a newer one and drop a bump.
+concurrency:
+  group: release-${{ inputs.tag || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  decide:
+    name: Decide
+    # tools.toml names this repository: a fork must not release.
+    if: github.repository == 'jaoppb/alloy' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.decide.outputs.release }}
+      tag: ${{ steps.decide.outputs.tag }}
+      commit: ${{ steps.decide.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          TAG_INPUT: ${{ inputs.tag }}
+          REF_INPUT: ${{ inputs.ref }}
+        run: ci/release.sh decide
+
+  # Built outside Nix, as the Windows test job is: a binary linked inside the flake shell would load its
+  # libraries from /nix/store and run nowhere else (ADR-0030).
+  build:
+    name: Build (${{ matrix.target }})
+    needs: decide
+    if: needs.decide.outputs.release == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        # The oldest supported Ubuntu runner: the glibc it links against is the oldest the binary runs on.
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04-arm
+          - target: aarch64-apple-darwin
+            os: macos-15
+          - target: x86_64-pc-windows-msvc
+            os: windows-2022
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.decide.outputs.commit }}
+          persist-credentials: false
+      # .cargo/config.toml links every Linux build through clang and mold (#153).
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang mold pkg-config libwayland-dev libxkbcommon-dev
+      - run: rustup target add "$TARGET"
+      - run: cargo build --locked --release -p alloy --target "$TARGET"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-${{ matrix.target }}
+          path: |
+            target/${{ matrix.target }}/release/alloy
+            target/${{ matrix.target }}/release/alloy.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Tag and publish
+    needs: [decide, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: nix develop .#release --command bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/nix-shell
+        with:
+          shell: release
+          save: 'false'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: bin-*
+          path: ${{ runner.temp }}/binaries
+      - run: ci/release.sh publish
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          TAG: ${{ needs.decide.outputs.tag }}
+          COMMIT: ${{ needs.decide.outputs.commit }}
+          BINARIES: ${{ runner.temp }}/binaries
+          GH_TOKEN: ${{ github.token }}
