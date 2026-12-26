@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use network::Url;
 
 use super::buffer::{CursorPosition, OmniboxBuffer};
+use super::paste_gate::{PasteGate, PasteTicket};
 
 /// Interactive state machine for the browser address bar.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -14,6 +15,7 @@ pub struct OmniboxState {
     is_invalid: bool,
     buffer: OmniboxBuffer,
     active_url: Option<Url>,
+    pastes: PasteGate,
 }
 
 impl OmniboxState {
@@ -26,6 +28,7 @@ impl OmniboxState {
             is_invalid: false,
             buffer: OmniboxBuffer::new(),
             active_url: None,
+            pastes: PasteGate::default(),
         }
     }
 
@@ -39,6 +42,7 @@ impl OmniboxState {
             is_invalid: false,
             buffer,
             active_url: Some(url),
+            pastes: PasteGate::default(),
         }
     }
 
@@ -86,11 +90,13 @@ impl OmniboxState {
 
     /// Grant focus to the omnibox.
     pub const fn focus(&mut self) {
+        self.pastes.close();
         self.is_focused = true;
     }
 
     /// Remove focus from the omnibox, clear selection and drop the rejected mark.
     pub const fn blur(&mut self) {
+        self.pastes.close();
         self.is_focused = false;
         self.is_all_selected = false;
         self.is_invalid = false;
@@ -98,12 +104,42 @@ impl OmniboxState {
 
     /// Mark the current text as rejected, until it changes or editing ends.
     pub const fn mark_invalid(&mut self) {
+        self.pastes.close();
         self.is_invalid = true;
     }
 
     /// Select all text in the buffer.
     pub const fn select_all(&mut self) {
         self.is_all_selected = true;
+    }
+
+    /// Select all text because the user asked to, which a paste still on its
+    /// way must not replace.
+    pub const fn select_all_by_user(&mut self) {
+        self.pastes.close();
+        self.select_all();
+    }
+
+    /// A ticket for a paste the user asked for now.
+    pub const fn issue_paste(&mut self) -> PasteTicket {
+        self.pastes.issue()
+    }
+
+    /// Inserts `text` as the answer to `ticket`, replacing any selection,
+    /// unless the user has touched the bar since asking. Answers whether it did.
+    pub fn paste(&mut self, ticket: PasteTicket, text: &str) -> bool {
+        let admitted = self.pastes.admits(ticket);
+        if admitted {
+            self.replace_selection(text);
+        }
+        admitted
+    }
+
+    /// The whole text, when all of it is selected and there is any.
+    #[must_use]
+    pub fn selected_text(&self) -> Option<Cow<'_, str>> {
+        let text = self.is_all_selected.then(|| self.buffer.text())?;
+        (!text.is_empty()).then_some(text)
     }
 
     /// Clear text selection.
@@ -113,6 +149,11 @@ impl OmniboxState {
 
     /// Insert text into the omnibox, replacing any active selection.
     pub fn insert_text(&mut self, text: &str) {
+        self.pastes.close();
+        self.replace_selection(text);
+    }
+
+    fn replace_selection(&mut self, text: &str) {
         self.change_text(|state| {
             state.take_selection();
             state.buffer.insert_text(text);
@@ -121,6 +162,7 @@ impl OmniboxState {
 
     /// Backspace deletion, removing all text if selected or one char preceding caret.
     pub fn backspace(&mut self) {
+        self.pastes.close();
         self.change_text(|state| {
             if !state.take_selection() {
                 state.buffer.backspace();
@@ -130,6 +172,7 @@ impl OmniboxState {
 
     /// Forward delete, removing all text if selected or one char following caret.
     pub fn delete(&mut self) {
+        self.pastes.close();
         self.change_text(|state| {
             if !state.take_selection() {
                 state.buffer.delete();
@@ -156,6 +199,7 @@ impl OmniboxState {
 
     /// Move cursor left, clearing selection and placing cursor at start if selected.
     pub fn move_left(&mut self) {
+        self.pastes.close();
         if self.is_all_selected {
             self.is_all_selected = false;
             self.buffer.move_start();
@@ -166,6 +210,7 @@ impl OmniboxState {
 
     /// Move cursor right, clearing selection and placing cursor at end if selected.
     pub fn move_right(&mut self) {
+        self.pastes.close();
         if self.is_all_selected {
             self.is_all_selected = false;
             self.buffer.move_end();
@@ -176,12 +221,14 @@ impl OmniboxState {
 
     /// Move cursor to the start of the buffer.
     pub fn move_start(&mut self) {
+        self.pastes.close();
         self.is_all_selected = false;
         self.buffer.move_start();
     }
 
     /// Move cursor to the end of the buffer.
     pub fn move_end(&mut self) {
+        self.pastes.close();
         self.is_all_selected = false;
         self.buffer.move_end();
     }

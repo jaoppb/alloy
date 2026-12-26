@@ -15,6 +15,8 @@ mod render;
 #[cfg(test)]
 mod click_tests;
 #[cfg(test)]
+mod clipboard_tests;
+#[cfg(test)]
 mod coalescing_tests;
 #[cfg(test)]
 mod damage_tests;
@@ -41,6 +43,7 @@ use window::{InputText, KeyEvent, PhysicalPosition, Presenter, SurfaceSize, Wind
 use self::render::ui_tree_for;
 use crate::application::browser_services::BrowserServices;
 use crate::application::button_press::ButtonPress;
+use crate::application::clipboard_access::{ClipboardAccess, NoClipboard, PasteReply};
 use crate::application::compositor::{Compositor, Damage, Layout, PendingDamage, Presented};
 use crate::application::effects::EffectExecutor;
 use crate::application::event_loop;
@@ -71,6 +74,9 @@ pub struct BrowserApp<F, X, W, B> {
     /// `ui_tree` is laid out from it, so clicks land where pixels are drawn.
     theme: Theme,
     ui_tree: UiRenderTree,
+    /// Boxed, unlike the other collaborators: it is used on a key press, never
+    /// per frame, and most sessions in tests have none.
+    clipboard: Box<dyn ClipboardAccess>,
 }
 
 impl<F, X, W, B> BrowserApp<F, X, W, B>
@@ -105,7 +111,25 @@ where
             ui: UiController::new(keymap, HostPlatform::new().os()),
             theme,
             ui_tree,
+            clipboard: Box::new(NoClipboard),
         }
+    }
+
+    /// Copying and pasting go to `clipboard`; without it they do nothing.
+    #[must_use]
+    pub fn with_clipboard(mut self, clipboard: Box<dyn ClipboardAccess>) -> Self {
+        self.clipboard = clipboard;
+        self
+    }
+
+    /// The next answer to a paste already waiting, if any.
+    pub fn next_ready_paste(&self) -> Option<PasteReply> {
+        self.clipboard.next_paste()
+    }
+
+    /// Applies one answer to a paste.
+    pub fn complete_paste(&mut self, reply: PasteReply) {
+        self.executor().paste(reply);
     }
 
     /// Navigates to `url`, then pumps until the window closes.
@@ -265,7 +289,7 @@ where
         shown
     }
 
-    const fn executor(&mut self) -> EffectExecutor<'_, X> {
+    fn executor(&mut self) -> EffectExecutor<'_, X> {
         EffectExecutor::new(
             &mut self.browsing,
             &mut self.ui,
@@ -273,5 +297,6 @@ where
             &mut self.title,
             self.services.fetch_executor(),
         )
+        .with_clipboard(&*self.clipboard)
     }
 }

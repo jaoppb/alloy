@@ -31,7 +31,11 @@ pub(super) fn command_scroll(command: BrowserCommand, height: Au) -> UiEffect {
         BrowserCommand::FocusOmnibox
         | BrowserCommand::GoBack
         | BrowserCommand::GoForward
-        | BrowserCommand::Reload => UiEffect::None,
+        | BrowserCommand::Reload
+        | BrowserCommand::Paste
+        | BrowserCommand::Copy
+        | BrowserCommand::Cut
+        | BrowserCommand::SelectAll => UiEffect::None,
     }
 }
 

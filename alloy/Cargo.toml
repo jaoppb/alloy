@@ -18,6 +18,7 @@ path = "src/main.rs"
 
 [dependencies]
 browser = { path = "../core/browser" }
+clipboard = { path = "../core/clipboard" }
 region = { path = "../core/region" }
 dom = { path = "../core/dom" }
 engine = { path = "../core/engine" }

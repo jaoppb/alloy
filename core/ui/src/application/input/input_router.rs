@@ -36,7 +36,7 @@ impl InputRouter {
     /// The input `event` stands for, or `None` when it stands for none.
     ///
     /// For a press or auto-repeat, in order: (1) a keymap binding wins (unless
-    /// its command needs page focus and `focus` is elsewhere), so
+    /// its command does not work with `focus`), so
     /// Ctrl+AltGr+L stays bindable; (2) `AltGr` + text inserts; (3) on Windows,
     /// exactly Ctrl+Alt + text inserts (the left Ctrl+Alt Windows accepts as
     /// `AltGr`); (4) Ctrl, Super or Alt without `AltGr` drops the press;
@@ -51,7 +51,7 @@ impl InputRouter {
         let bound = self
             .keymap
             .resolve(event)
-            .filter(|command| !command.needs_page_focus() || matches!(focus, FocusTarget::Content));
+            .filter(|command| command.works_with(focus));
         if let Some(command) = bound {
             let fires = event.state().is_pressed() || command.repeats();
             return fires.then_some(UiInput::Command(command));
@@ -71,7 +71,7 @@ impl InputRouter {
     ) -> Option<UiInput> {
         self.keymap
             .resolve_button(button, modifiers)
-            .filter(|command| !command.needs_page_focus() || matches!(focus, FocusTarget::Content))
+            .filter(|command| command.works_with(focus))
             .map(UiInput::Command)
     }
 

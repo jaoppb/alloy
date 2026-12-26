@@ -241,8 +241,21 @@ fn the_default_keymap_is_built_from_valid_binding_text() {
         ("ctrl+shift+r", "reload"),
         ("ctrl+shift+code:r", "reload"),
     ];
+    let clipboard = [
+        ("ctrl+v", "paste"),
+        ("ctrl+code:v", "paste"),
+        ("shift+insert", "paste"),
+        ("ctrl+c", "copy"),
+        ("ctrl+code:c", "copy"),
+        ("ctrl+insert", "copy"),
+        ("ctrl+x", "cut"),
+        ("ctrl+code:x", "cut"),
+        ("ctrl+a", "select_all"),
+        ("ctrl+code:a", "select_all"),
+    ];
     let defaults = focus
         .into_iter()
+        .chain(clipboard)
         .chain(scroll)
         .chain(history)
         .chain(reload)
@@ -382,4 +395,51 @@ fn only_f1_to_f12_name_function_keys() {
     assert!("shift+F12".parse::<KeyChord>().is_ok());
     assert!("f0".parse::<KeyChord>().is_err());
     assert!("f13".parse::<KeyChord>().is_err());
+}
+
+#[test]
+fn each_host_has_its_own_clipboard_keys() {
+    let commands = [
+        ("v", BrowserCommand::Paste),
+        ("c", BrowserCommand::Copy),
+        ("x", BrowserCommand::Cut),
+        ("a", BrowserCommand::SelectAll),
+    ];
+    let ctrl = Modifiers::NONE.with_control();
+    let cmd = Modifiers::NONE.with_super_key();
+    for (letter, command) in commands {
+        assert_eq!(
+            resolved(HostOs::Other, character(letter), ctrl),
+            Some(command)
+        );
+        assert_eq!(
+            resolved(HostOs::MacOs, character(letter), cmd),
+            Some(command)
+        );
+        assert_eq!(resolved(HostOs::MacOs, character(letter), ctrl), None);
+    }
+}
+
+#[test]
+fn the_insert_keys_paste_and_copy_off_macos() {
+    let shift = Modifiers::NONE.with_shift();
+    let ctrl = Modifiers::NONE.with_control();
+    let insert = |host, modifiers| resolved(host, LogicalKey::Insert, modifiers);
+
+    assert_eq!(insert(HostOs::Other, shift), Some(BrowserCommand::Paste));
+    assert_eq!(insert(HostOs::Other, ctrl), Some(BrowserCommand::Copy));
+    assert_eq!(insert(HostOs::MacOs, shift), None);
+    assert_eq!(insert(HostOs::MacOs, ctrl), None);
+}
+
+#[test]
+fn the_clipboard_letters_follow_position_on_a_non_latin_layout() {
+    let keymap = Keymap::for_host(HostOs::Other);
+    let event = press(
+        character("м"),
+        KeyCode::KEY_V,
+        Modifiers::NONE.with_control(),
+    );
+
+    assert_eq!(keymap.resolve(&event), Some(BrowserCommand::Paste));
 }

@@ -3,6 +3,7 @@ resolver = "3"
 members = [
 	"alloy",
 	"core/browser",
+	"core/clipboard",
 	"core/css",
 	"core/dom",
 	"core/engine",
@@ -14,6 +15,7 @@ members = [
 	"core/region",
 	"core/runtime/*",
 	"core/ui",
+	"core/wayland-clipboard",
 	"core/window",
 	"devtools",
 	"extension",
@@ -75,6 +77,15 @@ winit = "=0.30.13"
 # core/window C2 — CPU blit of a `FrameView` onto the window's surface (no GPU driver required,
 # matching the software tier `graphics` already ships). Same ADR-0018 row-3 exception as `winit`.
 softbuffer = "=0.4.8"
+
+# --- clipboard stack for `core/clipboard` (#498, ADR-0033) -----------------------------------
+# X11, Windows and macOS. No default features: text only, so no image codecs.
+arboard = { version = "=3.7.0", default-features = false }
+# Wayland, native (GNOME included). 0.7.2 shares `winit`'s `smithay-client-toolkit`; 0.7.3 would
+# pull a second Wayland stack.
+smithay-clipboard = "=0.7.2"
+# The display handle `winit` hands out and the clipboard adopts.
+raw-window-handle = "=0.6.2"
 
 # --- font parsing for `core/graphics` (v0.5 B3) ---------------------------------------------
 # core/graphics B3 — reads font-file bytes (an attacker-controlled surface, ADR-0018 row 1), so it

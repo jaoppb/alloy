@@ -79,18 +79,18 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `NetworkError::PolicyDenied` names the denied `url`; `4→5` #371: `Url` keeps its fragment;
   `docs/architecture/http-transport-port-contract.md` §4).
 - **C2 — `core/window`**: `winit`+`softbuffer` adapter, `WindowSystem`/`Presenter` ports (`PRD-010`), headless reference
-  (`HeadlessWindowSystem`/`RecordingPresenter`). `window::PORT_SCHEMA_VERSION = 8` (`1→2`:
+  (`HeadlessWindowSystem`/`RecordingPresenter`). `window::PORT_SCHEMA_VERSION = 9` (`1→2`:
   `WindowSystem::request_redraw` added during I4; `2→3`: `TextInput`/`ControlKey` for Omnibox #44; `3→4` (#112,
   ADR-0027): one `WindowEvent::Key(KeyEvent)` per press carrying logical/physical key, `text`, `Modifiers` (incl.
   `alt_graph()`) and `Pressed | Repeated | Released`, `TextCommitted(InputText)` for IME commits only, `set_title` and
   `set_cursor`; `ControlKey` and key-produced `TextInput` are gone, no alias; `4→5` (#183): `Scroll(ScrollDelta)`,
   `Lines | Pixels`, positive further down and right; `5→6` (#371): `Scroll { delta, modifiers }`, `ScrollOffset` renamed
   `ScrollMovement`; `6→7` (#372): `PointerButton` carries `modifiers` and `LogicalKey` names the browser media keys;
-  `7→8` (#373): the refresh media key). Frozen at `I4`: a bump needs a `PRD-010` §6 note. The adapter never decides
-  shortcut versus typing — `KeyEvent::text` ignores Ctrl on Linux (Ctrl+L carries `"l"`), so a consumer reads
-  `modifiers` first; `core/ui`'s `InputRouter` + data-driven `Keymap` (#113, ADR-0027) now decide shortcut versus
-  typing; `alloy` forwards `KeyEvent`s whole (`arch-lint` `event-loop-no-key-policy`: no key type named under
-  `event_loop/`; accessor calls are left to review).
+  `7→8` (#373): the refresh media key; `8→9` (#498): the adapter's display handle). Frozen at `I4`: a bump needs a
+  `PRD-010` §6 note. The adapter never decides shortcut versus typing — `KeyEvent::text` ignores Ctrl on Linux (Ctrl+L
+  carries `"l"`), so a consumer reads `modifiers` first; `core/ui`'s `InputRouter` + data-driven `Keymap` (#113,
+  ADR-0027) now decide shortcut versus typing; `alloy` forwards `KeyEvent`s whole (`arch-lint`
+  `event-loop-no-key-policy`: no key type named under `event_loop/`; accessor calls are left to review).
 - **EE — `core/engine`**: `EngineError::Subsystem { subsystem: SubsystemName, .. }` generalizes the v0.2 `Dom` variant
   to cover Css/Graphics/Network/Window uniformly (`PRD-002` §4.5).
 - **P (docs/CI only)**: ADR-0018 (`unsafe` by threat surface) and ADR-0019 (single event loop) → `Accepted`; N-02
@@ -154,6 +154,11 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   default is the system serif face, the chrome asks for sans-serif. `FontLocator` answers family names. Goldens keep the
   synthetic font. `graphics::PORT_SCHEMA_VERSION = 7`, `css::PORT_SCHEMA_VERSION = 32`. Decorations (second PR) and
   `text-overflow` (third) are not drawn yet.
+- **#498 — address bar clipboard** (ADR-0033, PRD-012): `core/clipboard`'s `Clipboard` port
+  (`clipboard::PORT_SCHEMA_VERSION = 1`, `MemoryClipboard` headless reference), `smithay-clipboard` on Wayland and
+  `arboard` elsewhere. `core/wayland-clipboard` is the **one crate with `unsafe` of our own** (ADR-0018 amendment); add
+  nothing to it. `alloy`'s `ThreadClipboard` reads off the loop; a late paste is dropped by its `PasteTicket`. Clipboard
+  text is never logged; `ui::PastedText` cleans and caps it. Own backends are #514.
 - **I4 — `alloy <url>`, native window rendering**: on `main` since PR #16 (`split/07`); `alloy/tests/e2e_golden.rs` is
   the mock-driven golden (`MockTransport` + `HeadlessWindowSystem`/`RecordingPresenter`), the coalescing invariants are
   unit tests in `browser_app/coalescing_tests.rs`, and the loop itself has the #115 shape above.
@@ -259,6 +264,8 @@ to; hardcoding user-facing policy into Rust violates the core pattern.
 | `core/browser`               | `browser`       | Pure browsing context: `BrowsingContext`, `NavigationId` supersession, `RegionId` link regions, error page, subresource discovery, `ImageStore` — returns `BrowserEffect`s, never spawns a thread (ADR-0026) |
 | `core/ui`                    | `ui`            | Browser chrome: `UiRenderTree` + hit testing, theme, omnibox (state, controller, painter, `OmniboxClassifier`). Sibling of `browser`, sees the page only as `region::ContentRegion`s (ADR-0026) |
 | `core/region`                | `region`        | Leaf shared by `ui` and `browser`: `ContextId`, `LayoutEpoch`, `RegionId`, `ContentRegion` — so neither depends on the other (ADR-0026) |
+| `core/clipboard`             | `clipboard`     | `Clipboard` port, headless `MemoryClipboard`, system adapters (PRD-012, ADR-0033)                                          |
+| `core/wayland-clipboard`     | `wayland-clipboard` | Safe wrapper over `smithay-clipboard`: the only hand-written `unsafe` (ADR-0018 amendment, ADR-0033)                  |
 | `core/css`                   | `css`           | Parser, selectors, cascade, box model / inline formatting / Flexbox layout (v0.5 B0–B4)                                   |
 | `core/graphics`              | `graphics`      | `DisplayList`, `RenderBackend` port, `SoftwareCpuBackend`, PNG codec, text rasterization (v0.3–v0.5)                      |
 | `core/window`                | `window`        | `WindowSystem` / `Presenter` ports, `winit`+`softbuffer` adapter, headless reference (v0.5 C2)                            |

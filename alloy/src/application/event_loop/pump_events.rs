@@ -13,7 +13,7 @@ use crate::application::wheel::Wheel;
 /// the batch.
 #[derive(Default)]
 pub(super) struct PumpEvents {
-    /// A window event or a finished fetch was seen this cycle.
+    /// A window event or a background reply was seen this cycle.
     did_work: bool,
     close_requested: bool,
     needs_repaint: bool,
@@ -72,11 +72,11 @@ impl PumpEvents {
         PumpStatus::Continue
     }
 
-    pub(super) const fn observe_fetch(&mut self) {
+    pub(super) const fn observe_reply(&mut self) {
         self.did_work = true;
     }
 
-    /// Whether the cycle saw a window event or a finished fetch.
+    /// Whether the cycle saw a window event or a background reply.
     pub(super) const fn did_work(&self) -> bool {
         self.did_work
     }

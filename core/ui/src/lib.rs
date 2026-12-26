@@ -29,7 +29,7 @@ pub use domain::input::{
 };
 pub use domain::omnibox::{
     CursorPosition, EditKey, GapBuffer, OmniboxBuffer, OmniboxClassifier, OmniboxDestination,
-    OmniboxState, SearchTemplate,
+    OmniboxState, PasteGate, PasteTicket, PastedText, SearchTemplate,
 };
 pub use domain::render_tree::{UiHitTarget, UiNode, UiNodeChildren, UiNodeKind, UiRenderTree};
 pub use domain::theme::{self, ChromeHeight, OmniboxTheme, Theme};

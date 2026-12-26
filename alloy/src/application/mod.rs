@@ -3,6 +3,7 @@
 pub mod browser_app;
 pub mod browser_services;
 mod button_press;
+pub mod clipboard_access;
 pub mod compositor;
 pub mod effects;
 pub mod event_loop;
@@ -24,6 +25,7 @@ mod wheel;
 
 pub use browser_app::BrowserApp;
 pub use browser_services::BrowserServices;
+pub use clipboard_access::{ClipboardAccess, NoClipboard, PasteReply};
 pub use compositor::{Compositor, Damage};
 pub use effects::EffectExecutor;
 
