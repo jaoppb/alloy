@@ -118,6 +118,12 @@ impl Rect {
         Self { origin, size }
     }
 
+    /// The same extent, moved; saturating like [`Point::translated`].
+    #[must_use]
+    pub const fn translated(self, horizontal: Au, vertical: Au) -> Self {
+        Self::new(self.origin.translated(horizontal, vertical), self.size)
+    }
+
     #[must_use]
     pub const fn origin(self) -> Point {
         self.origin

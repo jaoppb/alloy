@@ -78,6 +78,25 @@ impl DisplayCommand {
         }
     }
 
+    /// The same instruction, drawn `horizontal` and `vertical` further on. An
+    /// image keeps its `source`: that rectangle is in the image's own space.
+    #[must_use]
+    pub fn translated(&self, horizontal: Au, vertical: Au) -> Self {
+        let mut moved = self.clone();
+        match &mut moved {
+            Self::DrawRect { rect, .. } | Self::PushClip { region: rect } => {
+                *rect = rect.translated(horizontal, vertical);
+            }
+            Self::DrawText { glyphs, .. } => *glyphs = glyphs.translated(horizontal, vertical),
+            Self::DrawImage { destination, .. } => {
+                *destination = destination.translated(horizontal, vertical);
+            }
+            Self::DrawPath { path, .. } => *path = path.translated(horizontal, vertical),
+            Self::PopClip | Self::PushOpacity { .. } | Self::PopOpacity => {}
+        }
+        moved
+    }
+
     /// Whether this command opens a state scope that must be closed before the
     /// list is complete.
     #[must_use]

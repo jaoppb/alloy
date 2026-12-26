@@ -366,3 +366,47 @@ fn no_hostile_input_ever_reaches_a_built_list_unsanitized() {
     assert!(refused > 0, "the hostile set must exercise the refuse rule");
     assert!(accepted > 0, "and the clamp rule");
 }
+
+#[test]
+fn a_whole_pixel_translation_moves_every_command_and_keeps_image_sources() {
+    let step = Au::from_whole_px(3).unwrap();
+    let mut builder = DisplayListBuilder::new();
+    builder
+        .push_clip(PxRect::from_px(0.0, 0.0, 20.0, 20.0))
+        .unwrap();
+    builder
+        .draw_rect(PxRect::from_px(1.0, 2.0, 4.0, 4.0), Color::BLACK)
+        .unwrap();
+    builder
+        .draw_image(
+            ImageId::new(1),
+            PxRect::from_px(0.0, 0.0, 2.0, 2.0),
+            PxRect::from_px(5.0, 5.0, 2.0, 2.0),
+        )
+        .unwrap();
+    builder.pop_clip().unwrap();
+    let list = builder.build().unwrap();
+
+    let moved = list.translated(step, Au::ZERO.saturating_sub(step));
+
+    assert_eq!(moved.len(), list.len());
+    let origins: Vec<_> = moved
+        .iter()
+        .filter_map(|command| match command {
+            DisplayCommand::PushClip { region } => Some(region.origin()),
+            DisplayCommand::DrawRect { rect, .. } => Some(rect.origin()),
+            DisplayCommand::DrawImage {
+                source,
+                destination,
+                ..
+            } => {
+                assert_eq!(source.origin(), Point::ORIGIN);
+                Some(destination.origin())
+            }
+            _ => None,
+        })
+        .collect();
+    let at = |x, y| Point::new(Au::from_whole_px(x).unwrap(), Au::from_whole_px(y).unwrap());
+    assert_eq!(origins, [at(3, -3), at(4, -1), at(8, 2)]);
+    assert_eq!(moved.translated(Au::ZERO.saturating_sub(step), step), list);
+}
