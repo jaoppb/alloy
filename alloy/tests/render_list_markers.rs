@@ -65,9 +65,8 @@ fn an_item_that_clips_its_content_keeps_its_marker() {
     assert_eq!(clipped, render("<ul><li>x</ul>"));
 }
 
-#[test]
-fn a_marker_is_part_of_the_link_around_its_item() {
-    let markup = "<a href=/x><ul><li>x</li></ul></a>";
+/// How many link targets of `markup` lead to `/x`.
+fn link_targets(markup: &str) -> usize {
     let tree = dom::parse(markup).unwrap().into_tree();
     let fonts = Arc::new(SyntheticFontProvider::new());
     let mut backend = SoftwareCpuBackend::with_font_provider(Arc::clone(&fonts));
@@ -80,7 +79,28 @@ fn a_marker_is_part_of_the_link_around_its_item() {
         &mut backend,
     )
     .expect("render succeeds");
-    let listed = format!("{links:?}");
+    format!("{links:?}").matches("href: \"/x\"").count()
+}
+
+#[test]
+fn a_marker_is_part_of_the_link_around_its_item() {
     // The bullet's own square is a target, left of the text.
-    assert!(listed.matches("href: \"/x\"").count() >= 3, "{listed}");
+    assert!(link_targets("<a href=/x><ul><li>x</li></ul></a>") >= 3);
+}
+
+#[test]
+fn a_clipped_items_marker_stays_part_of_its_link() {
+    let open = link_targets("<a href=/x><ul><li>x</li></ul></a>");
+    let clipped = link_targets("<a href=/x><ul><li style=overflow:hidden>x</li></ul></a>");
+
+    assert_eq!(clipped, open);
+}
+
+#[test]
+fn a_disclosure_triangle_of_a_huge_font_is_drawn() {
+    for details in ["<details>", "<details open>"] {
+        render(&format!(
+            "{details}<summary style='font-size:200000px'>x</summary></details>"
+        ));
+    }
 }
