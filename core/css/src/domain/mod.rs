@@ -5,6 +5,7 @@ pub mod color;
 pub mod computed;
 pub mod declaration;
 pub mod dimension_value;
+pub(crate) mod disclosure;
 pub mod dom_snapshot;
 pub mod error;
 pub mod font_context;

@@ -137,6 +137,15 @@ dialog[hidden] {
 }
 
 /*
+ * The spec's `details > summary:first-of-type`, without the refused
+ * `:first-of-type` (MANIFEST cut). Hiding the rest of a closed `details` needs
+ * a slot, so the styled tree does it (`domain/disclosure.rs`, issue #92).
+ */
+details > summary {
+	display: list-item;
+}
+
+/*
  * The spec hides `[popover]:not(:popover-open):not(dialog[open])`. Nothing
  * here can open a popover (no `:popover-open`, no script), so every popover
  * is closed: plain `[popover]` stands in, and `dialog[open]` (0,1,1) still

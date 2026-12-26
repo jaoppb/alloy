@@ -12,7 +12,8 @@ use std::sync::Arc;
 use browser::{ImageStore, LinkTarget, LinkTargets};
 use css::{
     BlockLayout, CascadeResolver, DomSnapshot, FontBackedMeasurer, LayoutBoxTree, LayoutEngine,
-    MonospaceMetrics, StyleSheetSet, TextMeasurer, UaCascade, ViewportConstraints,
+    MonospaceMetrics, SnapshotId, StyleSheetSet, StyledTree, TextMeasurer, UaCascade,
+    ViewportConstraints,
 };
 use graphics::{
     Au, DisplayList, DisplayListBuilder, FontProvider, Framebuffer, GraphicsError, RenderBackend,
@@ -234,7 +235,7 @@ fn render_document<F: FontProvider + 'static>(
     let (box_tree, link_targets) = trace_span!(target: PHASE, "layout").in_scope(|| {
         let layout = BlockLayout::new(measurer).with_natural_sizes(ImageSizes::new(images));
         let box_tree = layout.layout(&styled_tree, &constraints)?;
-        let link_targets = collect_link_targets(&box_tree, &snapshot);
+        let link_targets = collect_link_targets(&box_tree, &styled_tree, &snapshot);
         Ok::<_, AlloyError>((box_tree, link_targets))
     })?;
 
@@ -284,14 +285,18 @@ fn log_cascade_input(sheets: &StyleSheetSet) {
     }
 }
 
-fn collect_link_targets(box_tree: &LayoutBoxTree, snapshot: &DomSnapshot) -> LinkTargets {
+fn collect_link_targets(
+    box_tree: &LayoutBoxTree,
+    styled_tree: &StyledTree,
+    snapshot: &DomSnapshot,
+) -> LinkTargets {
     let mut targets = Vec::new();
     for laid_out in box_tree.boxes_in_document_order() {
         let border_box = laid_out.border_box();
         if border_box.is_empty() {
             continue;
         }
-        let mut current_id = Some(laid_out.node());
+        let mut current_id = document_node(styled_tree, laid_out.node());
         while let Some(id) = current_id {
             let Some(node) = snapshot.node(id) else {
                 break;
@@ -306,6 +311,15 @@ fn collect_link_targets(box_tree: &LayoutBoxTree, snapshot: &DomSnapshot) -> Lin
         }
     }
     targets.into_iter().collect()
+}
+
+/// The document node `id` stands for: a generated node's is its parent's.
+fn document_node(styled_tree: &StyledTree, id: SnapshotId) -> Option<SnapshotId> {
+    let node = styled_tree.node(id)?;
+    if node.is_generated() {
+        return node.parent();
+    }
+    Some(id)
 }
 
 fn make_constraints(surface_size: SurfaceSize) -> Result<ViewportConstraints, AlloyError> {

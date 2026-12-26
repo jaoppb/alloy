@@ -199,7 +199,14 @@ pub mod infrastructure;
 /// [`SUPPORTED_PROPERTIES`], 147 to 150, and a percentage `flex-basis` of an
 /// indefinite main size now sizes the item from its content. `PRD-007` §6
 /// carries the migration note.
-pub const PORT_SCHEMA_VERSION: u32 = 26;
+///
+/// `27` changes what a [`StyledTree`] holds (issue #92): a `<details>` with no
+/// `<summary>` has a first child the styled tree made up, whose id no
+/// [`DomSnapshot`] node answers to; [`StyledNode::is_generated`] marks it. The
+/// other children of a closed `<details>` are `display: none` for every
+/// resolver, and its `<summary>` is its first child wherever it is written.
+/// `PRD-007` §6 carries the migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 27;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///
