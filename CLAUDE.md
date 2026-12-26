@@ -116,6 +116,9 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `ui::{Keymap, KeyChord, BrowserCommand, InputRouter, UiController}` and `UiInput`/`UiEffect`; `Keymap::from_bindings`
   is the seam #50/#115 plug a script into. The router takes `platform::HostOs` for the Windows Ctrl+Alt and macOS Option
   rules.
+- **#280 — held pointer** (ADR-0027 amendment): `core/ui`'s `PointerCapture` keeps a primary-button press on what was
+  pressed until the release, outside the window too, and ticks while it is held; the loop only forwards. The time comes
+  from `alloy`'s `Clock` port, so tests set it.
 - **#109 — `core/ui`** (epic #110, ADR-0026): the render tree, hit testing, theme, omnibox and `OmniboxClassifier` moved
   out of `alloy` (and `network`) into `core/ui`, with no re-export left behind. `core/region` holds the ids `ui` and
   `browser` share; `arch-lint.toml` (`ui-isolated`, `region-isolated`) keeps the two siblings apart.
@@ -165,9 +168,6 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   256 MiB besides the one shown, pictures shared and counted once), so back and forward lay them out again and ask only
   for what is unanswered, failed or `no-store`. `CachePolicy` decides; `set_time` gives the context the time. External
   sheets cascade in document order.
-- **#280 — held pointer** (ADR-0027 amendment): `core/ui`'s `PointerCapture` keeps a primary-button press on what was
-  pressed until the release, outside the window too, and ticks while it is held; the loop only forwards. The time comes
-  from `alloy`'s `Clock` port, so tests set it.
 - **I4 — `alloy <url>`, native window rendering**: on `main` since PR #16 (`split/07`); `alloy/tests/e2e_golden.rs` is
   the mock-driven golden (`MockTransport` + `HeadlessWindowSystem`/`RecordingPresenter`), the coalescing invariants are
   unit tests in `browser_app/coalescing_tests.rs`, and the loop itself has the #115 shape above.
