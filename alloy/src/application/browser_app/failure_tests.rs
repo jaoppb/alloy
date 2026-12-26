@@ -294,6 +294,12 @@ fn a_failed_chrome_is_drawn_again_by_any_later_damage_but_not_by_a_redraw() {
     session.app.damage.record(Damage::Content);
     session.pump();
     assert_eq!(session.screen(), healthy_screen());
+
+    // Recovered: content damage leaves the strip alone again.
+    session.chrome.next(1);
+    session.app.damage.record(Damage::Content);
+    session.pump();
+    assert!(session.chrome.take_one(), "the chrome was rastered again");
 }
 
 #[test]

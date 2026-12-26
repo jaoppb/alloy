@@ -59,3 +59,50 @@ fn a_backend_stuck_by_a_failed_submit_fails_the_suite() {
         stuck: false,
     });
 }
+
+/// The software backend, except that ending a frame whose submit failed reports
+/// an error of its own and leaves the frame recording.
+struct NeverRecoversBackend {
+    inner: SoftwareCpuBackend<SyntheticFontProvider>,
+    failed: bool,
+}
+
+impl RenderBackend for NeverRecoversBackend {
+    fn tier(&self) -> BackendTier {
+        self.inner.tier()
+    }
+
+    fn bind_images(&mut self, images: Arc<dyn ImageProvider>) {
+        self.inner.bind_images(images);
+    }
+
+    fn begin_frame(&mut self, size: SurfaceSize) -> Result<(), GraphicsError> {
+        self.inner.begin_frame(size)
+    }
+
+    fn submit(&mut self, list: &DisplayList) -> Result<(), GraphicsError> {
+        let submitted = self.inner.submit(list);
+        self.failed |= matches!(submitted, Err(GraphicsError::ImageUnavailable { .. }));
+        submitted
+    }
+
+    fn end_frame(&mut self) -> Result<(), GraphicsError> {
+        if self.failed {
+            return Err(GraphicsError::SurfaceLost);
+        }
+        self.inner.end_frame()
+    }
+
+    fn read_back(&self) -> Result<Framebuffer, GraphicsError> {
+        self.inner.read_back()
+    }
+}
+
+#[test]
+#[should_panic(expected = "after a failed submit: begin_frame must succeed")]
+fn a_backend_that_cannot_begin_again_after_a_failed_submit_fails_the_suite() {
+    graphics::conformance::run_backend_suite(&mut NeverRecoversBackend {
+        inner: SoftwareCpuBackend::new(),
+        failed: false,
+    });
+}
