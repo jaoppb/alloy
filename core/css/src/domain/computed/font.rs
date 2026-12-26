@@ -1,23 +1,17 @@
-//! The computed value of `font-family` (v0.5 fonts increment).
+//! The computed value of `font-family` (CSS Fonts L4 §2.1).
 //!
 //! `font-family` is a **list** — an author writes `"Helvetica Neue", Arial,
-//! sans-serif` and the first family that resolves to an installed or fetched
-//! face wins. [`crate::ComputedStyle`] is cloned at every cascade step and
-//! stored per styled node, so the list here is not a `Vec` that would allocate
-//! on each clone: [`FontFamilyList`] is a fixed-capacity `Copy` collection and
-//! [`FamilyName`] is a fixed-capacity `Copy` string. Two cuts, both documented in `tests/data/MANIFEST.md` beside
-//! the Flexbox cuts:
+//! sans-serif` and the first installed family wins. [`crate::ComputedStyle`] is
+//! cloned at every cascade step and stored per styled node, so the list is
+//! shared storage: a clone copies one pointer (issue #57). Two limits, both
+//! recorded in `tests/data/MANIFEST.md`:
 //!
-//! - at most [`FontFamilyList::CAPACITY`] families are kept (a longer fallback
-//!   chain is truncated),
-//! - a family name longer than [`FamilyName::CAPACITY`] bytes is truncated at a
-//!   UTF-8 boundary.
-//!
-//! Neither is recorded as a `ParseNote`: the value is only parsed at cascade
-//! time, which has no note channel, so — like the Flexbox simplifications —
-//! they are declared once in the manifest rather than reported per occurrence.
+//! - at most [`FontFamilyList::CAPACITY`] families are kept, a generic past them
+//!   taking the last place,
+//! - a family name longer than [`FamilyName::MAXIMUM_BYTES`] is skipped.
 
 use core::fmt;
+use std::sync::Arc;
 
 /// One of CSS's generic font families.
 ///
@@ -53,42 +47,30 @@ impl fmt::Display for GenericFamily {
     }
 }
 
-/// A `Copy` inline family name.
-///
-/// Handles `"Helvetica Neue"`, `Georgia`, a fetched `@font-face` family. Bytes
-/// past [`Self::CAPACITY`] are dropped at a UTF-8 boundary; the unused tail is
-/// zeroed so the derived `PartialEq` / `Hash` see two equal names as equal.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct FamilyName {
-    bytes: [u8; Self::CAPACITY],
-    len: u8,
-}
+/// A family name, `"Helvetica Neue"` or `Georgia`, in shared storage.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct FamilyName(Arc<str>);
 
 impl FamilyName {
-    /// The longest family name this cut stores, in bytes. Kept small on purpose:
-    /// the list is inline in [`crate::ComputedStyle`], cloned per node through
-    /// the cascade, whose size `tests/computed_style_footprint.rs` budgets.
-    pub const CAPACITY: usize = 23;
+    /// The longest family name kept, in bytes.
+    pub const MAXIMUM_BYTES: usize = 256;
 
-    /// The name, truncated to [`Self::CAPACITY`] bytes at a UTF-8 boundary.
+    /// The name, or `None` for one longer than [`Self::MAXIMUM_BYTES`].
     #[must_use]
-    pub fn new(name: &str) -> Self {
-        let kept = truncate_on_boundary(name, Self::CAPACITY);
-        let mut bytes = [0_u8; Self::CAPACITY];
-        for (slot, &byte) in bytes.iter_mut().zip(kept.as_bytes()) {
-            *slot = byte;
-        }
-        Self {
-            bytes,
-            len: u8::try_from(kept.len()).unwrap_or(0),
-        }
+    pub fn new(name: &str) -> Option<Self> {
+        (name.len() <= Self::MAXIMUM_BYTES).then(|| Self(Arc::from(name)))
     }
 
     /// The stored name.
     #[must_use]
     pub fn as_str(&self) -> &str {
-        let end = usize::from(self.len);
-        core::str::from_utf8(self.bytes.get(..end).unwrap_or(&[])).unwrap_or("")
+        &self.0
+    }
+
+    /// The shared storage, to hand on without copying the name.
+    #[must_use]
+    pub const fn shared(&self) -> &Arc<str> {
+        &self.0
     }
 }
 
@@ -104,22 +86,9 @@ impl fmt::Debug for FamilyName {
     }
 }
 
-/// The longest prefix of `name` that fits in `max` bytes and ends on a UTF-8
-/// character boundary.
-fn truncate_on_boundary(name: &str, max: usize) -> &str {
-    if name.len() <= max {
-        return name;
-    }
-    let mut end = max;
-    while end > 0 && !name.is_char_boundary(end) {
-        end = end.saturating_sub(1);
-    }
-    name.get(..end).unwrap_or("")
-}
-
 /// One entry of a `font-family` list: a specific face, or a generic to hand to
 /// the platform.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum FontFamily {
     /// A named family — resolved against installed faces and `@font-face`.
@@ -137,54 +106,54 @@ impl fmt::Display for FontFamily {
     }
 }
 
-/// The computed `font-family`: an ordered, fixed-capacity `Copy` list. Empty
-/// means "no author preference" — the provider picks its default.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+/// The computed `font-family`: an ordered, shared list. Empty means "no author
+/// preference" — the provider picks its default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct FontFamilyList {
-    entries: [Option<FontFamily>; Self::CAPACITY],
+    entries: Option<Arc<[FontFamily]>>,
 }
 
 impl FontFamilyList {
-    /// The longest fallback chain this cut keeps. A real chain ends in a
-    /// generic, and the provider's own default is a generic, so dropping the
-    /// tail past three entries and falling back to that default is equivalent
-    /// for the common case. Kept small for the same per-node-size reason as
-    /// [`FamilyName::CAPACITY`].
-    pub const CAPACITY: usize = 3;
+    /// The longest fallback chain kept.
+    pub const CAPACITY: usize = 32;
 
     /// The `initial` value: no family, i.e. defer to the provider.
     #[must_use]
     pub const fn empty() -> Self {
-        Self {
-            entries: [None; Self::CAPACITY],
-        }
+        Self { entries: None }
     }
 
-    /// The first [`Self::CAPACITY`] families of `families`, in order.
+    /// The first [`Self::CAPACITY`] families of `families`, in order. A generic
+    /// among those past them takes the last place, so the chain still ends
+    /// where its author meant it to.
     #[must_use]
     pub fn from_families(families: impl IntoIterator<Item = FontFamily>) -> Self {
-        let mut entries = [None; Self::CAPACITY];
-        for (slot, family) in entries.iter_mut().zip(families) {
-            *slot = Some(family);
+        let mut families = families.into_iter();
+        let mut kept: Vec<FontFamily> = families.by_ref().take(Self::CAPACITY).collect();
+        let generic = families.find(|family| matches!(family, FontFamily::Generic(_)));
+        if let Some((last, generic)) = kept.last_mut().zip(generic) {
+            *last = generic;
         }
-        Self { entries }
+        Self {
+            entries: (!kept.is_empty()).then(|| Arc::from(kept)),
+        }
     }
 
     /// Every family in order, specific and generic alike.
-    pub fn iter(&self) -> impl Iterator<Item = FontFamily> + '_ {
-        self.entries.iter().filter_map(|entry| *entry)
+    pub fn iter(&self) -> impl Iterator<Item = &FontFamily> + '_ {
+        self.entries.iter().flat_map(|entries| entries.iter())
     }
 
     /// The first family, if any.
     #[must_use]
-    pub fn primary(&self) -> Option<FontFamily> {
+    pub fn primary(&self) -> Option<&FontFamily> {
         self.iter().next()
     }
 
     /// Whether the author expressed no preference.
     #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.iter().next().is_none()
+    pub const fn is_empty(&self) -> bool {
+        self.entries.is_none()
     }
 }
 

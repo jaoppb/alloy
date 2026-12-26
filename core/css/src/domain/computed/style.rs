@@ -146,7 +146,7 @@ impl ComputedStyle {
         Self {
             color: parent.color,
             font_size: parent.font_size,
-            font_family: parent.font_family,
+            font_family: parent.font_family.clone(),
             text_align: parent.text_align,
             white_space: parent.white_space,
             visibility: parent.visibility,
@@ -328,8 +328,8 @@ impl ComputedStyle {
     }
 
     #[must_use]
-    pub const fn font_family(&self) -> FontFamilyList {
-        self.font_family
+    pub const fn font_family(&self) -> &FontFamilyList {
+        &self.font_family
     }
 
     #[must_use]

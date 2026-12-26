@@ -48,7 +48,7 @@ impl TextRun {
 ///
 /// It carries no spacing: advances come back natural and layout adds
 /// `letter-spacing` and `word-spacing` itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ComputedText {
     size: Au,
     family: FontFamilyList,
@@ -69,7 +69,7 @@ impl ComputedText {
     }
 
     #[must_use]
-    pub const fn with_font_family(self, font_family: FontFamilyList) -> Self {
+    pub fn with_font_family(self, font_family: FontFamilyList) -> Self {
         Self {
             family: font_family,
             ..self
@@ -77,7 +77,7 @@ impl ComputedText {
     }
 
     #[must_use]
-    pub const fn with_font_weight(self, font_weight: FontWeight) -> Self {
+    pub fn with_font_weight(self, font_weight: FontWeight) -> Self {
         Self {
             weight: font_weight,
             ..self
@@ -85,7 +85,7 @@ impl ComputedText {
     }
 
     #[must_use]
-    pub const fn with_font_style(self, font_style: FontStyle) -> Self {
+    pub fn with_font_style(self, font_style: FontStyle) -> Self {
         Self {
             style: font_style,
             ..self
