@@ -27,7 +27,7 @@ use ui::OmniboxPainter;
 use window::Presenter;
 
 pub use self::damage::{Damage, PendingDamage};
-use self::frame::{Area, ComposedFrame, Layer};
+use self::frame::{Area, ComposedFrame, Layer, Strips};
 use self::present_failures::PresentFailures;
 pub use self::present_failures::Retry;
 pub use self::scene::{ChromeScene, ContentScene, Scene};
@@ -409,35 +409,31 @@ impl<B: RenderBackend> Compositor<B> {
         Ok(Layout::Done(drawing.report))
     }
 
-    /// The page's layer with its scrollbars beside it, or `None` when it has
-    /// none and is shown as it is. A strip that cannot be rastered is left
-    /// blank.
-    fn framed_content<F>(&mut self, scene: &Scene<'_, F>) -> Option<Layer> {
-        let style = scene.content().bars()?;
-        let full = scene.content().size()?;
+    /// The scrollbar strips of the page in the content layer, if it has any.
+    fn scrollbar_strips<F>(&mut self, scene: &Scene<'_, F>) -> Strips {
         let scroll = self.content_bars();
+        let Some((style, full)) = scene.content().bars().zip(scene.content().size()) else {
+            return Strips::default();
+        };
         if scroll == ContentScroll::NONE {
-            return None;
+            return Strips::default();
         }
-        let page = self.content.layer()?;
         let backend = &mut self.chrome_backend;
-        Some(
-            trace_span!(target: PHASE, "scrollbars")
-                .in_scope(|| bars::framed(page, full, scroll, style, backend)),
-        )
+        trace_span!(target: PHASE, "scrollbars")
+            .in_scope(|| bars::strips(full, scroll, style, backend))
     }
 
     fn present<F, R: Presenter>(&mut self, scene: &Scene<'_, F>, presenter: &mut R) -> Presented {
         if self.content.is_pending() {
             return Presented::NotYet;
         }
-        let framed = self.framed_content(scene);
+        let strips = self.scrollbar_strips(scene);
         let Some(chrome) = self.chrome.layer() else {
             return Presented::NotYet;
         };
-        let content = framed.as_ref().or_else(|| self.content.layer());
-        let composed = trace_span!(target: PHASE, "compose")
-            .in_scope(|| ComposedFrame::compose(chrome, content, scene.viewport()));
+        let composed = trace_span!(target: PHASE, "compose").in_scope(|| {
+            ComposedFrame::compose(chrome, self.content.layer(), &strips, scene.viewport())
+        });
         match composed {
             Ok(frame) => self.frame = Some(frame),
             Err(error) => {

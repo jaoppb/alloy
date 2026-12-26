@@ -1,5 +1,6 @@
 //! The scrollbar strips beside the page (#468), rastered on surfaces of their
-//! own and laid over the frame, so that they never touch the page's pixels.
+//! own and joined to the page in the frame, so that they never touch its
+//! pixels.
 
 use graphics::{
     AU_PER_PX, Au, DisplayListBuilder, GraphicsError, Rect, RenderBackend, Size, SurfaceSize,
@@ -7,33 +8,36 @@ use graphics::{
 use region::{ContentScroll, ScrollAxis};
 use ui::{Scrollbars, paint_scrollbar_corner, paint_scrollbar_strip};
 
-use super::frame::{Area, Layer};
+use super::frame::{Layer, Strips};
 use super::scene::BarStyle;
 use crate::application::pipeline::raster_frame;
 
-/// A layer of `full` size with `page` at its top left and the bars of `scroll`
-/// beside it.
-pub(super) fn framed(
-    page: &Layer,
+/// The strips of `scroll` for a page area `full` pixels big. One that cannot be
+/// rastered is left blank.
+pub(super) fn strips(
     full: SurfaceSize,
     scroll: ContentScroll,
     style: BarStyle,
     backend: &mut impl RenderBackend,
-) -> Layer {
-    let mut frame = Layer::blank(full);
-    frame.paste(page, Area::whole(full));
+) -> Strips {
     let Some(bars) = scrollbars(full, scroll, style) else {
-        return frame;
+        return Strips::default();
     };
-    for axis in [ScrollAxis::Vertical, ScrollAxis::Horizontal] {
-        lay_over(&mut frame, bars.strip(axis), backend, |builder| {
+    let mut strip = |axis| {
+        rastered(bars.strip(axis), backend, |builder| {
             paint_scrollbar_strip(&bars, axis, style.highlight, builder)
-        });
-    }
-    lay_over(&mut frame, bars.corner(), backend, |builder| {
+        })
+    };
+    let right = strip(ScrollAxis::Vertical);
+    let bottom = strip(ScrollAxis::Horizontal);
+    let corner = rastered(bars.corner(), backend, |builder| {
         paint_scrollbar_corner(&style.theme, builder)
     });
-    frame
+    Strips {
+        right,
+        bottom,
+        corner,
+    }
 }
 
 /// The bars of a page area `full` pixels big.
@@ -44,31 +48,26 @@ fn scrollbars(full: SurfaceSize, scroll: ContentScroll, style: BarStyle) -> Opti
     Some(Scrollbars::new(area, scroll, style.theme))
 }
 
-fn lay_over<B: RenderBackend>(
-    frame: &mut Layer,
+fn rastered<B: RenderBackend>(
     at: Option<Rect>,
     backend: &mut B,
     paint: impl FnOnce(&mut DisplayListBuilder) -> Result<(), GraphicsError>,
-) {
-    let Some(area) = at.and_then(area_of) else {
-        return;
-    };
+) -> Option<Layer> {
+    let size = at.and_then(|rect| size_of(rect.size()))?;
     let mut builder = DisplayListBuilder::new();
     let drawn = paint(&mut builder)
         .and_then(|()| builder.build())
-        .and_then(|list| raster_frame(backend, area.size(), &list));
-    match drawn {
-        Ok(framebuffer) => frame.paste(&Layer::from_framebuffer(&framebuffer), area),
-        Err(error) => tracing::error!(%error, "a scrollbar could not be rastered"),
-    }
+        .and_then(|list| raster_frame(backend, size, &list));
+    Some(match drawn {
+        Ok(framebuffer) => Layer::from_framebuffer(&framebuffer),
+        Err(error) => {
+            tracing::error!(%error, "a scrollbar could not be rastered");
+            Layer::blank(size)
+        }
+    })
 }
 
-fn area_of(rect: Rect) -> Option<Area> {
+fn size_of(size: Size) -> Option<SurfaceSize> {
     let pixels = |length: Au| u32::try_from(length.raw() / AU_PER_PX).ok();
-    Area::new(
-        pixels(rect.min_x())?,
-        pixels(rect.min_y())?,
-        pixels(rect.size().width())?,
-        pixels(rect.size().height())?,
-    )
+    SurfaceSize::new(pixels(size.width())?, pixels(size.height())?)
 }

@@ -52,7 +52,7 @@ Option 1.
 
 - A page that needs a bar is laid out twice on each relayout, three times with both.
 - A relayout that changes what overflows can change the width the page had, as in browsers.
-- Composing a frame with bars copies the page's pixels once more.
+- A frame with bars rasters its strips anew; the page is still copied once, its rows joined to theirs.
 
 ### Not covered
 

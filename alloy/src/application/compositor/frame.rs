@@ -132,6 +132,31 @@ impl Area {
     }
 }
 
+/// What is shown beside the page: the scrollbar strips and the corner between
+/// them (#468). Each is its own surface, joined to the page only in the frame.
+#[derive(Default)]
+pub struct Strips {
+    pub(super) right: Option<Layer>,
+    pub(super) bottom: Option<Layer>,
+    pub(super) corner: Option<Layer>,
+}
+
+/// Appends the rows of `left`, each followed by the same row of `right`.
+fn append_beside(pixels: &mut Vec<u32>, left: &Layer, right: Option<&Layer>) {
+    let Some(right) = right else {
+        pixels.extend_from_slice(&left.pixels);
+        return;
+    };
+    let left_rows = left.pixels.chunks_exact(pixel_count(left.width, 1).max(1));
+    let right_rows = right
+        .pixels
+        .chunks_exact(pixel_count(right.width, 1).max(1));
+    for (row, beside) in left_rows.zip(right_rows) {
+        pixels.extend_from_slice(row);
+        pixels.extend_from_slice(beside);
+    }
+}
+
 /// The pixels of the last frame the layers composed to, kept so a
 /// `RedrawRequested` can re-blit them without re-rasterizing anything. This is
 /// the "repaint is cheap, relayout is not" split the event loop rests on.
@@ -142,7 +167,8 @@ pub struct ComposedFrame {
 }
 
 impl ComposedFrame {
-    /// Stacks `chrome` over `content` into a frame of `viewport` size.
+    /// Stacks `chrome` over `content`, with its `strips` beside and below it,
+    /// into a frame of `viewport` size.
     ///
     /// A viewport shorter than the chrome shows the top of the chrome and no
     /// content; `content` is `None` exactly when it has no rows (#118).
@@ -154,10 +180,12 @@ impl ComposedFrame {
     pub fn compose(
         chrome: &Layer,
         content: Option<&Layer>,
+        strips: &Strips,
         viewport: SurfaceSize,
     ) -> Result<Self, AlloyError> {
+        let beside = strips.right.as_ref().map_or(0, |strip| strip.width);
         if chrome.width != viewport.width()
-            || content.is_some_and(|layer| layer.width != viewport.width())
+            || content.is_some_and(|layer| layer.width.saturating_add(beside) != viewport.width())
         {
             return Err(AlloyError::InvalidDimensions);
         }
@@ -175,7 +203,10 @@ impl ComposedFrame {
         let mut pixels = Vec::with_capacity(expected_len);
         pixels.extend_from_slice(visible_chrome);
         if let Some(content) = content {
-            pixels.extend_from_slice(&content.pixels);
+            append_beside(&mut pixels, content, strips.right.as_ref());
+        }
+        if let Some(bottom) = strips.bottom.as_ref() {
+            append_beside(&mut pixels, bottom, strips.corner.as_ref());
         }
         if pixels.len() != expected_len {
             return Err(AlloyError::InvalidDimensions);
