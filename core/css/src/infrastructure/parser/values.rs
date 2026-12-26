@@ -27,7 +27,7 @@ use crate::domain::computed::sizing::{BoxSizing, Sizing};
 use crate::domain::computed::visibility::Visibility;
 use crate::domain::declaration::DeclarationValue;
 use crate::domain::length::Length;
-use crate::infrastructure::parser::token::Token;
+use crate::infrastructure::parser::token::{NumericType, Token};
 use crate::infrastructure::parser::tokenizer::tokenize;
 
 /// A percentage's divisor, turning `50%` into the unit fraction `0.5`.
@@ -56,9 +56,9 @@ pub(crate) fn significant_tokens(source: &str) -> Vec<Token> {
 #[must_use]
 pub(crate) fn length_from_token(token: &Token) -> Option<Length> {
     match token {
-        Token::Dimension(magnitude, unit) => length_with_unit(*magnitude, unit),
+        Token::Dimension(magnitude, _, unit) => length_with_unit(*magnitude, unit),
         Token::Percentage(magnitude) => Some(Length::Percent(*magnitude)),
-        Token::Number(magnitude) if *magnitude == 0.0 => Some(Length::ZERO),
+        Token::Number(magnitude, _) if *magnitude == 0.0 => Some(Length::ZERO),
         _ => None,
     }
 }
@@ -82,12 +82,14 @@ pub(crate) fn parse_length(tokens: &[Token]) -> Option<Length> {
     }
 }
 
-/// One `<line-width>` component: a length, or `thin` / `medium` / `thick`.
+/// One `<line-width>` component: a non-negative length, or `thin` / `medium` /
+/// `thick` (CSS Backgrounds 3 §3.3; a percentage is not one).
 #[must_use]
 pub(crate) fn line_width_from_token(token: &Token) -> Option<Length> {
     match token {
         Token::Ident(name) => LineWidth::from_keyword(name).map(LineWidth::length),
-        _ => length_from_token(token),
+        _ => length_from_token(token)
+            .filter(|length| !length.is_percentage() && length.magnitude() >= 0.0),
     }
 }
 
@@ -260,7 +262,7 @@ pub(crate) fn component_values(tokens: &[Token]) -> impl Iterator<Item = &[Token
 /// `[0, 255]` component onto `Opacity`'s `[0, 1]` unit interval and back is
 /// exact for the integers this cut accepts.
 fn channel(tokens: &[Token]) -> Option<u8> {
-    let [Token::Number(value)] = tokens else {
+    let [Token::Number(value, _)] = tokens else {
         return None;
     };
     Opacity::from_unit_interval(*value / f32::from(u8::MAX)).map(Opacity::level)
@@ -269,7 +271,7 @@ fn channel(tokens: &[Token]) -> Option<u8> {
 /// The alpha component of `rgba()`: `0`–`1` as a bare number, or a percentage.
 fn alpha_channel(tokens: &[Token]) -> Option<u8> {
     match tokens {
-        [Token::Number(value)] => Opacity::from_unit_interval(*value).map(Opacity::level),
+        [Token::Number(value, _)] => Opacity::from_unit_interval(*value).map(Opacity::level),
         [Token::Percentage(value)] => {
             Opacity::from_unit_interval(*value / PERCENT_DIVISOR).map(Opacity::level)
         }
@@ -290,19 +292,29 @@ pub(crate) fn parse_background_shorthand(tokens: &[Token]) -> Option<CssColor> {
     first_color(tokens).or_else(|| names_keyword(tokens, "none").then_some(CssColor::TRANSPARENT))
 }
 
-/// The `border` (and `border-top` / … ) shorthand (same spec, §4.3), narrowed
-/// to the one component that is geometry: the border **width**. A
-/// `<line-style>` keyword and a colour are scanned past; `none` and `0` mean no
-/// border.
+/// The `border-block` and `border-inline` shorthands, narrowed to the one
+/// component that is geometry: the border **width**, the first length or width
+/// keyword of the value. A `<line-style>` keyword and a colour are scanned
+/// past; `none` and `0` mean no border. `border` and the per-side shorthands
+/// are read whole, by `visual_values::parse_border_shorthand` (#303).
 ///
-/// `None` when the value carries no width and is not `none` — CSS would compute
-/// `medium` there, which this cut has no representation for.
+/// `None` when that first width is not a `<line-width>`, or the value carries
+/// none and is not `none` — CSS would compute `medium` there, which this cut
+/// does not do.
 #[must_use]
 pub(crate) fn parse_border_shorthand(tokens: &[Token]) -> Option<Length> {
     if names_keyword(tokens, "none") {
         return Some(Length::ZERO);
     }
-    tokens.iter().find_map(length_from_token)
+    tokens
+        .iter()
+        .find(|token| is_width_like(token))
+        .and_then(line_width_from_token)
+}
+
+/// Whether `token` is written as a width, valid or not.
+fn is_width_like(token: &Token) -> bool {
+    length_from_token(token).is_some() || line_width_from_token(token).is_some()
 }
 
 /// Whether `tokens` contains the bare identifier `keyword`, case-insensitively.
@@ -420,20 +432,6 @@ pub(crate) fn parse_outline_style(tokens: &[Token]) -> Option<OutlineStyle> {
     keyword(tokens).and_then(|name| name.parse().ok())
 }
 
-/// `outline-width` (CSS UI 4 §3.2).
-#[must_use]
-pub(crate) fn parse_outline_width(tokens: &[Token]) -> Option<Length> {
-    if let Some(name) = keyword(tokens) {
-        return match name.as_str() {
-            "thin" => Some(Length::Pixels(1.0)),
-            "medium" => Some(Length::Pixels(3.0)),
-            "thick" => Some(Length::Pixels(5.0)),
-            _ => None,
-        };
-    }
-    parse_length(tokens)
-}
-
 fn classify_outline_component(
     chunk: &[Token],
     color: &mut Option<CssColor>,
@@ -454,7 +452,7 @@ fn classify_outline_component(
         *style = Some(s);
         return true;
     }
-    if let Some(w) = parse_outline_width(chunk) {
+    if let Some(w) = parse_line_width(chunk) {
         if width.is_some() {
             return false;
         }
@@ -576,7 +574,7 @@ pub(crate) fn parse_align_self(tokens: &[Token]) -> Option<AlignSelf> {
 /// `flex-grow` / `flex-shrink`: one non-negative number.
 #[must_use]
 pub(crate) fn parse_flex_factor(tokens: &[Token]) -> Option<FlexFactor> {
-    let [Token::Number(value)] = tokens else {
+    let [Token::Number(value, _)] = tokens else {
         return None;
     };
     FlexFactor::new(*value)
@@ -666,7 +664,7 @@ pub(crate) fn parse_z_index(tokens: &[Token]) -> Option<ZIndex> {
     if keyword(tokens).is_some_and(|name| name == "auto") {
         return Some(ZIndex::Auto);
     }
-    let [Token::Number(value)] = tokens else {
+    let [Token::Number(value, NumericType::Integer)] = tokens else {
         return None;
     };
     integer_value(*value).map(ZIndex::Index)

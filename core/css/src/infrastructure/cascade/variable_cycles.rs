@@ -10,17 +10,18 @@
 //! instead — Tarjan's algorithm, iterative so a long hostile chain of
 //! references cannot exhaust the stack — and so names every member up front.
 
-use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, VecDeque};
 
 use crate::domain::computed::variables::{CustomPropertiesMap, VariableName};
 use crate::infrastructure::cascade::variable_values::referenced_variables;
 
-/// The custom properties that sit on a reference cycle, each with the cycle
-/// it belongs to.
+/// The custom properties that sit on a reference cycle, each with the
+/// strongly connected component it belongs to.
 #[derive(Debug, Default)]
 pub(super) struct CyclicVariables {
     component_of: BTreeMap<VariableName, usize>,
-    components: Vec<Vec<VariableName>>,
+    components: usize,
 }
 
 impl CyclicVariables {
@@ -41,36 +42,68 @@ impl CyclicVariables {
         self.component_of.contains_key(name)
     }
 
-    /// The cycle `name` belongs to, as the names it runs through from `name`
-    /// back to itself; empty when `name` is on no cycle.
-    pub(super) fn cycle_through(&self, name: &VariableName) -> Vec<String> {
+    /// One shortest cycle through `name`, as the names it runs through from
+    /// `name` back to itself, each referring to the next; empty when `name`
+    /// is on no cycle. The members of its component are not all on it when
+    /// two cycles share a member.
+    pub(super) fn cycle_through(
+        &self,
+        map: &CustomPropertiesMap,
+        name: &VariableName,
+    ) -> Vec<String> {
         let Some(component) = self.component_of.get(name) else {
             return Vec::new();
         };
-        let members = self
-            .components
-            .get(*component)
-            .map_or(&[][..], Vec::as_slice);
-        let start = members
-            .iter()
-            .position(|member| member == name)
-            .unwrap_or(0);
-        let (before, from_name) = members.split_at(start);
-        from_name
-            .iter()
-            .chain(before)
-            .chain([name])
-            .map(|member| member.as_str().to_owned())
+        let mut referrers: BTreeMap<VariableName, VariableName> = BTreeMap::new();
+        let mut pending = VecDeque::from([name.clone()]);
+        while let Some(member) = pending.pop_front() {
+            for successor in self.references_within(map, &member, *component) {
+                if successor == *name {
+                    return path_back(&referrers, name, &member);
+                }
+                if let Entry::Vacant(slot) = referrers.entry(successor.clone()) {
+                    slot.insert(member.clone());
+                    pending.push_back(successor);
+                }
+            }
+        }
+        Vec::new()
+    }
+
+    /// The members of `component` that `member` refers to.
+    fn references_within(
+        &self,
+        map: &CustomPropertiesMap,
+        member: &VariableName,
+        component: usize,
+    ) -> Vec<VariableName> {
+        let value = map.get(member).map_or("", |value| value.as_str());
+        referenced_variables(value)
+            .into_iter()
+            .filter(|successor| self.component_of.get(successor) == Some(&component))
             .collect()
     }
 
     fn record(&mut self, component: Vec<VariableName>) {
-        let index = self.components.len();
-        for member in &component {
-            self.component_of.insert(member.clone(), index);
+        for member in component {
+            self.component_of.insert(member, self.components);
         }
-        self.components.push(component);
+        self.components = self.components.saturating_add(1);
     }
+}
+
+/// `name`, the chain of referrers that leads from it to `last`, and `name`
+/// again.
+fn path_back(
+    referrers: &BTreeMap<VariableName, VariableName>,
+    name: &VariableName,
+    last: &VariableName,
+) -> Vec<String> {
+    let chain = std::iter::successors(Some(last), |member| referrers.get(*member));
+    let mut path: Vec<String> = chain.map(|member| member.as_str().to_owned()).collect();
+    path.reverse();
+    path.push(name.as_str().to_owned());
+    path
 }
 
 /// Where Tarjan's walk stands on one variable.

@@ -8,6 +8,7 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use crate::domain::computed::var_template::{Segment, UnclosedCall, VarCall};
 use crate::domain::computed::variables::{CustomPropertiesMap, VariableError, VariableName};
@@ -22,8 +23,9 @@ pub(super) enum SubstitutionFailure {
     /// A member of a reference cycle. Only the name is kept: spelling out the
     /// cycle for every member would be quadratic in its length.
     Cyclic(VariableName),
-    /// Any other error.
-    Invalid(VariableError),
+    /// Any other error, shared: every property that refers to a failed one
+    /// keeps it, and it can carry a name as long as the page.
+    Invalid(Rc<VariableError>),
 }
 
 impl From<UnclosedCall> for SubstitutionFailure {
@@ -34,7 +36,7 @@ impl From<UnclosedCall> for SubstitutionFailure {
 
 impl From<VariableError> for SubstitutionFailure {
     fn from(error: VariableError) -> Self {
-        Self::Invalid(error)
+        Self::Invalid(Rc::new(error))
     }
 }
 
@@ -85,7 +87,8 @@ struct Pending<'text> {
 /// remaining references cannot loop. Every append is checked against
 /// [`MAX_SUBSTITUTED_BYTES`], so even a chain whose every link doubles its
 /// predecessor fails after a bounded amount of work, and the text the run
-/// keeps is bounded by its [`SubstitutionBudget`].
+/// keeps is bounded by its [`SubstitutionBudget`]. A failure is kept once
+/// and shared, so it costs no more for being referred to often.
 pub(super) struct Substitution<'map> {
     map: &'map CustomPropertiesMap,
     resolved: BTreeMap<VariableName, Resolution<'map>>,
@@ -188,9 +191,9 @@ impl<'map> Substitution<'map> {
     /// `failure` as the error callers see, the cycle spelled out.
     pub(super) fn error(&self, failure: SubstitutionFailure) -> VariableError {
         match failure {
-            SubstitutionFailure::Invalid(error) => error,
+            SubstitutionFailure::Invalid(error) => Rc::unwrap_or_clone(error),
             SubstitutionFailure::Cyclic(name) => {
-                VariableError::CycleDetected(self.cyclic.cycle_through(&name))
+                VariableError::CycleDetected(self.cyclic.cycle_through(self.map, &name))
             }
         }
     }

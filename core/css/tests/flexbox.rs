@@ -1220,3 +1220,25 @@ fn a_percentage_basis_of_an_indefinite_column_is_the_content_not_the_height() {
         );
     }
 }
+
+/// The content that decides such a basis is laid out without the `height`, so
+/// nothing inside it can resolve against that height.
+#[test]
+fn the_content_of_a_percentage_basis_item_does_not_see_its_declared_height() {
+    let mut tree = dom::DomTree::new();
+    let root = tree.document();
+    let column = element(&mut tree, root, "c");
+    let item = element(&mut tree, column, "a");
+    element(&mut tree, item, "inner");
+    let dom = snapshot(&tree, root);
+    let source = "#c { display: flex; flex-direction: column; width: 100px; }
+         #a { display: flex; flex-direction: column; flex: 1; height: 100px; min-height: 0; }
+         #inner { flex: 0 0 30%; }";
+
+    let boxes = layout_boxes(&tree, root, source);
+
+    assert_eq!(
+        box_of(&boxes, &dom, "a").border_box().size().height(),
+        au(0)
+    );
+}

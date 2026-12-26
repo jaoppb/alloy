@@ -15,7 +15,7 @@
 use crate::domain::error::SourceSpan;
 use crate::domain::identifier::{is_identifier_char, is_identifier_start};
 use crate::infrastructure::parser::scanner::Scanner;
-use crate::infrastructure::parser::token::{SpannedToken, Token, TokenStream};
+use crate::infrastructure::parser::token::{NumericType, SpannedToken, Token, TokenStream};
 
 /// The most hex digits a `\` escape may carry (CSS Syntax L3 §4.3.7).
 const MAX_ESCAPE_DIGITS: usize = 6;
@@ -329,15 +329,15 @@ fn consume_bad_url(scanner: &mut Scanner) -> Token {
 
 /// A number, a dimension or a percentage (CSS Syntax L3 §4.3.3).
 fn read_numeric(scanner: &mut Scanner) -> Token {
-    let value = read_number_value(scanner);
+    let (value, kind) = read_number_value(scanner);
     if scanner.peek() == Some('%') {
         scanner.consume();
         return Token::Percentage(value);
     }
     if starts_identifier(scanner) {
-        return Token::Dimension(value, read_name(scanner));
+        return Token::Dimension(value, kind, read_name(scanner));
     }
-    Token::Number(value)
+    Token::Number(value, kind)
 }
 
 /// The numeric literal itself: sign, integer part, fraction, exponent.
@@ -348,13 +348,18 @@ fn read_numeric(scanner: &mut Scanner) -> Token {
 /// literal too large for `f32` parses to infinity, which
 /// [`crate::Length::resolve_to_au`] then refuses — a non-finite length has no
 /// correct reading.
-fn read_number_value(scanner: &mut Scanner) -> f32 {
+fn read_number_value(scanner: &mut Scanner) -> (f32, NumericType) {
     let mut literal = String::new();
     push_sign(scanner, &mut literal);
     push_digits(scanner, &mut literal);
     push_fraction(scanner, &mut literal);
     push_exponent(scanner, &mut literal);
-    literal.parse::<f32>().unwrap_or_default()
+    let kind = if literal.contains(['.', 'e', 'E']) {
+        NumericType::Number
+    } else {
+        NumericType::Integer
+    };
+    (literal.parse::<f32>().unwrap_or_default(), kind)
 }
 
 fn push_sign(scanner: &mut Scanner, literal: &mut String) {

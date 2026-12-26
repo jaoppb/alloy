@@ -155,8 +155,8 @@ pub mod infrastructure;
 /// `*-width` property accepts `thin` / `medium` / `thick` (issue #65).
 /// `16`–`18` were never published. `PRD-007` §6 carries the migration note.
 ///
-/// `20` changes behaviour, not signatures (issue #167): [`BlockLayout`] no
-/// longer refuses a box tree nested past 256 levels with
+/// `20` changes layout behaviour and removes one method (issue #167):
+/// [`BlockLayout`] no longer refuses a box tree nested past 256 levels with
 /// [`CssError::Unsupported`]; it lays out any depth, from an explicit stack.
 /// `NodeRef::is_foreign_descendant` is removed (issue #249):
 /// [`StyledNode::is_foreign_descendant`] answers it without an ancestor walk.
@@ -179,9 +179,6 @@ pub mod infrastructure;
 /// [`FontContext`] instead of a bare size, and
 /// [`StyledTree::root_font_size`] is new.
 /// `PRD-007` §6 carries the migration note.
-///
-/// [`StyledTree::root_font_size`] is new. `19` belongs to issue #65, on
-/// another branch. `PRD-007` §6 carries the migration note.
 ///
 /// `24` changes signatures and layout behaviour (issue #54): margins can be
 /// `auto`, so `ComputedStyle::margin` / `with_margin` and the logical margin
@@ -206,7 +203,13 @@ pub mod infrastructure;
 /// other children of a closed `<details>` are `display: none` for every
 /// resolver, and its `<summary>` is its first child wherever it is written.
 /// `PRD-007` §6 carries the migration note.
-pub const PORT_SCHEMA_VERSION: u32 = 27;
+///
+/// `28` changes a public type and behaviour (issue #464): [`Token::Number`] and
+/// [`Token::Dimension`] carry their [`NumericType`], `1.0` and `1e2` are no
+/// longer integers, a negative or percentage line width is refused, and a
+/// percentage `flex-basis` item is measured without its `height`. `PRD-007` §6
+/// carries the migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 28;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///
@@ -454,7 +457,7 @@ pub use infrastructure::layout::BlockLayout;
 pub use infrastructure::mock::{MockCascadeResolver, MockLayoutEngine, MockTextMeasurer};
 pub use infrastructure::no_resources::NoResources;
 pub use infrastructure::parser::{
-    SpannedToken, Token, TokenStream, parse_inline_style, parse_media_attribute, parse_stylesheet,
-    tokenize,
+    NumericType, SpannedToken, Token, TokenStream, parse_inline_style, parse_media_attribute,
+    parse_stylesheet, tokenize,
 };
 pub use infrastructure::text_metrics::MonospaceMetrics;

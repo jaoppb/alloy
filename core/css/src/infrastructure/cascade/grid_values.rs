@@ -5,7 +5,7 @@ use crate::domain::computed::grid::{
     GridStyle, GridTemplateAreas, MaxTrackBreadth, MinTrackBreadth, TrackList, TrackSize,
 };
 use crate::domain::length::Length;
-use crate::infrastructure::parser::token::Token;
+use crate::infrastructure::parser::token::{NumericType, Token};
 use crate::infrastructure::parser::values::{
     component_values, function_call, length_from_token, significant_tokens, split_top_level_commas,
 };
@@ -134,7 +134,7 @@ pub fn parse_track_size(tokens: &[Token]) -> Option<TrackSize> {
     match tokens {
         [Token::Function(name), ..] if name.eq_ignore_ascii_case("minmax") => parse_minmax(tokens),
         [Token::Ident(keyword)] => parse_track_keyword(keyword),
-        [Token::Dimension(magnitude, unit)] if unit.eq_ignore_ascii_case("fr") => {
+        [Token::Dimension(magnitude, _, unit)] if unit.eq_ignore_ascii_case("fr") => {
             TrackSize::fr(*magnitude)
         }
         [single] => length_from_token(single).map(TrackSize::Length),
@@ -192,7 +192,7 @@ fn parse_min_breadth_keyword(keyword: &str) -> Option<MinTrackBreadth> {
 fn parse_max_breadth(tokens: &[Token]) -> Option<MaxTrackBreadth> {
     match tokens {
         [Token::Ident(keyword)] => parse_max_breadth_keyword(keyword),
-        [Token::Dimension(magnitude, unit)] if unit.eq_ignore_ascii_case("fr") => {
+        [Token::Dimension(magnitude, _, unit)] if unit.eq_ignore_ascii_case("fr") => {
             GridFr::new(*magnitude).map(MaxTrackBreadth::Flex)
         }
         [single] => length_from_token(single).map(MaxTrackBreadth::Length),
@@ -299,7 +299,7 @@ fn parse_repeated_track(component: &[Token]) -> Option<TrackSize> {
 /// The repeat count: a positive integer. A fractional or non-positive number
 /// fails the integer parse or the filter.
 fn parse_repeat_count(tokens: &[Token]) -> Option<usize> {
-    let [Token::Number(magnitude)] = tokens else {
+    let [Token::Number(magnitude, NumericType::Integer)] = tokens else {
         return None;
     };
     format!("{magnitude}")
@@ -440,22 +440,28 @@ fn parse_pair_flow_keywords(first: &str, second: &str) -> Option<GridAutoFlow> {
 pub fn parse_grid_line_placement(tokens: &[Token]) -> Option<GridPlacement> {
     match tokens {
         [Token::Ident(name)] => parse_placement_ident(name),
-        [Token::Number(number)] => parse_signed_line_number(*number).map(GridPlacement::Line),
-        [Token::Ident(span_keyword), Token::Number(number)] if is_span(span_keyword) => {
-            parse_positive_span(*number).map(GridPlacement::Span)
+        [Token::Number(number, NumericType::Integer)] => {
+            parse_signed_line_number(*number).map(GridPlacement::Line)
         }
+        [
+            Token::Ident(span_keyword),
+            Token::Number(number, NumericType::Integer),
+        ] if is_span(span_keyword) => parse_positive_span(*number).map(GridPlacement::Span),
         [Token::Ident(span_keyword), Token::Ident(name)] if is_span(span_keyword) => {
             line_name(name).map(|target| GridPlacement::SpanNamed(GridSpan::ONE, target))
         }
         [
             Token::Ident(span_keyword),
-            Token::Number(number),
+            Token::Number(number, NumericType::Integer),
             Token::Ident(name),
         ] if is_span(span_keyword) => {
             let span = parse_positive_span(*number)?;
             Some(GridPlacement::SpanNamed(span, line_name(name)?))
         }
-        [Token::Number(number), Token::Ident(name)] => {
+        [
+            Token::Number(number, NumericType::Integer),
+            Token::Ident(name),
+        ] => {
             let line = parse_signed_line_number(*number)?;
             Some(GridPlacement::LineNamed(line, line_name(name)?))
         }

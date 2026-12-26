@@ -24,7 +24,7 @@ pub fn parse_font_weight(tokens: &[Token]) -> Option<FontWeight> {
             "bold" => Some(FontWeight::BOLD),
             _ => None,
         },
-        [Token::Number(value)] => integer_weight(*value).and_then(FontWeight::new),
+        [Token::Number(value, _)] => integer_weight(*value).and_then(FontWeight::new),
         _ => None,
     }
 }
@@ -72,7 +72,7 @@ pub fn parse_font_style(tokens: &[Token]) -> Option<FontStyle> {
 pub fn parse_line_height(tokens: &[Token]) -> Option<LineHeight> {
     match tokens {
         [Token::Ident(name)] if name.eq_ignore_ascii_case("normal") => Some(LineHeight::Normal),
-        [Token::Number(value)] if *value >= 0.0 => {
+        [Token::Number(value, _)] if *value >= 0.0 => {
             if *value == 0.0 {
                 return Some(LineHeight::Length(Length::ZERO));
             }

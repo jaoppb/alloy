@@ -8,9 +8,11 @@
 //!
 //! The leftward walk backtracks **greedily** (issue #164), as Servo and Blink
 //! do. It takes the nearest candidate for each step and, on a failure, only ever
-//! returns to the latest `~` choice or the latest descendant choice: if the
-//! steps to the left of one of those cannot be satisfied from the nearest
-//! candidate, no choice made further right can rescue them. So one [`Walk`]
+//! returns to the latest `~` choice or the latest descendant choice. Older ones
+//! can be dropped because a farther candidate reaches only a subset of what the
+//! nearest one does: once a `~` choice runs out of siblings only a higher
+//! ancestor can help, and once a descendant choice runs out of ancestors nothing
+//! can. So one [`Walk`]
 //! tests each (step, node) pair at most once — `O(steps * nodes)` rather than
 //! one test per path through the tree — and a selector a thousand combinators
 //! deep costs two restart points, not a stack.

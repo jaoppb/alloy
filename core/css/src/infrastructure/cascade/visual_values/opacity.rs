@@ -9,7 +9,7 @@ const PERCENT_DIVISOR: f32 = 100.0;
 #[must_use]
 pub fn parse_opacity(tokens: &[Token]) -> Option<Opacity> {
     match tokens {
-        [Token::Number(value)] => Opacity::new(*value),
+        [Token::Number(value, _)] => Opacity::new(*value),
         [Token::Percentage(value)] => Opacity::new(*value / PERCENT_DIVISOR),
         _ => None,
     }

@@ -342,13 +342,37 @@ fn deeply_nested_fallbacks_substitute_on_a_small_stack() {
         "var(--missing, ".repeat(LEVELS),
         ")".repeat(LEVELS)
     );
+    // A rescan per call costs seconds here; the parser's own step count only
+    // sees what it reads through its iterator.
+    let started = Instant::now();
     let substituted = std::thread::Builder::new()
         .stack_size(64 * 1024)
         .spawn(move || substitute_variables(&value, &CustomPropertiesMap::new()))
         .unwrap()
         .join()
         .unwrap();
+    assert!(started.elapsed() < HOSTILE_CHAIN_BUDGET);
     assert_eq!(substituted, Ok("5px".to_owned()));
+}
+
+#[test]
+fn a_function_inside_a_fallback_does_not_close_the_var_call() {
+    let paragraph = style_of("p { --c: red; color: var(--c, rgb(0, 0, 255)) }", "p");
+    assert_eq!(paragraph.color(), RED);
+}
+
+/// An oversized value is never read, so it closes no cycle.
+#[test]
+fn an_oversized_value_contributes_no_references() {
+    let oversized = format!("--a: var(--a) {}", "x".repeat(MAX_VAR_VALUE_BYTES));
+    let map = parse_custom_properties_block(&oversized).unwrap();
+    let name = VariableName::new("--a").unwrap();
+    assert_eq!(
+        resolve_variable(&name, &map),
+        Err(VariableError::ExpansionLimit {
+            limit_bytes: MAX_VAR_VALUE_BYTES
+        })
+    );
 }
 
 #[test]
@@ -667,7 +691,7 @@ fn the_legacy_gap_and_word_wrap_aliases_reach_the_cascade() {
     );
 }
 
-// ---- ASCII case-insensitive keywords and var() (CSS Values L4 §2) ----------
+// ---- ASCII case-insensitive keywords and var() (CSS Values L4 §4.1, §9) ----
 
 /// The computed style of `<p>` under `p { {declarations} }`.
 fn paragraph_style(declarations: &str) -> ComputedStyle {
@@ -906,4 +930,171 @@ fn the_initial_border_width_is_medium_even_without_a_style() {
         medium
     );
     assert_eq!(border_widths("border-left-width: initial"), medium);
+}
+
+// ---- comments before var(), line widths (#464) -----------------------------
+
+#[test]
+fn a_comment_before_var_does_not_glue_it_to_what_precedes() {
+    let paragraph = style_of(
+        "p { --c: #f00; --m: 7px; border: 4px solid/**/var(--c); margin: 0/**/var(--m) }",
+        "p",
+    );
+    assert_eq!(paragraph.border().top(), Length::Pixels(4.0));
+    assert_eq!(
+        paragraph.visual().border_colors().top(),
+        BorderColor::Color(RED)
+    );
+    assert_eq!(
+        paragraph.margin().right(),
+        Sizing::Fixed(Length::Pixels(7.0))
+    );
+}
+
+/// Every border and outline property that takes a `<line-width>`, with the
+/// edge to read it back from.
+const WIDTH_PROPERTIES: [&str; 12] = [
+    "border",
+    "border-top",
+    "border-width",
+    "border-top-width",
+    "border-block",
+    "border-inline",
+    "border-block-width",
+    "border-inline-width",
+    "border-block-start",
+    "border-block-start-width",
+    "border-inline-start-width",
+    "border-block-end-width",
+];
+
+#[test]
+fn a_negative_or_percentage_line_width_keeps_the_earlier_declaration() {
+    for property in WIDTH_PROPERTIES {
+        for invalid in ["5%", "-6px"] {
+            let sheet = format!("p {{ border: 4px solid blue; {property}: {invalid} solid red }}");
+            let paragraph = style_of(&sheet, "p");
+            let border = paragraph.border();
+            assert_eq!(
+                [border.top(), border.right(), border.bottom(), border.left()],
+                [Length::Pixels(4.0); 4],
+                "{property}: {invalid}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_negative_or_percentage_outline_width_keeps_the_earlier_declaration() {
+    for declaration in [
+        "outline-width: 5%",
+        "outline-width: -6px",
+        "outline: 5% solid red",
+        "outline: -6px solid red",
+    ] {
+        let sheet = format!("p {{ outline: 4px solid blue; {declaration} }}");
+        let outline = style_of(&sheet, "p").outline();
+        assert_eq!(outline.width(), Length::Pixels(4.0), "{declaration}");
+    }
+}
+
+/// Width, style and colour of the four sides, top first.
+const fn sides_of(style: &ComputedStyle) -> [(Length, BorderStyle, BorderColor); 4] {
+    let widths = style.border();
+    let styles = style.visual().border_styles();
+    let colors = style.visual().border_colors();
+    [
+        (widths.top(), styles.top(), colors.top()),
+        (widths.right(), styles.right(), colors.right()),
+        (widths.bottom(), styles.bottom(), colors.bottom()),
+        (widths.left(), styles.left(), colors.left()),
+    ]
+}
+
+const SIDE_SHORTHANDS: [&str; 4] = ["border-top", "border-right", "border-bottom", "border-left"];
+
+#[test]
+fn each_side_shorthand_sets_its_own_side_only() {
+    let base = "p { border: 1px solid blue }";
+    let untouched = sides_of(&style_of(base, "p"))[0];
+    let expected = (
+        Length::Pixels(7.0),
+        BorderStyle::Dashed,
+        BorderColor::Color(RED),
+    );
+    for (side, property) in SIDE_SHORTHANDS.iter().enumerate() {
+        let sheet = format!("{base} p {{ {property}: 7px dashed red }}");
+        let mut sides = [untouched; 4];
+        sides[side] = expected;
+        assert_eq!(sides_of(&style_of(&sheet, "p")), sides, "{property}");
+    }
+}
+
+#[test]
+fn each_side_shorthand_inherits_its_own_side_only() {
+    let base = "div { border-style: solid dashed dotted double; border-width: 1px 2px 3px 4px; \
+                border-color: red blue green red } p { border: 9px solid blue }";
+    let parent = sides_of(&style_of(base, "div"));
+    let own = sides_of(&style_of(base, "p"))[0];
+    for (side, property) in SIDE_SHORTHANDS.iter().enumerate() {
+        let sheet = format!("{base} p {{ {property}: inherit }}");
+        let mut sides = [own; 4];
+        sides[side] = parent[side];
+        assert_eq!(sides_of(&style_of(&sheet, "p")), sides, "{property}");
+    }
+}
+
+// ---- <integer> (#464) ------------------------------------------------------
+
+#[test]
+fn a_number_that_is_not_written_as_an_integer_is_not_one() {
+    for not_an_integer in ["2.0", "1e2"] {
+        let sheet = format!(
+            "p {{ order: 7; z-index: 7; grid-row-start: 7 }} \
+             p {{ order: {not_an_integer}; z-index: {not_an_integer}; \
+             grid-row-start: {not_an_integer} }}"
+        );
+        let paragraph = style_of(&sheet, "p");
+        let kept = style_of("p { order: 7; z-index: 7; grid-row-start: 7 }", "p");
+        assert_eq!(
+            paragraph.flex().order(),
+            kept.flex().order(),
+            "{not_an_integer}"
+        );
+        assert_eq!(
+            paragraph.position().z_index(),
+            kept.position().z_index(),
+            "{not_an_integer}"
+        );
+        assert_eq!(paragraph.grid(), kept.grid(), "{not_an_integer}");
+    }
+}
+
+/// The type survives substitution; an invalid result is then `unset`, not the
+/// earlier declaration (CSS Variables L1 §3).
+#[test]
+fn a_substituted_number_that_is_not_an_integer_is_invalid_at_computed_value_time() {
+    let paragraph = style_of("p { --n: 3.0; order: 7; order: var(--n) }", "p");
+    assert_eq!(paragraph.flex().order(), style_of("", "p").flex().order());
+}
+
+#[test]
+fn a_fractional_nth_child_argument_drops_the_rule() {
+    for argument in ["1.0", "1e0", "0n+1.0", "1.0n"] {
+        let sheet = format!("p:nth-child({argument}) {{ color: red }}");
+        assert_ne!(style_of(&sheet, "p").color(), RED, "{argument}");
+    }
+    let sheet = "p:nth-child(1) { color: red }";
+    assert_eq!(style_of(sheet, "p").color(), RED);
+}
+
+/// Any two tokens a comment separated would read as one once it is gone.
+#[test]
+fn a_comment_between_two_names_or_numbers_keeps_them_apart() {
+    let paragraph = style_of("p { margin: 1px/**/2px; border: 4px/**/solid red }", "p");
+    let margin = paragraph.margin();
+    assert_eq!(margin.top(), Sizing::Fixed(Length::Pixels(1.0)));
+    assert_eq!(margin.right(), Sizing::Fixed(Length::Pixels(2.0)));
+    assert_eq!(paragraph.border().top(), Length::Pixels(4.0));
+    assert_eq!(paragraph.visual().border_styles().top(), BorderStyle::Solid);
 }

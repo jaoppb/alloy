@@ -220,6 +220,30 @@ fn percentage_offsets_still_resolve_against_an_unchanged_stretched_height() {
 }
 
 #[test]
+fn an_offset_box_inside_an_inline_box_resolves_against_the_stretched_height() {
+    let mut tree = dom::DomTree::new();
+    let document = tree.document();
+    let row = element(&mut tree, document, "div", "row");
+    let item = element(&mut tree, row, "div", "item");
+    let wrapper = element(&mut tree, item, "span", "wrapper");
+    let block = element(&mut tree, wrapper, "div", "block");
+    class(&mut tree, block, "moved");
+    text(&mut tree, block, "x");
+
+    let laid = Laid::of(
+        &tree,
+        "#row { display: flex; } .moved { position: relative; top: 50%; }",
+    );
+    let still = Laid::of(&tree, "#row { display: flex; }");
+
+    let half = Au::from_raw(still.height("item").raw() / 2);
+    assert_eq!(
+        laid.drop_of("block", "item"),
+        still.drop_of("block", "item").saturating_add(half)
+    );
+}
+
+#[test]
 fn an_offset_item_under_a_restretched_ancestor_follows_the_new_height() {
     let mut tree = dom::DomTree::new();
     let document = tree.document();

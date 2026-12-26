@@ -15,7 +15,7 @@
 use crate::domain::computed::variables::VariableName;
 use crate::domain::declaration::{Declaration, DeclarationBlock, DeclarationValue, Importance};
 use crate::domain::error::{CssError, SourceSpan};
-use crate::domain::identifier::Identifier;
+use crate::domain::identifier::{Identifier, is_identifier_char};
 use crate::domain::media::MediaQuery;
 use crate::domain::parse_notes::ParseNote;
 use crate::domain::stylesheet_set::{Origin, StyleRule, StyleSheetSet};
@@ -414,10 +414,21 @@ fn read_declaration_value(tokens: &mut TokenStream, sheets: &mut StyleSheetSet) 
         }
         depth = adjust_depth(depth, &token);
         tokens.advance();
-        text.push_str(&token.to_string());
+        let next = token.to_string();
+        keep_apart(&mut text, &next);
+        text.push_str(&next);
     }
     note_bad_tokens(&text, span, sheets);
     text
+}
+
+/// Puts back the comment that separated two names or numbers: without it they
+/// read as one token, `1px/**/2px` as one dimension and `solid/**/var(--c)` as
+/// one call of `solidvar`. `next` is the text about to be appended.
+fn keep_apart(text: &mut String, next: &str) {
+    if text.ends_with(is_identifier_char) && next.starts_with(is_identifier_char) {
+        text.push_str("/**/");
+    }
 }
 
 const fn ends_declaration(token: &Token, depth: usize) -> bool {

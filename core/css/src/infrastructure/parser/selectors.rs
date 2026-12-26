@@ -29,7 +29,7 @@ use crate::domain::selector::{
     AttributeMatch, AttributeSelector, Combinator, ComplexSelector, CompoundSelector, NthFormula,
     PseudoClass, SelectorList, SelectorStep, TypeSelector,
 };
-use crate::infrastructure::parser::token::{Token, TokenStream};
+use crate::infrastructure::parser::token::{NumericType, Token, TokenStream};
 use crate::infrastructure::parser::values::integer_value;
 
 /// Whether a construct was found where one was optional.
@@ -475,8 +475,10 @@ fn parse_nth_formula(arguments: &[Token], span: SourceSpan) -> Result<NthFormula
         .ok_or_else(|| selector_error("`:nth-child()` needs an argument", span))?;
     match first {
         Token::Ident(text) => nth_from_identifier(text, rest, span),
-        Token::Dimension(value, unit) => nth_from_dimension(*value, unit, rest, span),
-        Token::Number(value) => nth_constant(*value, rest, span),
+        Token::Dimension(value, NumericType::Integer, unit) => {
+            nth_from_dimension(*value, unit, rest, span)
+        }
+        Token::Number(value, NumericType::Integer) => nth_constant(*value, rest, span),
         _ => Err(selector_error(
             "`:nth-child()` argument is not `an+b`",
             span,
@@ -564,8 +566,13 @@ fn nth_with_offset(
 fn trailing_offset(rest: &[Token], span: SourceSpan) -> Result<i32, CssError> {
     match rest {
         [] => Ok(0),
-        [Token::Number(value)] => integer_value(*value).ok_or_else(|| not_an_nth(span)),
-        [Token::Delimiter(sign), Token::Number(value)] => signed_offset(*sign, *value, span),
+        [Token::Number(value, NumericType::Integer)] => {
+            integer_value(*value).ok_or_else(|| not_an_nth(span))
+        }
+        [
+            Token::Delimiter(sign),
+            Token::Number(value, NumericType::Integer),
+        ] => signed_offset(*sign, *value, span),
         _ => Err(not_an_nth(span)),
     }
 }

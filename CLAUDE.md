@@ -33,15 +33,15 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
 - **B4 — `core/css`**: a full layout engine over the B0–B3 port skeleton — box model (`BoxEdges`, margin collapse,
   `box-sizing`), a complete inline formatting context (word segmentation, whitespace collapse, `text-align` incl.
   `justify`, baseline alignment), and Flexbox (CSS Flexbox L1 §9, single-line; multi-line `flex-wrap` documented as a
-  cut in `core/css/tests/data/MANIFEST.md` for v0.7). `css::PORT_SCHEMA_VERSION = 27` (`3` at the `I3` freeze; `4`–`10`
+  cut in `core/css/tests/data/MANIFEST.md` for v0.7). `css::PORT_SCHEMA_VERSION = 28` (`3` at the `I3` freeze; `4`–`10`
   fonts, shorthands, positioning/constraints/overflow, visual/typography/grid/logical, the PR #19 review
   round, #63, #64; `11` per-line inline fragments #134, `12` body-of-root and scroll-container facts #135, `13` `inline`
   as the initial `display` #136, `14` `<br>` #82, `15` the `NaturalSizes` port and replaced-element sizing #83,
   ADR-0028; `19` `medium` initial border width and per-side border shorthands #65, `20` no layout nesting ceiling #167,
   `21` anonymous flex text items #234, `22` content-based flex item sizes #441, `23` `rem` against the root font
   size #221, `24` min/max sizes, flex gap and auto margins #54, `25` parsing cannot fail #191, `26` `flex`, `flex-flow`
-  and `order` #66, `27` the generated `<details>` summary #92; `16`–`18` were never published). Frozen at integration
-  point `I3`: `docs/architecture/style-cascade-port-contract.md`.
+  and `order` #66, `27` the generated `<details>` summary #92, `28` typed numeric tokens #464; `16`–`18` were never
+  published). Frozen at integration point `I3`: `docs/architecture/style-cascade-port-contract.md`.
 - **B5 — `core/html`**: HTML5 tokenizer + `TreeSink`/`TokenSink` ports (PRD-008) — WHATWG §13.2.5 state machine for the
   states a real document uses, `<script>`/`<style>` raw-text mode, minimal tag-omission rules.
   `core/html/tests/data/MANIFEST.md` + `manifest_runner.rs` mirror B1's two-way consistency gate.

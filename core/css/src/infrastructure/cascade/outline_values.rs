@@ -5,7 +5,7 @@ use crate::domain::computed::outline::Outline;
 use crate::domain::computed::style::ComputedStyle;
 use crate::infrastructure::parser::token::Token;
 use crate::infrastructure::parser::values::{
-    parse_color, parse_length, parse_outline_shorthand, parse_outline_style, parse_outline_width,
+    parse_color, parse_length, parse_line_width, parse_outline_shorthand, parse_outline_style,
 };
 
 pub(crate) fn apply(
@@ -22,7 +22,7 @@ fn updated(current: Outline, property: &str, tokens: &[Token]) -> Option<Outline
         "outline" => apply_outline_shorthand(current, tokens),
         "outline-offset" => parse_length(tokens).map(|offset| current.with_offset(offset)),
         "outline-color" => parse_color(tokens).map(|color| current.with_color(color)),
-        "outline-width" => parse_outline_width(tokens).map(|width| current.with_width(width)),
+        "outline-width" => parse_line_width(tokens).map(|width| current.with_width(width)),
         "outline-style" => parse_outline_style(tokens).map(|style| current.with_style(style)),
         _ => None,
     }

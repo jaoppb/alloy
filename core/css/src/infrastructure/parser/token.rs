@@ -11,6 +11,15 @@ use core::fmt;
 
 use crate::domain::error::SourceSpan;
 
+/// Whether a numeric token was written as an integer — no fraction and no
+/// exponent (CSS Syntax L3 §4.3.12). `1.0` and `1e2` are numbers that are not
+/// integers, whatever their value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NumericType {
+    Integer,
+    Number,
+}
+
 /// One CSS token.
 ///
 /// `#[non_exhaustive]`: the unicode-range and `<!--` / `-->` tokens of the full
@@ -36,9 +45,9 @@ pub enum Token {
     /// A `url(` whose payload could not be read.
     BadUrl,
     /// A bare number — `0`, `1.5`, `-3e2`.
-    Number(f32),
+    Number(f32, NumericType),
     /// A number with a unit — `16px`, `1.2em`.
-    Dimension(f32, String),
+    Dimension(f32, NumericType, String),
     /// A number followed by `%`.
     Percentage(f32),
     /// Any other single character — `>`, `+`, `~`, `*`, `.`, `=`, `!`, `|`.
@@ -105,8 +114,11 @@ impl fmt::Display for Token {
             Self::Hash(name) => write!(formatter, "#{name}"),
             Self::QuotedString(text) => write!(formatter, "\"{text}\""),
             Self::Function(name) => write!(formatter, "{name}("),
-            Self::Number(value) => write!(formatter, "{value}"),
-            Self::Dimension(value, unit) => write!(formatter, "{value}{unit}"),
+            Self::Number(value, kind) => write_numeric(formatter, *value, *kind),
+            Self::Dimension(value, kind, unit) => {
+                write_numeric(formatter, *value, *kind)?;
+                formatter.write_str(unit)
+            }
             Self::Percentage(value) => write!(formatter, "{value}%"),
             Self::Delimiter(character) => write!(formatter, "{character}"),
             other => formatter.write_str(other.symbol()),
@@ -133,6 +145,16 @@ impl Token {
             _ => "",
         }
     }
+}
+
+/// `value` as it reads back with the same [`NumericType`]: a declaration's
+/// value is rebuilt from its tokens, and `1.0` must not come back as `1`.
+fn write_numeric(formatter: &mut fmt::Formatter<'_>, value: f32, kind: NumericType) -> fmt::Result {
+    write!(formatter, "{value}")?;
+    if kind == NumericType::Number && value.is_finite() && value.fract() == 0.0 {
+        formatter.write_str(".0")?;
+    }
+    Ok(())
 }
 
 /// A token and the position of its first character.

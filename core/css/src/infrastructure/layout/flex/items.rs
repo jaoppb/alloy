@@ -194,7 +194,7 @@ fn column_item<M: TextMeasurer>(
         }
     }
     let Some(measured) = answer else {
-        let input = column_input(flex_ctx, cross_width);
+        let input = measuring_input(flex_ctx, element, cross_width);
         return Ok(Step::Need(Request::Remembered(element.id, input)));
     };
     let declared = element.metrics.height();
@@ -228,6 +228,23 @@ fn content_height<M: TextMeasurer>(
     OwnBox::of(flex_ctx.context, element.node)
         .replaced_box(natural, natural, element.metrics.limits())
         .map_or_else(|| measured.natural_height(), ReplacedBox::height)
+}
+
+/// The input that measures a `column` item's content. A percentage basis of an
+/// indefinite main size is the content's, so the declared `height` is left out
+/// of it; a replaced box's content height comes from its resource instead.
+fn measuring_input<M>(
+    flex_ctx: FlexContext<'_, M>,
+    element: Element<'_>,
+    cross_width: Option<Au>,
+) -> BlockInput {
+    let input = column_input(flex_ctx, cross_width);
+    let basis = element.style().flex().basis();
+    let sized_by_content = basis != Sizing::Auto && main_length(flex_ctx, element, basis).is_none();
+    if sized_by_content && !element.node.is_replaced() {
+        return input.without_declared_height();
+    }
+    input
 }
 
 /// The input a `column` item is laid out with, before its height is forced.
