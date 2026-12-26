@@ -20,8 +20,8 @@
 use window::infrastructure::event_map::{map_cursor_icon, map_key_input, map_window_event};
 use window::infrastructure::keyboard::{KeyInput, KeyboardState, Repetition, map_key_state};
 use window::{
-    CursorIcon, FunctionKey, InputText, KeyCode, KeyState, LogicalKey, PointerButton, ScrollDelta,
-    ScrollOffset, SurfaceSize, WindowEvent,
+    CursorIcon, FunctionKey, InputText, KeyCode, KeyState, LogicalKey, Modifiers, PointerButton,
+    ScrollDelta, ScrollMovement, SurfaceSize, WindowEvent,
 };
 use winit::event::ElementState;
 use winit::keyboard::{Key, ModifiersState, NamedKey, PhysicalKey};
@@ -114,8 +114,8 @@ fn map_wheel(delta: winit::event::MouseScrollDelta) -> Option<WindowEvent> {
     map_window_event(event, &mut KeyboardState::default())
 }
 
-const fn offset(x: f64, y: f64) -> ScrollOffset {
-    ScrollOffset::new(x, y).unwrap()
+const fn offset(x: f64, y: f64) -> ScrollMovement {
+    ScrollMovement::new(x, y).unwrap()
 }
 
 const fn lines(x: f32, y: f32) -> winit::event::MouseScrollDelta {
@@ -133,7 +133,10 @@ const fn pixels(x: f64, y: f64) -> winit::event::MouseScrollDelta {
 fn a_line_delta_keeps_its_unit_and_is_positive_further_down_and_right() {
     assert_eq!(
         map_wheel(lines(1.0, -2.0)),
-        Some(WindowEvent::Scroll(ScrollDelta::Lines(offset(-1.0, 2.0))))
+        Some(WindowEvent::Scroll {
+            delta: ScrollDelta::Lines(offset(-1.0, 2.0)),
+            modifiers: Modifiers::NONE,
+        })
     );
 }
 
@@ -141,7 +144,10 @@ fn a_line_delta_keeps_its_unit_and_is_positive_further_down_and_right() {
 fn a_pixel_delta_keeps_its_unit_and_is_positive_further_down_and_right() {
     assert_eq!(
         map_wheel(pixels(3.0, -4.0)),
-        Some(WindowEvent::Scroll(ScrollDelta::Pixels(offset(-3.0, 4.0))))
+        Some(WindowEvent::Scroll {
+            delta: ScrollDelta::Pixels(offset(-3.0, 4.0)),
+            modifiers: Modifiers::NONE,
+        })
     );
 }
 
@@ -866,5 +872,26 @@ fn a_synthetic_modifier_press_still_tells_the_adapter_which_keys_are_down() {
     assert!(
         left_released.modifiers().shift(),
         "the synthetically pressed right Shift is down"
+    );
+}
+
+#[test]
+fn a_wheel_event_carries_the_held_modifiers_and_keeps_its_axes() {
+    let mut keyboard = KeyboardState::default();
+    keyboard.observe(&winit::event::WindowEvent::ModifiersChanged(
+        winit::keyboard::ModifiersState::SHIFT.into(),
+    ));
+    let wheel = winit::event::WindowEvent::MouseWheel {
+        device_id: winit::event::DeviceId::dummy(),
+        delta: lines(0.0, -1.0),
+        phase: winit::event::TouchPhase::Moved,
+    };
+
+    assert_eq!(
+        map_window_event(wheel, &mut keyboard),
+        Some(WindowEvent::Scroll {
+            delta: ScrollDelta::Lines(offset(0.0, 1.0)),
+            modifiers: Modifiers::NONE.with_shift(),
+        })
     );
 }

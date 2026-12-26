@@ -58,7 +58,7 @@ What this port _does_ have to defend against is **misuse ordering**, not hostile
 ### 3.1 Boundary aggregates (owned by `core/window`, `#[non_exhaustive]`, versioned)
 
 - Value objects: `WindowEvent` / `PointerButton`, `SurfaceSize` / `ScaleFactor` / `PhysicalPosition`, `FrameView`,
-  `WindowAttributes` / `WindowTitle` / `WindowId`, `CursorIcon`, `ScrollDelta` / `ScrollOffset`, and the keyboard
+  `WindowAttributes` / `WindowTitle` / `WindowId`, `CursorIcon`, `ScrollDelta` / `ScrollMovement`, and the keyboard
   vocabulary `KeyEvent` / `KeyState` / `LogicalKey` / `KeyCode` / `Modifiers` / `InputText` (`ADR-0027`: one event per
   key press, carrying meaning, position, text and modifiers; the adapter never decides shortcut versus typing).
 - `WindowError`, `#[non_exhaustive]`, one `thiserror` enum tagged with `WindowOperation` (`ADR-0011` item 4).
@@ -152,6 +152,7 @@ golden e2e test run against instead of a real display.
 | **3**   | `WindowEvent::TextInput` and `WindowEvent::ControlKey` added for the omnibox (#44). Landed after the freeze; this row backfills the note it lacked. | Handle the new variants or use a `_` arm. |
 | **4**   | One `WindowEvent::Key(KeyEvent)` per physical press (logical key, physical key, `text`, `Modifiers` incl. `alt_graph()`, `Pressed \| Repeated \| Released`); `TextInput` and `ControlKey` removed; `TextCommitted(InputText)` for input-method commits; `WindowSystem::set_title` and `set_cursor` added (`ADR-0027`, #112). | Migration note below. |
 | **5**   | `WindowEvent::Scroll` carries `ScrollDelta::Lines \| Pixels` with finite values, and the sign is reversed (#183). | Migration note below. |
+| **6**   | `WindowEvent::Scroll` carries the held `Modifiers`, and `ScrollOffset` is renamed `ScrollMovement` (#371). | Migration note below. |
 
 **`3 → 4` migration note** (no `ControlKey` alias; full detail in `docs/architecture/window-system-port-contract.md`
 §4):
@@ -172,3 +173,9 @@ golden e2e test run against instead of a real display.
 - The sign is reversed. Positive `y` is now further down the page and positive `x` further right, so a consumer adds the
   delta to its scroll offset.
 - The port defines no pixels-per-line value; a consumer chooses it.
+
+**`5 → 6` migration note.**
+
+- `Scroll(delta)` becomes `Scroll { delta, modifiers }`. A backend stamps the modifiers it holds at that moment and
+  leaves both axes as they are: turning Shift + wheel sideways is the consumer's rule.
+- `ScrollOffset` is `ScrollMovement`, with no alias.

@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::float_cmp)]
 
 use window::{
-    FrameView, KeyCode, PhysicalPosition, PointerButton, ScaleFactor, ScrollOffset, SurfaceSize,
+    FrameView, KeyCode, PhysicalPosition, PointerButton, ScaleFactor, ScrollMovement, SurfaceSize,
     WindowAttributes, WindowError, WindowEvent, WindowId, WindowOperation, WindowTitle,
 };
 
@@ -26,19 +26,19 @@ fn a_surface_size_round_trips_its_dimensions() {
     assert_eq!(size.pixel_count(), Some(480_000));
 }
 
-// ---- ScrollOffset ----
+// ---- ScrollMovement ----
 
 #[test]
 fn a_scroll_offset_refuses_a_non_finite_axis() {
     for hostile in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        assert_eq!(ScrollOffset::new(hostile, 0.0), None, "x = {hostile}");
-        assert_eq!(ScrollOffset::new(0.0, hostile), None, "y = {hostile}");
+        assert_eq!(ScrollMovement::new(hostile, 0.0), None, "x = {hostile}");
+        assert_eq!(ScrollMovement::new(0.0, hostile), None, "y = {hostile}");
     }
 }
 
 #[test]
 fn a_scroll_offset_round_trips_signed_values() {
-    let offset = ScrollOffset::new(-1.5, 2.0).expect("finite values are valid");
+    let offset = ScrollMovement::new(-1.5, 2.0).expect("finite values are valid");
 
     assert_eq!((offset.x(), offset.y()), (-1.5, 2.0));
 }
