@@ -259,7 +259,7 @@ pub fn parse_overflow_wrap(tokens: &[Token]) -> Option<OverflowWrap> {
     }
 }
 
-/// Parses `word-break`: `normal`, `break-all`, `keep-all`.
+/// Parses `word-break`: `normal`, `break-all`, `keep-all`, `break-word`.
 #[must_use]
 pub fn parse_word_break(tokens: &[Token]) -> Option<WordBreak> {
     match tokens {
@@ -267,6 +267,7 @@ pub fn parse_word_break(tokens: &[Token]) -> Option<WordBreak> {
             "normal" => Some(WordBreak::Normal),
             "break-all" => Some(WordBreak::BreakAll),
             "keep-all" => Some(WordBreak::KeepAll),
+            "break-word" => Some(WordBreak::BreakWord),
             _ => None,
         },
         _ => None,

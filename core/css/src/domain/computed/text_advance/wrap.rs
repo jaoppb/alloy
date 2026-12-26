@@ -48,6 +48,9 @@ pub enum WordBreak {
     BreakAll,
     /// Word breaks are forbidden for CJK text.
     KeepAll,
+    /// The legacy `break-word`: `normal`, with `overflow-wrap: anywhere`
+    /// whatever `overflow-wrap` says (CSS Text L3 §5.3).
+    BreakWord,
 }
 
 impl WordBreak {
@@ -62,6 +65,7 @@ impl WordBreak {
             Self::Normal => "normal",
             Self::BreakAll => "break-all",
             Self::KeepAll => "keep-all",
+            Self::BreakWord => "break-word",
         }
     }
 }

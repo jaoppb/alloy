@@ -3,21 +3,20 @@
 
 use std::rc::Rc;
 
-use graphics::{Au, FontId, FontSize, GlyphId};
+use graphics::{Au, FaceMetrics, FontId, FontSize, GlyphId};
 
+use super::breaking::Join;
 use super::extent::Extent;
-use super::spacing::{NO_BREAK_SPACE, Spacing};
-use crate::domain::computed::inline_style::WhiteSpace;
+use super::spacing::Slice;
 use crate::domain::dom_snapshot::SnapshotId;
-use crate::domain::text::ShapedText;
 
 /// What a piece of segmented text is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PieceKind {
-    /// Ink: a word, or a whole preserved line under `white-space: pre`.
+    /// Ink: a word, or the part of one a line may break after.
     Word,
-    /// A single space between two words — a soft wrap opportunity.
-    Space,
+    /// Spaces: one collapsed space, or a preserved run of them.
+    Space { collapsible: bool },
     /// A `\n` under `white-space: pre` or a `<br>` — a mandatory break.
     Break,
     /// An atomic inline (`inline-block`): placed like a word, never split.
@@ -114,6 +113,16 @@ impl PieceGlyph {
     pub(super) const fn gaps_before(self) -> i32 {
         self.gaps_before
     }
+
+    /// This glyph as a later piece of its word holds it: moved `shift`, with
+    /// the `gaps` of the pieces before no longer counted.
+    pub(super) const fn rebased(self, shift: Au, gaps: i32) -> Self {
+        Self {
+            offset: self.offset.saturating_add(shift),
+            gaps_before: self.gaps_before.saturating_sub(gaps),
+            ..self
+        }
+    }
 }
 
 /// One measured piece of an inline run, with the text it draws — `None` for
@@ -128,7 +137,8 @@ pub(super) struct Piece {
     /// What the piece asks of its line box's height; `None` for a mark, which
     /// asks nothing.
     pub(super) line: Option<Extent>,
-    pub(super) white_space: WhiteSpace,
+    /// Whether a line may break before it.
+    pub(super) join: Join,
     pub(super) text: Option<Rc<str>>,
     pub(super) glyphs: Rc<[PieceGlyph]>,
     /// The places justification may widen: the space itself, or each no-break
@@ -137,19 +147,14 @@ pub(super) struct Piece {
 }
 
 impl Piece {
-    /// A piece that draws nothing.
-    pub(super) fn blank(
-        node: SnapshotId,
-        kind: PieceKind,
-        metrics: Metrics,
-        white_space: WhiteSpace,
-    ) -> Self {
+    /// A piece that draws nothing, held to what precedes it.
+    pub(super) fn blank(node: SnapshotId, kind: PieceKind, metrics: Metrics) -> Self {
         Self {
             node,
             kind,
             metrics,
             line: None,
-            white_space,
+            join: Join::Held,
             text: None,
             glyphs: Rc::from([]),
             gaps: 0,
@@ -164,33 +169,24 @@ impl Piece {
         }
     }
 
-    /// This piece drawing `text` with the glyphs of `shaped`, spaced: as wide
-    /// as the pen goes, as tall as the face of the first run.
-    pub(super) fn drawing(self, text: &str, shaped: &ShapedText, spacing: Spacing) -> Self {
-        let spaced = spacing.place(text, shaped);
-        let face = shaped.metrics();
+    /// This piece with `join` before it.
+    pub(super) fn joined(self, join: Join) -> Self {
+        Self { join, ..self }
+    }
+
+    /// This piece drawing `text` as `slice` places it: as wide as the pen
+    /// goes, as tall as `face`.
+    pub(super) fn drawing(self, text: &str, slice: Slice, face: FaceMetrics) -> Self {
         let gaps = match self.kind {
-            PieceKind::Space => 1,
-            _ => spaced.no_break_spaces,
+            PieceKind::Space { .. } => i32::try_from(text.len()).unwrap_or(i32::MAX),
+            _ => slice.no_break_spaces,
         };
         Self {
-            metrics: Metrics::new(spaced.width, face.ascent(), face.descent()),
+            metrics: Metrics::new(slice.width, face.ascent(), face.descent()),
             text: Some(Rc::from(text)),
-            glyphs: Rc::from(spaced.glyphs),
+            glyphs: Rc::from(slice.glyphs),
             gaps,
             ..self
         }
-    }
-
-    /// Whether this piece and `next`, with no space between them, share a
-    /// line: two stretches of one word do, past a hyphen they need not, and a
-    /// box beside them stays only when a no-break space holds it.
-    pub(super) fn holds(&self, next: &Self) -> bool {
-        let before = self.text.as_deref().unwrap_or_default();
-        let after = next.text.as_deref().unwrap_or_default();
-        if before.ends_with(NO_BREAK_SPACE) || after.starts_with(NO_BREAK_SPACE) {
-            return true;
-        }
-        self.kind == PieceKind::Word && next.kind == PieceKind::Word && !before.ends_with('-')
     }
 }

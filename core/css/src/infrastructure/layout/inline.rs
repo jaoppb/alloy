@@ -1,8 +1,8 @@
 //! The inline formatting context (v0.5 B4, step 2).
 //!
-//! A run of inline-level boxes becomes a stack of **line boxes**: the text is
-//! white-space-processed (CSS Text L3 §4.1.1), segmented into words and break
-//! opportunities, measured **through the [`crate::TextMeasurer`] port** — no
+//! A run of inline-level boxes becomes a stack of **line boxes**: its text is
+//! white-space-processed as a whole (CSS Text L3 §4.1.1), cut at its Unicode
+//! break opportunities, measured **through the [`crate::TextMeasurer`] port** — no
 //! font type is named here — filled greedily into lines, and each line is then
 //! aligned by `text-align` (CSS Text L3 §7.3).
 //!
@@ -30,6 +30,7 @@ use graphics::Au;
 
 use crate::application::ports::TextMeasurer;
 use crate::domain::computed::inline_style::TextAlign;
+use crate::domain::computed::style::ComputedStyle;
 use crate::domain::dom_snapshot::SnapshotId;
 use crate::domain::error::CssError;
 use crate::domain::list_marker::MarkerKind;
@@ -58,6 +59,11 @@ pub struct InlineFlow {
     run: Run,
     /// The atomic inline asked for and not yet answered.
     asked: Option<(SnapshotId, Option<Extent>)>,
+    /// The boxes holding the node being walked, the run's container first.
+    path: Vec<SnapshotId>,
+    /// How high up `path` the walk has been since the last content: what that
+    /// content and the next share ends there.
+    shared_depth: usize,
 }
 
 /// One node still to walk: what it is laid out with, and what the inline boxes
@@ -67,6 +73,8 @@ struct Pending {
     node: SnapshotId,
     input: BlockInput,
     around: Option<Extent>,
+    /// How many boxes hold the node, the run's container included.
+    depth: usize,
 }
 
 impl InlineFlow {
@@ -79,7 +87,30 @@ impl InlineFlow {
             align,
             run: Run::new(),
             asked: None,
+            path: Vec::new(),
+            shared_depth: 0,
         }
+    }
+
+    /// Records that the walk reached `pending`.
+    fn reach(&mut self, pending: Pending) {
+        self.path.truncate(pending.depth);
+        self.shared_depth = self.shared_depth.min(pending.depth);
+        self.path.push(pending.node);
+    }
+
+    /// The rules of the nearest element holding both the content being added
+    /// and the content before it; content is then behind the walk.
+    fn take_shared<M: TextMeasurer>(
+        &mut self,
+        context: &LayoutContext<'_, M>,
+    ) -> Result<Rules, CssError> {
+        let index = self.shared_depth.saturating_sub(1);
+        self.shared_depth = usize::MAX;
+        let Some(&shared) = self.path.get(index) else {
+            return Ok(Rules::of(&ComputedStyle::initial()));
+        };
+        Ok(Rules::of(context.node(shared)?.style()))
     }
 
     /// Walks the run until it meets an atomic inline to be laid out, or ends.
@@ -89,7 +120,14 @@ impl InlineFlow {
         answer: Option<BlockResult>,
     ) -> Result<Step<ContentFlow>, CssError> {
         if let (Some((node_id, around)), Some(result)) = (self.asked.take(), answer) {
-            push_atom(context.node(node_id)?, result, around, &mut self.run);
+            let shared = self.take_shared(context)?;
+            push_atom(
+                context.node(node_id)?,
+                result,
+                around,
+                shared,
+                &mut self.run,
+            );
         }
         loop {
             let Some(pending) = self.pending.pop() else {
@@ -116,7 +154,8 @@ impl InlineFlow {
                 if self.start_next_item() {
                     continue;
                 }
-                return Ok(Step::Done(run_widths(&self.run.pieces, &self.run.narrow)));
+                let pieces = pieces_of(context, &self.run.entries)?;
+                return Ok(Step::Done(run_widths(&pieces, &self.run.narrow)));
             };
             if let Some(input) = collect(context, pending, self)? {
                 let node_id = pending.node;
@@ -125,7 +164,9 @@ impl InlineFlow {
                     let font_size = input.parent_font_size();
                     return Ok(Step::Need(Request::Widths(node_id, font_size)));
                 };
-                push_measured_atom(context.node(node_id)?, widths.outer(), &mut self.run);
+                let shared = self.take_shared(context)?;
+                let node = context.node(node_id)?;
+                push_measured_atom(node, widths.outer(), shared, &mut self.run);
             }
         }
     }
@@ -140,6 +181,7 @@ impl InlineFlow {
             node: item.node(),
             input: self.input,
             around: None,
+            depth: 1,
         });
         true
     }
@@ -151,7 +193,8 @@ impl InlineFlow {
         let run = core::mem::replace(&mut self.run, Run::new());
         let strut = self.strut(context)?;
         let width = self.input.containing_width();
-        let placements = place_run(&run.pieces, width, self.align, strut);
+        let pieces = pieces_of(context, &run.entries)?;
+        let placements = place_run(&pieces, width, self.align, strut);
         let marks_only = placements.holds_marks_only();
         let mut emitter = Emitter::new(context, &placements, run.atoms);
         for item in &self.items {
@@ -194,9 +237,8 @@ pub fn layout_own_text<M: TextMeasurer>(
 ) -> Result<ContentFlow, CssError> {
     let styled = context.node(node_id)?;
     let setting = Setting::of(context, styled.style(), input.parent_font_size(), None);
-    let mut pieces = Vec::new();
-    collect_text(context, styled, &setting, &mut pieces)?;
     let strut = setting.strut(context, node_id)?;
+    let pieces = own_pieces(context, styled, setting)?;
     let placements = place_run(&pieces, input.containing_width(), align, Some(strut));
     let mut emitter = Emitter::new(context, &placements, Atoms::new());
     emitter.emit_box(styled)?;
@@ -237,11 +279,11 @@ fn place_run(
 
 // ---- collection and white-space processing --------------------------------
 
-/// What collecting a run produced: its measured pieces in document order, and
-/// the laid-out atomic inlines some of those pieces stand for; with where the
-/// walk of the item being collected stands against that item's stretch.
+/// What collecting a run produced: its content in document order, and the
+/// laid-out atomic inlines some of it stands for; with where the walk of the
+/// item being collected stands against that item's stretch.
 struct Run {
-    pieces: Vec<Piece>,
+    entries: Vec<Entry>,
     atoms: Atoms,
     walk: Walk,
     /// The min-content width of each atomic inline, when measuring.
@@ -251,7 +293,7 @@ struct Run {
 impl Run {
     const fn new() -> Self {
         Self {
-            pieces: Vec::new(),
+            entries: Vec::new(),
             atoms: Atoms::new(),
             walk: Walk::unbounded(),
             narrow: BTreeMap::new(),
@@ -281,14 +323,13 @@ impl Atoms {
     }
 }
 
-/// Visits one inline-level node, appending its measured pieces; its children
-/// are queued, so the run is walked in document order. An inline box
-/// contributes nothing itself; its descendants do. An atomic inline
-/// contributes one piece for its whole box — its input is returned, for the
-/// caller to have it laid out — and a `display: none` node contributes nothing
-/// at all. A block-level descendant is never walked into: it only moves the
-/// walk across the item's stretch, and only content inside that stretch is
-/// kept.
+/// Visits one inline-level node, appending its content; its children are
+/// queued, so the run is walked in document order. An inline box contributes
+/// nothing itself; its descendants do. An atomic inline contributes one entry
+/// for its whole box — its input is returned, for the caller to have it laid
+/// out — and a `display: none` node contributes nothing at all. A block-level
+/// descendant is never walked into: it only moves the walk across the item's
+/// stretch, and only content inside that stretch is kept.
 fn collect<M: TextMeasurer>(
     context: &LayoutContext<'_, M>,
     pending: Pending,
@@ -298,10 +339,10 @@ fn collect<M: TextMeasurer>(
         node: node_id,
         input,
         around,
+        depth,
     } = pending;
-    let run = &mut flow.run;
     let styled = context.node(node_id)?;
-    if styled.is_foreign_descendant() || run.walk.is_done() {
+    if styled.is_foreign_descendant() || flow.run.walk.is_done() {
         return Ok(None);
     }
     let style = styled.style();
@@ -310,34 +351,64 @@ fn collect<M: TextMeasurer>(
         return Ok(None);
     }
     if !display.is_inline_level() {
-        run.walk.cross(node_id);
+        flow.run.walk.cross(node_id);
         return Ok(None);
     }
+    flow.reach(pending);
     if let Some(MarkerKind::Shape(shape)) = styled.marker() {
-        if run.walk.takes_content() {
+        if flow.run.walk.takes_content() {
             let font_size = input.parent_font_size();
-            push_atom(styled, shape_atom(node_id, shape, font_size), around, run);
+            let shared = flow.take_shared(context)?;
+            let atom = shape_atom(node_id, shape, font_size);
+            push_atom(styled, atom, around, shared, &mut flow.run);
         }
         return Ok(None);
     }
     if styled.is_atomic_inline() {
-        return Ok(run.walk.takes_content().then_some(input));
+        return Ok(flow.run.walk.takes_content().then_some(input));
     }
     let font_size = box_model::font_size_of(style, context.fonts(input.parent_font_size()));
     let setting = Setting::of(context, style, font_size, around);
     if styled.role().is_line_break() {
-        return collect_line_break(context, styled, &setting, run).map(|()| None);
+        if flow.run.walk.takes_content() {
+            flow.run.entries.push(Entry::Break(node_id, setting));
+        }
+        return Ok(None);
     }
     if styled.text().is_none() {
-        let around = collect_box(context, styled, &setting, run)?;
+        let around = collect_box(context, styled, &setting, &mut flow.run)?;
         let input = input.with_parent_font_size(font_size);
-        queue_children(styled, input, around, flow);
+        queue_children(styled, input, around, depth, flow);
         return Ok(None);
     }
-    if !run.walk.takes_content() {
+    if !flow.run.walk.takes_content() {
         return Ok(None);
     }
-    collect_text(context, styled, &setting, &mut run.pieces).map(|()| None)
+    let shared = flow.take_shared(context)?;
+    let entry = text_entry(styled, setting, shared);
+    flow.run.entries.push(entry);
+    Ok(None)
+}
+
+const fn text_entry(styled: &StyledNode, setting: Setting, shared: Rules) -> Entry {
+    let style = styled.style();
+    Entry::Text(TextEntry {
+        node: styled.node(),
+        setting,
+        white_space: style.white_space(),
+        rules: Rules::of(style),
+        shared,
+    })
+}
+
+/// The measured pieces of the text `styled` holds itself.
+fn own_pieces<M: TextMeasurer>(
+    context: &LayoutContext<'_, M>,
+    styled: &StyledNode,
+    setting: Setting,
+) -> Result<Vec<Piece>, CssError> {
+    let shared = Rules::of(styled.style());
+    pieces_of(context, &[text_entry(styled, setting, shared)])
 }
 
 /// An inline box itself: a mark when it holds nothing, else what its content
@@ -353,7 +424,7 @@ fn collect_box<M: TextMeasurer>(
         return setting.strut(context, styled.node()).map(Some);
     }
     if run.walk.takes_content() {
-        run.pieces.push(mark(styled));
+        run.entries.push(Entry::Mark(mark(styled)));
     }
     Ok(None)
 }
@@ -364,8 +435,13 @@ fn has_content<M: TextMeasurer>(
     styled: &StyledNode,
 ) -> Result<bool, CssError> {
     for child in styled.children().iter() {
-        let text = context.node(child)?.text();
-        if text.is_none_or(|run| !run.as_str().chars().all(is_collapsible)) {
+        let node = context.node(child)?;
+        let preserves = !node.style().white_space().collapses_spaces();
+        let shows = node.text().is_none_or(|run| {
+            let text = run.as_str();
+            preserves && !text.is_empty() || !text.chars().all(is_collapsible)
+        });
+        if shows {
             return Ok(true);
         }
     }
@@ -373,45 +449,50 @@ fn has_content<M: TextMeasurer>(
 }
 
 fn mark(styled: &StyledNode) -> Piece {
-    let white_space = styled.style().white_space();
-    Piece::blank(styled.node(), PieceKind::Mark, Metrics::ZERO, white_space)
+    Piece::blank(styled.node(), PieceKind::Mark, Metrics::ZERO)
 }
 
 fn queue_children(
     styled: &StyledNode,
     input: BlockInput,
     around: Option<Extent>,
+    depth: usize,
     flow: &mut InlineFlow,
 ) {
     let children = styled.children().iter().map(|node| Pending {
         node,
         input,
         around,
+        depth: depth.saturating_add(1),
     });
     push_reversed(&mut flow.pending, children);
 }
 
 /// Keeps a laid-out atomic inline as one piece its margin box wide and tall,
 /// with its baseline on its bottom margin edge.
-fn push_atom(styled: &StyledNode, result: BlockResult, around: Option<Extent>, run: &mut Run) {
+fn push_atom(
+    styled: &StyledNode,
+    result: BlockResult,
+    around: Option<Extent>,
+    shared: Rules,
+    run: &mut Run,
+) {
     let node_id = styled.node();
     let metrics = Metrics::on_baseline(result.outer_width(), result.outer_height());
-    let white_space = styled.style().white_space();
     let line = Extent::on_baseline(result.outer_height()).holding(around);
-    let piece = Piece::blank(node_id, PieceKind::Atomic, metrics, white_space);
-    run.pieces.push(piece.reaching(line));
+    let piece = Piece::blank(node_id, PieceKind::Atomic, metrics);
+    run.entries.push(Entry::Atom(piece.reaching(line), shared));
     run.atoms.insert(node_id, result);
 }
 
 /// An atomic inline measured but not laid out: its piece is as wide as its
 /// max-content margin box.
-fn push_measured_atom(styled: &StyledNode, widths: Span, run: &mut Run) {
+fn push_measured_atom(styled: &StyledNode, widths: Span, shared: Rules, run: &mut Run) {
     let node = styled.node();
     run.narrow.insert(node, widths.min);
     let metrics = Metrics::on_baseline(widths.max, Au::ZERO);
-    let white_space = styled.style().white_space();
-    let piece = Piece::blank(node, PieceKind::Atomic, metrics, white_space);
-    run.pieces.push(piece);
+    let piece = Piece::blank(node, PieceKind::Atomic, metrics);
+    run.entries.push(Entry::Atom(piece, shared));
 }
 
 /// The widest line of `pieces` when none has to wrap, and when every one wraps
@@ -424,19 +505,29 @@ fn run_widths(pieces: &[Piece], narrow: &BTreeMap<SnapshotId, Au>) -> Span {
             if let Some(width) = narrow.get(&piece.node) {
                 piece.metrics = Metrics::on_baseline(*width, Au::ZERO);
             }
+            piece.join = match piece.join {
+                Join::Emergency {
+                    in_min_content: true,
+                } => Join::Soft,
+                Join::Emergency {
+                    in_min_content: false,
+                } => Join::Held,
+                other => other,
+            };
             piece
         })
         .collect();
+    let widest = |lines: Vec<Line>, width: fn(&Line) -> Au| {
+        lines
+            .iter()
+            .fold(Au::ZERO, |widest, line| widest.larger(width(line)))
+    };
     Span {
-        min: widest_line(&narrowed, Au::ZERO),
-        max: widest_line(pieces, Au::from_raw(i32::MAX)),
+        min: widest(fill_lines(&narrowed, Au::ZERO), |line| line.width),
+        max: widest(fill_lines(pieces, Au::from_raw(i32::MAX)), |line| {
+            line.full_width
+        }),
     }
-}
-
-fn widest_line(pieces: &[Piece], limit: Au) -> Au {
-    fill_lines(pieces, limit)
-        .iter()
-        .fold(Au::ZERO, |widest, line| widest.larger(line.width))
 }
 
 /// The intrinsic widths of the text a childless node carries itself.
@@ -447,15 +538,15 @@ pub fn own_text_widths<M: TextMeasurer>(
 ) -> Result<Span, CssError> {
     let styled = context.node(node_id)?;
     let setting = Setting::of(context, styled.style(), font_size, None);
-    let mut pieces = Vec::new();
-    collect_text(context, styled, &setting, &mut pieces)?;
+    let pieces = own_pieces(context, styled, setting)?;
     Ok(run_widths(&pieces, &BTreeMap::new()))
 }
 
 // ---- fragment emission ----------------------------------------------------
 
-mod cluster;
+mod breaking;
 mod emit;
+mod entry;
 mod extent;
 mod fill;
 mod justify;
@@ -466,12 +557,14 @@ mod spacing;
 mod split;
 mod text_item;
 
+use breaking::{Join, Rules};
 use emit::Emitter;
+use entry::{Entry, TextEntry};
 use extent::Extent;
-use fill::fill_lines;
+use fill::{Line, fill_lines};
 use piece::{Metrics, Piece, PieceKind};
 use place::{Placed, Placements, place};
-use segment::{Setting, collect_line_break, collect_text, is_collapsible};
+use segment::{Setting, is_collapsible, pieces_of};
 pub use split::{InlineItem, block_descendants};
 use split::{Walk, push_reversed};
 pub use text_item::TextSequence;

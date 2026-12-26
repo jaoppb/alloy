@@ -1,7 +1,13 @@
 //! Line filling: measured pieces into line boxes, greedily.
+//!
+//! The pieces are first grouped into **units**, what may not be split at a
+//! soft wrap opportunity; a unit goes on the line that has room for it. One
+//! that no line has room for is split at its emergency breaks, if it has any,
+//! and else overflows.
 
 use graphics::Au;
 
+use super::breaking::Join;
 use super::extent::Extent;
 use super::piece::{Piece, PieceKind};
 
@@ -10,7 +16,7 @@ use super::piece::{Piece, PieceKind};
 enum LineEnd {
     /// The next piece did not fit, or the run ran out.
     Wrapped,
-    /// A `\n` under `white-space: pre` or a `<br>` closed it.
+    /// A preserved `\n` or a `<br>` closed it.
     Forced,
 }
 
@@ -18,7 +24,11 @@ enum LineEnd {
 /// ended.
 pub(super) struct Line {
     pub(super) pieces: Vec<Piece>,
+    /// How wide what alignment and justification see is: the line without the
+    /// preserved spaces that hang at its end.
     pub(super) width: Au,
+    /// How wide every piece is, those spaces included.
+    pub(super) full_width: Au,
     /// What its pieces ask of its height; `None` while it holds only marks.
     pub(super) extent: Option<Extent>,
     end: LineEnd,
@@ -29,13 +39,10 @@ impl Line {
         Self {
             pieces: Vec::new(),
             width: Au::ZERO,
+            full_width: Au::ZERO,
             extent: None,
             end: LineEnd::Wrapped,
         }
-    }
-
-    const fn end_at_forced_break(&mut self) {
-        self.end = LineEnd::Forced;
     }
 
     /// Whether a mandatory break closed this line — such a line is never
@@ -45,8 +52,7 @@ impl Line {
     }
 
     fn push(&mut self, piece: Piece) {
-        let metrics = piece.metrics;
-        self.width = self.width.saturating_add(metrics.width());
+        self.full_width = self.full_width.saturating_add(piece.metrics.width());
         self.raise(piece.line);
         self.pieces.push(piece);
     }
@@ -55,173 +61,194 @@ impl Line {
         self.extent = line.map(|line| line.holding(self.extent)).or(self.extent);
     }
 
-    const fn is_empty(&self) -> bool {
-        self.pieces.is_empty()
+    /// Whether anything but marks is on the line.
+    fn has_content(&self) -> bool {
+        self.pieces
+            .iter()
+            .any(|piece| piece.kind != PieceKind::Mark)
+    }
+
+    /// How many pieces the line holds up to its hanging spaces.
+    pub(super) fn standing(&self) -> usize {
+        standing(&self.pieces)
     }
 
     /// How many places `text-align: justify` may widen on this line.
     pub(super) fn gap_count(&self) -> i32 {
         self.pieces
             .iter()
+            .take(self.standing())
             .fold(0, |count, piece| count.saturating_add(piece.gaps))
     }
 }
 
-/// Greedy line breaking: a word that does not fit opens a new line, and the
-/// space that would have preceded it is dropped. Pieces that hold each other
-/// ([`Piece::holds`]) are placed together. A word wider than the whole line
-/// overflows rather than being split — there is no hyphenation here.
+/// How many of `pieces` come before the spaces and marks that end them.
+fn standing(pieces: &[Piece]) -> usize {
+    let trailing = pieces
+        .iter()
+        .rev()
+        .take_while(|piece| matches!(piece.kind, PieceKind::Space { .. } | PieceKind::Mark))
+        .count();
+    pieces.len().saturating_sub(trailing)
+}
+
+fn width_of(pieces: &[Piece]) -> Au {
+    pieces.iter().fold(Au::ZERO, |width, piece| {
+        width.saturating_add(piece.metrics.width())
+    })
+}
+
+/// Greedy line breaking: a unit that does not fit opens a new line, and the
+/// collapsible space that then ends or starts a line is dropped.
 pub(super) fn fill_lines(pieces: &[Piece], limit: Au) -> Vec<Line> {
-    let mut filler = LineFiller::new(limit);
+    let mut filler = LineFiller {
+        lines: Vec::new(),
+        current: Line::new(),
+        limit,
+    };
+    let mut unit = Vec::new();
+    // Marks wait for the piece that follows them, so each sits on its line.
+    let mut marks = Vec::new();
     for piece in pieces {
-        filler.absorb(piece.clone());
+        match piece.kind {
+            PieceKind::Break => {
+                filler.place(&mut unit);
+                filler.force_break(piece.clone(), &mut marks);
+            }
+            PieceKind::Mark => marks.push(piece.clone()),
+            _ => {
+                if piece.join == Join::Soft {
+                    filler.place(&mut unit);
+                }
+                unit.append(&mut marks);
+                unit.push(piece.clone());
+            }
+        }
     }
-    filler.finish()
+    filler.place(&mut unit);
+    filler.finish(marks)
 }
 
 struct LineFiller {
     lines: Vec<Line>,
     current: Line,
-    pending_space: Option<Piece>,
-    /// Pieces that go on one line together, not yet placed.
-    unit: Vec<Piece>,
-    /// Marks waiting for the piece that follows them, so each sits on its line.
-    marks: Vec<Piece>,
     limit: Au,
 }
 
 impl LineFiller {
-    const fn new(limit: Au) -> Self {
-        Self {
-            lines: Vec::new(),
-            current: Line::new(),
-            pending_space: None,
-            unit: Vec::new(),
-            marks: Vec::new(),
-            limit,
-        }
+    fn has_room_for(&self, unit: &[Piece]) -> bool {
+        let standing = unit.get(..standing(unit)).unwrap_or_default();
+        self.current.full_width.saturating_add(width_of(standing)) <= self.limit
     }
 
-    fn absorb(&mut self, piece: Piece) {
-        match piece.kind {
-            PieceKind::Break => self.force_break(piece),
-            PieceKind::Space => self.hold_space(piece),
-            PieceKind::Word | PieceKind::Atomic => self.join_unit(piece),
-            PieceKind::Mark => self.marks.push(piece),
-        }
-    }
-
-    fn join_unit(&mut self, piece: Piece) {
-        let last = self
-            .unit
-            .iter()
-            .rev()
-            .find(|held| held.kind != PieceKind::Mark);
-        if last.is_some_and(|last| !last.holds(&piece)) {
-            self.place_unit();
-        }
-        self.unit.append(&mut self.marks);
-        self.unit.push(piece);
-    }
-
-    fn force_break(&mut self, piece: Piece) {
-        self.place_unit();
-        self.pending_space = None;
-        self.absorb_break(piece);
-        self.flush_marks();
-        self.current.end_at_forced_break();
-        self.close();
-    }
-
-    /// A `\n` or a `<br>` counts towards its line's height, and on an
-    /// otherwise empty line it is what occupies it.
-    fn absorb_break(&mut self, piece: Piece) {
-        if !self.current.is_empty() {
-            return self.current.raise(piece.line);
-        }
-        self.current.push(piece);
-    }
-
-    /// Of spaces that meet, the first is the one kept (CSS Text L3 §4.1.1).
-    fn hold_space(&mut self, piece: Piece) {
-        self.place_unit();
-        if self.current.is_empty() || self.pending_space.is_some() {
+    /// Puts `unit` on the line that takes it, emptying it.
+    fn place(&mut self, unit: &mut Vec<Piece>) {
+        if unit.is_empty() {
             return;
         }
-        self.pending_space = Some(piece);
-    }
-
-    fn place_unit(&mut self) {
-        if self.unit.is_empty() {
-            return;
-        }
-        if self.overflows() {
-            self.pending_space = None;
+        if self.current.has_content() && !self.has_room_for(unit) {
             self.close();
         }
-        self.flush_pending_space();
-        for piece in core::mem::take(&mut self.unit) {
+        let unit = core::mem::take(unit);
+        if self.has_room_for(&unit) {
+            return self.push_all(unit);
+        }
+        let mut part = Vec::new();
+        for piece in unit {
+            if matches!(piece.join, Join::Emergency { .. }) {
+                self.place_part(core::mem::take(&mut part));
+            }
+            part.push(piece);
+        }
+        self.place_part(part);
+    }
+
+    /// One stretch between two emergency breaks: each line takes at least one.
+    fn place_part(&mut self, part: Vec<Piece>) {
+        if self.current.has_content() && !self.has_room_for(&part) {
+            self.close();
+        }
+        self.push_all(part);
+    }
+
+    fn push_all(&mut self, pieces: Vec<Piece>) {
+        for piece in pieces {
+            let collapsible = piece.kind == PieceKind::Space { collapsible: true };
+            if collapsible && !self.current.has_content() {
+                continue;
+            }
             self.current.push(piece);
         }
     }
 
-    fn flush_marks(&mut self) {
-        for mark in core::mem::take(&mut self.marks) {
+    /// A `\n` or a `<br>` counts towards its line's height, and on an
+    /// otherwise empty line it is what occupies it.
+    fn force_break(&mut self, piece: Piece, marks: &mut Vec<Piece>) {
+        self.trim();
+        if self.current.has_content() {
+            self.current.raise(piece.line);
+        } else {
+            self.current.push(piece);
+        }
+        for mark in marks.drain(..) {
             self.current.push(mark);
         }
+        self.current.end = LineEnd::Forced;
+        self.close();
+    }
+
+    /// Drops the collapsible spaces the current line ends in.
+    fn trim(&mut self) {
+        let pieces = &mut self.current.pieces;
+        let kept = standing(pieces);
+        let mut tail = pieces.split_off(kept);
+        let before = tail.len();
+        tail.retain(|piece| piece.kind != PieceKind::Space { collapsible: true });
+        let trimmed = tail.len() != before;
+        pieces.append(&mut tail);
+        if trimmed {
+            self.remeasure();
+        }
+    }
+
+    fn remeasure(&mut self) {
+        let pieces = core::mem::take(&mut self.current).pieces;
+        for piece in pieces {
+            self.current.push(piece);
+        }
+    }
+
+    fn close(&mut self) {
+        self.trim();
+        let mut finished = core::mem::take(&mut self.current);
+        let standing = finished.pieces.get(..finished.standing());
+        finished.width = width_of(standing.unwrap_or_default());
+        self.lines.push(finished);
     }
 
     /// Marks after the last content stay on its line; a run of marks alone
     /// makes one line with no height.
-    fn flush_trailing_marks(&mut self) {
-        if !self.current.is_empty() {
-            return self.flush_marks();
+    fn finish(mut self, marks: Vec<Piece>) -> Vec<Line> {
+        if !self.current.has_content() && !self.current.pieces.is_empty() {
+            self.current = Line::new();
         }
-        let Some(last) = self.lines.last_mut() else {
-            return self.flush_marks();
+        let target = if self.current.has_content() || self.lines.is_empty() {
+            &mut self.current
+        } else {
+            self.lines.last_mut().unwrap_or(&mut self.current)
         };
-        for mark in core::mem::take(&mut self.marks) {
-            last.push(mark);
+        for mark in marks {
+            target.push(mark);
         }
-    }
-
-    fn overflows(&self) -> bool {
-        let first = self.unit.iter().find(|held| held.kind != PieceKind::Mark);
-        let wraps = first.is_some_and(|piece| piece.white_space.allows_soft_wrap());
-        if self.current.is_empty() || !wraps {
-            return false;
-        }
-        let start = self.current.width.saturating_add(self.pending_width());
-        let candidate = self.unit.iter().fold(start, |width, piece| {
-            width.saturating_add(piece.metrics.width())
-        });
-        candidate > self.limit
-    }
-
-    fn pending_width(&self) -> Au {
-        self.pending_space
-            .as_ref()
-            .map_or(Au::ZERO, |space| space.metrics.width())
-    }
-
-    fn flush_pending_space(&mut self) {
-        let Some(space) = self.pending_space.take() else {
-            return;
-        };
-        self.current.push(space);
-    }
-
-    fn close(&mut self) {
-        let finished = core::mem::replace(&mut self.current, Line::new());
-        self.lines.push(finished);
-    }
-
-    fn finish(mut self) -> Vec<Line> {
-        self.place_unit();
-        self.flush_trailing_marks();
-        if !self.current.is_empty() {
+        if !self.current.pieces.is_empty() {
             self.close();
         }
         self.lines
+    }
+}
+
+impl Default for Line {
+    fn default() -> Self {
+        Self::new()
     }
 }

@@ -1,57 +1,28 @@
-//! Segmentation: the text of an inline run, white space processed (CSS Text L3
-//! §4.1.1), cut into words, spaces and forced breaks, and measured through the
-//! [`crate::TextMeasurer`] port.
+//! Segmentation: the text of an inline run, white space processed over the
+//! whole run (CSS Text L3 §4.1.1), cut at its break opportunities and measured
+//! through the [`crate::TextMeasurer`] port.
 
 use graphics::{Au, FaceMetrics};
 
-use super::Run;
+use super::breaking::{Boundaries, Join, Rules};
+use super::entry::{Entry, TextEntry};
 use super::extent::Extent;
 use super::piece::{Metrics, Piece, PieceKind};
-use super::spacing::Spacing;
+use super::spacing::{Spaced, Spacing};
 use crate::application::ports::TextMeasurer;
-use crate::domain::computed::inline_style::WhiteSpace;
 use crate::domain::computed::style::ComputedStyle;
 use crate::domain::dom_snapshot::SnapshotId;
 use crate::domain::error::CssError;
-use crate::domain::styled_tree::StyledNode;
 use crate::domain::text::ComputedText;
 use crate::infrastructure::layout::context::LayoutContext;
 
-/// The one space a collapsed run of white space becomes.
-const COLLAPSED_SPACE: &str = " ";
+/// What an atomic inline is in the run's text (UAX #14 class CB).
+const OBJECT: char = '\u{FFFC}';
 
-/// A `<br>` ends its line like a `\n` under `white-space: pre`, its strut set
-/// at its own font size (WHATWG HTML §15.3.4, issue #82).
-pub(super) fn collect_line_break<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    styled: &StyledNode,
-    setting: &Setting,
-    run: &mut Run,
-) -> Result<(), CssError> {
-    if !run.walk.takes_content() {
-        return Ok(());
-    }
-    push_break(context, styled.node(), setting, &mut run.pieces)
-}
-
-/// The character data of `styled`, set at `font_size`.
-pub(super) fn collect_text<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    styled: &StyledNode,
-    setting: &Setting,
-    pieces: &mut Vec<Piece>,
-) -> Result<(), CssError> {
-    let Some(run) = styled.text() else {
-        return Ok(());
-    };
-    append_text(context, styled.node(), setting, run.as_str(), pieces)
-}
-
-/// What segmentation needs to know about the node the text came from, and
-/// about the inline boxes around it.
+/// What measuring needs to know about the node the text came from, and about
+/// the inline boxes around it.
 pub(super) struct Setting {
     text: ComputedText,
-    white_space: WhiteSpace,
     spacing: Spacing,
     /// The used `line-height`; `None` is `normal`.
     line_height: Option<Au>,
@@ -76,7 +47,6 @@ impl Setting {
         let word = advance.word_spacing().resolve_to_au(fonts);
         Self {
             text,
-            white_space: style.white_space(),
             spacing: Spacing::new(letter.unwrap_or(Au::ZERO), word.unwrap_or(Au::ZERO)),
             line_height: (!line_height.is_normal())
                 .then(|| line_height.resolve_to_au(fonts))
@@ -104,194 +74,6 @@ impl Setting {
     }
 }
 
-fn append_text<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node_id: SnapshotId,
-    setting: &Setting,
-    text: &str,
-    pieces: &mut Vec<Piece>,
-) -> Result<(), CssError> {
-    if setting.white_space.collapses_spaces() {
-        return append_collapsed(context, node_id, setting, text, pieces);
-    }
-    append_preserved(context, node_id, setting, text, pieces)
-}
-
-/// `white-space: normal` / `nowrap`: every run of white space becomes one
-/// space, and a hyphen inside a word is a further break opportunity
-/// (a simplified UAX #14).
-fn append_collapsed<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node_id: SnapshotId,
-    setting: &Setting,
-    text: &str,
-    pieces: &mut Vec<Piece>,
-) -> Result<(), CssError> {
-    let leading = text.starts_with(is_collapsible);
-    let trailing = text.ends_with(is_collapsible);
-    let words: Vec<&str> = text.split_ascii_whitespace().collect();
-    if words.is_empty() {
-        return append_border_space(context, node_id, setting, leading, pieces);
-    }
-    append_space_when(context, node_id, setting, leading, pieces)?;
-    append_words(context, node_id, setting, &words, pieces)?;
-    append_space_when(context, node_id, setting, trailing, pieces)
-}
-
-/// A run made only of white space still separates its neighbours.
-fn append_border_space<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node_id: SnapshotId,
-    setting: &Setting,
-    any: bool,
-    pieces: &mut Vec<Piece>,
-) -> Result<(), CssError> {
-    append_space_when(context, node_id, setting, any, pieces)
-}
-
-fn append_words<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node_id: SnapshotId,
-    setting: &Setting,
-    words: &[&str],
-    pieces: &mut Vec<Piece>,
-) -> Result<(), CssError> {
-    for (index, word) in words.iter().enumerate() {
-        append_separator(context, node_id, setting, index, pieces)?;
-        append_word_parts(context, node_id, setting, word, pieces)?;
-    }
-    Ok(())
-}
-
-fn append_separator<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node_id: SnapshotId,
-    setting: &Setting,
-    index: usize,
-    pieces: &mut Vec<Piece>,
-) -> Result<(), CssError> {
-    append_space_when(context, node_id, setting, index > 0, pieces)
-}
-
-/// A hyphenated word breaks after each hyphen, with the hyphen staying on the
-/// left-hand part — the one UAX #14 rule this cut implements beyond the space.
-fn append_word_parts<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node_id: SnapshotId,
-    setting: &Setting,
-    word: &str,
-    pieces: &mut Vec<Piece>,
-) -> Result<(), CssError> {
-    for part in hyphen_parts(word) {
-        pieces.push(drawn(context, node_id, PieceKind::Word, setting, &part)?);
-    }
-    Ok(())
-}
-
-/// `well-known` → `["well-", "known"]`; a word with no hyphen is one part.
-fn hyphen_parts(word: &str) -> Vec<String> {
-    let mut parts: Vec<String> = Vec::new();
-    let mut current = String::new();
-    for character in word.chars() {
-        current.push(character);
-        flush_after_hyphen(&mut parts, &mut current, character);
-    }
-    push_remainder(&mut parts, current);
-    parts
-}
-
-fn flush_after_hyphen(parts: &mut Vec<String>, current: &mut String, character: char) {
-    if character != '-' {
-        return;
-    }
-    parts.push(core::mem::take(current));
-}
-
-fn push_remainder(parts: &mut Vec<String>, current: String) {
-    if current.is_empty() {
-        return;
-    }
-    parts.push(current);
-}
-
-fn append_space_when<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node_id: SnapshotId,
-    setting: &Setting,
-    wanted: bool,
-    pieces: &mut Vec<Piece>,
-) -> Result<(), CssError> {
-    if !wanted {
-        return Ok(());
-    }
-    pieces.push(drawn(
-        context,
-        node_id,
-        PieceKind::Space,
-        setting,
-        COLLAPSED_SPACE,
-    )?);
-    Ok(())
-}
-
-/// `white-space: pre`: nothing collapses, and only a `\n` breaks a line.
-fn append_preserved<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node_id: SnapshotId,
-    setting: &Setting,
-    text: &str,
-    pieces: &mut Vec<Piece>,
-) -> Result<(), CssError> {
-    for (index, line) in text.split('\n').enumerate() {
-        append_forced_break(context, node_id, setting, index, pieces)?;
-        append_preserved_line(context, node_id, setting, line, pieces)?;
-    }
-    Ok(())
-}
-
-fn append_forced_break<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node_id: SnapshotId,
-    setting: &Setting,
-    index: usize,
-    pieces: &mut Vec<Piece>,
-) -> Result<(), CssError> {
-    if index == 0 {
-        return Ok(());
-    }
-    push_break(context, node_id, setting, pieces)
-}
-
-/// A mandatory break, measured as empty text so a line it holds alone is one
-/// strut high.
-fn push_break<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node_id: SnapshotId,
-    setting: &Setting,
-    pieces: &mut Vec<Piece>,
-) -> Result<(), CssError> {
-    let face = context.measure("", &setting.text)?.metrics();
-    let metrics = Metrics::new(Au::ZERO, face.ascent(), face.descent());
-    let piece = Piece::blank(node_id, PieceKind::Break, metrics, setting.white_space)
-        .reaching(setting.reach(face));
-    pieces.push(piece);
-    Ok(())
-}
-
-fn append_preserved_line<M: TextMeasurer>(
-    context: &LayoutContext<'_, M>,
-    node_id: SnapshotId,
-    setting: &Setting,
-    line: &str,
-    pieces: &mut Vec<Piece>,
-) -> Result<(), CssError> {
-    if line.is_empty() {
-        return Ok(());
-    }
-    pieces.push(drawn(context, node_id, PieceKind::Word, setting, line)?);
-    Ok(())
-}
-
 /// The white space that collapses and offers a break: space, tab and the line
 /// breaks (CSS Text L3 §4.1). Every other space, U+00A0 first of them, is
 /// ordinary text.
@@ -299,17 +81,255 @@ pub(super) const fn is_collapsible(character: char) -> bool {
     character.is_ascii_whitespace()
 }
 
-/// A piece drawing `text`, measured under `setting`.
-fn drawn<M: TextMeasurer>(
+/// The measured pieces of a run, in document order.
+pub(super) fn pieces_of<M: TextMeasurer>(
     context: &LayoutContext<'_, M>,
-    node_id: SnapshotId,
-    kind: PieceKind,
-    setting: &Setting,
-    text: &str,
-) -> Result<Piece, CssError> {
-    let shaped = context.measure(text, &setting.text)?;
-    let blank = Piece::blank(node_id, kind, Metrics::ZERO, setting.white_space);
-    Ok(blank
-        .drawing(text, &shaped, setting.spacing)
-        .reaching(setting.reach(shaped.metrics())))
+    entries: &[Entry],
+) -> Result<Vec<Piece>, CssError> {
+    let mut segmenter = Segmenter {
+        context,
+        stretch: Stretch::default(),
+        pieces: Vec::new(),
+    };
+    for entry in entries {
+        segmenter.take(entry)?;
+    }
+    segmenter.flush()?;
+    Ok(segmenter.pieces)
+}
+
+/// The content between two forced breaks: its text as one string, and what
+/// each part of it came from.
+#[derive(Default)]
+struct Stretch<'run> {
+    text: String,
+    tokens: Vec<Token<'run>>,
+    /// Whether it ends in a space that collapses the ones after it.
+    ends_collapsed: bool,
+}
+
+struct Token<'run> {
+    start: usize,
+    end: usize,
+    content: Content<'run>,
+}
+
+enum Content<'run> {
+    Word(&'run TextEntry),
+    Space(&'run TextEntry),
+    /// An atomic inline, with the rules between it and what precedes it.
+    Atom(&'run Piece, Rules),
+    Mark(&'run Piece),
+}
+
+impl<'run> Stretch<'run> {
+    fn push(&mut self, text: &str, content: Content<'run>) {
+        let start = self.text.len();
+        self.text.push_str(text);
+        self.tokens.push(Token {
+            start,
+            end: self.text.len(),
+            content,
+        });
+    }
+}
+
+struct Segmenter<'run, 'tree, M> {
+    context: &'run LayoutContext<'tree, M>,
+    stretch: Stretch<'run>,
+    pieces: Vec<Piece>,
+}
+
+impl<'run, M: TextMeasurer> Segmenter<'run, '_, M> {
+    fn take(&mut self, entry: &'run Entry) -> Result<(), CssError> {
+        match entry {
+            Entry::Text(text) => return self.take_text(text),
+            Entry::Atom(piece, rules) => {
+                let mut object = [0; 4];
+                let object = OBJECT.encode_utf8(&mut object);
+                self.stretch.push(object, Content::Atom(piece, *rules));
+                self.stretch.ends_collapsed = false;
+            }
+            Entry::Mark(piece) => self.stretch.push("", Content::Mark(piece)),
+            Entry::Break(node, setting) => return self.force_break(*node, setting),
+        }
+        Ok(())
+    }
+
+    fn take_text(&mut self, entry: &'run TextEntry) -> Result<(), CssError> {
+        let Some(run) = self.context.node(entry.node)?.text() else {
+            return Ok(());
+        };
+        if entry.white_space.collapses_spaces() {
+            self.take_collapsed(entry, run.as_str());
+            return Ok(());
+        }
+        self.take_preserved(entry, run.as_str())
+    }
+
+    /// `white-space: normal` / `nowrap`: every run of white space becomes one
+    /// space, and of spaces that meet across nodes the first is kept.
+    fn take_collapsed(&mut self, entry: &'run TextEntry, text: &str) {
+        for part in text.split_inclusive(is_collapsible) {
+            let word = part.trim_end_matches(is_collapsible);
+            self.push_word(entry, word);
+            if word.len() < part.len() && !self.stretch.ends_collapsed {
+                self.stretch.push(" ", Content::Space(entry));
+                self.stretch.ends_collapsed = true;
+            }
+        }
+    }
+
+    fn push_word(&mut self, entry: &'run TextEntry, word: &str) {
+        if word.is_empty() {
+            return;
+        }
+        self.stretch.push(word, Content::Word(entry));
+        self.stretch.ends_collapsed = false;
+    }
+
+    /// `white-space: pre`: nothing collapses, and a `\n` forces a break.
+    fn take_preserved(&mut self, entry: &'run TextEntry, text: &str) -> Result<(), CssError> {
+        for (index, line) in text.split('\n').enumerate() {
+            if index > 0 {
+                self.force_break(entry.node, &entry.setting)?;
+            }
+            self.take_preserved_line(entry, line);
+        }
+        Ok(())
+    }
+
+    fn take_preserved_line(&mut self, entry: &'run TextEntry, line: &str) {
+        let mut rest = line;
+        while !rest.is_empty() {
+            let word = rest.find(' ').unwrap_or(rest.len());
+            let (word, after) = rest.split_at(word);
+            self.push_word(entry, word);
+            let spaces = after
+                .len()
+                .saturating_sub(after.trim_start_matches(' ').len());
+            let (spaces, after) = after.split_at(spaces);
+            if !spaces.is_empty() {
+                self.stretch.push(spaces, Content::Space(entry));
+                self.stretch.ends_collapsed = false;
+            }
+            rest = after;
+        }
+    }
+
+    /// A mandatory break, measured as empty text so a line it holds alone is
+    /// one strut high.
+    fn force_break(&mut self, node: SnapshotId, setting: &Setting) -> Result<(), CssError> {
+        self.flush()?;
+        let face = self.context.measure("", &setting.text)?.metrics();
+        let metrics = Metrics::new(Au::ZERO, face.ascent(), face.descent());
+        let piece = Piece::blank(node, PieceKind::Break, metrics).reaching(setting.reach(face));
+        self.pieces.push(piece);
+        Ok(())
+    }
+
+    /// Cuts and measures the stretch collected so far.
+    fn flush(&mut self) -> Result<(), CssError> {
+        let stretch = core::mem::take(&mut self.stretch);
+        let boundaries = Boundaries::of(&stretch.text);
+        // The rules of the space just passed, when the text so far ends in one.
+        let mut space = None;
+        for token in &stretch.tokens {
+            match token.content {
+                Content::Mark(piece) => self.pieces.push(piece.clone()),
+                Content::Atom(piece, rules) => {
+                    let join = boundaries.join(token.start, space, rules);
+                    self.pieces.push(piece.clone().joined(join));
+                    space = None;
+                }
+                Content::Word(entry) => {
+                    let join = boundaries.join(token.start, space, entry.shared);
+                    self.cut_word(entry, &stretch.text, token, &boundaries, join)?;
+                    space = None;
+                }
+                Content::Space(entry) => {
+                    let join = boundaries.join(token.start, space, entry.shared);
+                    self.push_space(entry, &stretch.text, token, join)?;
+                    space = Some(entry.rules);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The pieces of one word, cut wherever a line may break inside it. The
+    /// word is measured once and its glyphs shared out.
+    fn cut_word(
+        &mut self,
+        entry: &TextEntry,
+        text: &str,
+        token: &Token<'_>,
+        boundaries: &Boundaries<'_>,
+        before: Join,
+    ) -> Result<(), CssError> {
+        let word = text.get(token.start..token.end).unwrap_or_default();
+        let shaped = self.context.measure(word, &entry.setting.text)?;
+        let spaced = entry.setting.spacing.place(word, &shaped);
+        let line = entry.setting.reach(shaped.metrics());
+        let blank = Piece::blank(entry.node, PieceKind::Word, Metrics::ZERO).reaching(line);
+        let mut from = 0;
+        let mut join = before;
+        for (offset, _) in word.char_indices().skip(1) {
+            let position = token.start.saturating_add(offset);
+            if !boundaries.starts_cluster(position) {
+                continue;
+            }
+            let next = boundaries.join(position, None, entry.rules);
+            if next != Join::Held {
+                self.push_slice(&blank, word, &spaced, from..offset, shaped.metrics(), join);
+                from = offset;
+                join = next;
+            }
+        }
+        self.push_slice(
+            &blank,
+            word,
+            &spaced,
+            from..word.len(),
+            shaped.metrics(),
+            join,
+        );
+        Ok(())
+    }
+
+    fn push_slice(
+        &mut self,
+        blank: &Piece,
+        word: &str,
+        spaced: &Spaced,
+        range: core::ops::Range<usize>,
+        face: FaceMetrics,
+        join: Join,
+    ) {
+        let text = word.get(range.clone()).unwrap_or_default();
+        let slice = spaced.slice(range);
+        let piece = blank.clone().drawing(text, slice, face).joined(join);
+        self.pieces.push(piece);
+    }
+
+    fn push_space(
+        &mut self,
+        entry: &TextEntry,
+        text: &str,
+        token: &Token<'_>,
+        join: Join,
+    ) -> Result<(), CssError> {
+        let run = text.get(token.start..token.end).unwrap_or_default();
+        let shaped = self.context.measure(run, &entry.setting.text)?;
+        let spaced = entry.setting.spacing.place(run, &shaped);
+        let kind = PieceKind::Space {
+            collapsible: entry.white_space.collapses_spaces(),
+        };
+        let piece = Piece::blank(entry.node, kind, Metrics::ZERO)
+            .reaching(entry.setting.reach(shaped.metrics()))
+            .drawing(run, spaced.slice(0..run.len()), shaped.metrics())
+            .joined(join);
+        self.pieces.push(piece);
+        Ok(())
+    }
 }
