@@ -469,3 +469,13 @@ Additive to the types, **not additive** in behaviour.
   line's baseline; an item with no line is as tall as the marker's. An `inside` shape is an atomic inline. A painter
   draws a shape into the fragment's content rectangle and does not apply the item's `overflow` clip to an outside marker
   (`StyledNode::is_outside_marker`).
+
+### `33 → 34` — Issue #57: text decorations
+
+**Not additive.**
+
+- `TextDecoration::color` answers a `ColorOrCurrent`, `with_color` takes one and `parse_text_decoration_color` returns
+  one. The initial value, and the shorthand's without a colour, is `currentcolor` (it was black). `BorderColor` is now a
+  name of the same type, with the same variants.
+- Added: `font_request(&ComputedText)` and `ComputedText::of(&ComputedStyle, Au)`, with which a painter asks for the
+  face a style is measured in. Aggregates are unchanged: paint finds decorating boxes in the `StyledTree`.

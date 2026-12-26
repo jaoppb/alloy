@@ -152,8 +152,7 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
 - **#57, first PR — real sizes and faces** (ADR-0032): a `FontId` is a face; `DrawText` and `FontProvider` take a
   `FontSize`. `SystemFontProvider` indexes installed fonts and matches family, weight, style and missing characters; the
   default is the system serif face, the chrome asks for sans-serif. `FontLocator` answers family names. Goldens keep the
-  synthetic font. `graphics::PORT_SCHEMA_VERSION = 7`, `css::PORT_SCHEMA_VERSION = 32`. Decorations (second PR) and
-  `text-overflow` (third) are not drawn yet.
+  synthetic font. `graphics::PORT_SCHEMA_VERSION = 7`, `css::PORT_SCHEMA_VERSION = 32`.
 - **#498 — address bar clipboard** (ADR-0033, PRD-012): `core/clipboard`'s `Clipboard` port
   (`clipboard::PORT_SCHEMA_VERSION = 1`, `MemoryClipboard` headless reference), `smithay-clipboard` on Wayland and
   `arboard` elsewhere. `core/wayland-clipboard` is the **one crate with `unsafe` of our own** (ADR-0018 amendment); add
@@ -167,6 +166,10 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   (`StyledNode::marker`); bullets and disclosure triangles are shapes (`DisplayCommand::StrokeRect` for the hollow one),
   an `outside` marker is laid out beside the flow. `list-style-image`, `@counter-style` and CSS counters are cuts.
   `graphics::PORT_SCHEMA_VERSION = 8`, `css::PORT_SCHEMA_VERSION = 33`.
+- **#57, second PR — text decorations**: `alloy/src/application/decoration/` finds the decorating boxes (CSS Text
+  Decoration L3 §2) and draws all five styles as rectangles with the face's underline and strike-out metrics; paint
+  takes the `FontProvider` the page was measured with. `graphics::PORT_SCHEMA_VERSION = 9`,
+  `css::PORT_SCHEMA_VERSION = 34`. `text-overflow` (third PR) is not drawn yet.
 - **I4 — `alloy <url>`, native window rendering**: on `main` since PR #16 (`split/07`); `alloy/tests/e2e_golden.rs` is
   the mock-driven golden (`MockTransport` + `HeadlessWindowSystem`/`RecordingPresenter`), the coalescing invariants are
   unit tests in `browser_app/coalescing_tests.rs`, and the loop itself has the #115 shape above.

@@ -248,6 +248,19 @@ limits and cuts, silent (the value is parsed only at cascade time, which has no 
 | colour-bitmap fonts (emoji)                                      | only faces with outlines are indexed                                                                                   | —           |
 | variable axes other than `wght`                                  | left at their default; `wght` is rounded to a multiple of 100                                                          | —           |
 
+### Text decoration simplifications (issue #57)
+
+The lines are drawn by `alloy`, under, over and through the text of each fragment (CSS Text Decoration L3 §2).
+
+| CSS says                                                             | This engine does                                                                             | When |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---- |
+| the line also crosses the margins, borders and padding of inline boxes inside the decorating box | it covers text fragments only, so it breaks there                  | —    |
+| `text-decoration-skip-ink: auto`                                     | lines run through descenders                                                                 | —    |
+| `text-decoration-thickness`, `text-underline-offset` and `-position` | not supported: the face's metrics decide                                                     | —    |
+| every decorating box draws its lines                                 | at most 32 per fragment, the outermost                                                       | —    |
+| the line's shape in each style is the UA's                           | rectangles; a line of one fragment needing more than 4,096 of them is solid                  | —    |
+| decorations do not reach out-of-flow boxes                           | `absolute` and `fixed` are left out; there are no floats                                     | —    |
+
 ### Grid storage caps
 
 The grid computed values (`core/css/src/domain/computed/grid/`) are `Copy` and fixed-capacity, so a `GridStyle` is one
@@ -390,10 +403,6 @@ through the mapping of the logical properties only.
 | `background-position` | no background image is fetched or painted |  |
 | `background-size` | no background image is fetched or painted |  |
 | `background-repeat` | no background image is fetched or painted |  |
-| `text-decoration` | text is measured and painted without it |  |
-| `text-decoration-line` | text is measured and painted without it |  |
-| `text-decoration-color` | text is measured and painted without it |  |
-| `text-decoration-style` | text is measured and painted without it |  |
 | `text-transform` | text is measured and painted without it |  |
 | `text-overflow` | text is measured and painted without it |  |
 | `overflow-wrap` | text is measured and painted without it |  |
