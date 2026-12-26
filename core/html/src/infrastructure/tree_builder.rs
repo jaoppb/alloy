@@ -10,42 +10,12 @@ use crate::domain::namespace::Namespace;
 use crate::domain::tag::TagName;
 use crate::domain::text::Text;
 use crate::domain::token::{DoctypeToken, TagToken, Token};
-
-struct OpenElement {
-    tag: TagName,
-    namespace: Namespace,
-    handle: NodeHandle,
-    template_mode: TemplateMode,
-}
-
-impl OpenElement {
-    const fn new(tag: TagName, namespace: Namespace, handle: NodeHandle) -> Self {
-        Self {
-            tag,
-            namespace,
-            handle,
-            template_mode: TemplateMode::Undecided,
-        }
-    }
-
-    fn is_html_template(&self) -> bool {
-        self.tag == TagName::Template && !self.namespace.is_foreign()
-    }
-}
-
-/// What an open `<template>` has seen (WHATWG §13.2.6.4.22 "in template"):
-/// until a body start tag decides its mode, it ignores end tags such as `</p>`.
-/// It means nothing on any other element.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TemplateMode {
-    Undecided,
-    Body,
-}
+use crate::infrastructure::open_elements::{OpenElement, OpenElements};
 
 /// Builds a tree structure by consuming tokens and applying HTML5 tree construction rules.
 pub struct TreeBuilder<'a, S: TreeSink + ?Sized> {
     sink: &'a mut S,
-    open_elements: Vec<OpenElement>,
+    open_elements: OpenElements,
     html_handle: Option<NodeHandle>,
     head_handle: Option<NodeHandle>,
     body_handle: Option<NodeHandle>,
@@ -58,7 +28,7 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
     pub const fn new(sink: &'a mut S) -> Self {
         Self {
             sink,
-            open_elements: Vec::new(),
+            open_elements: OpenElements::new(),
             html_handle: None,
             head_handle: None,
             body_handle: None,
@@ -72,13 +42,13 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
 
     fn current_namespace(&self) -> Namespace {
         self.open_elements
-            .last()
-            .map_or(Namespace::Html, |open| open.namespace)
+            .current()
+            .map_or(Namespace::Html, OpenElement::namespace)
     }
 
     fn current_parent(&self) -> NodeHandle {
-        if let Some(open) = self.open_elements.last() {
-            return open.handle;
+        if let Some(open) = self.open_elements.current() {
+            return open.handle();
         }
         if let Some(body) = self.body_handle {
             return body;
@@ -133,28 +103,22 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
     /// Whether a start tag may end the head: always, unless a `<template>` is
     /// open above `<head>` — its children belong to the template (#84).
     fn head_can_end(&self) -> bool {
-        let mut above_head = self
-            .open_elements
-            .iter()
-            .rev()
-            .take_while(|open| open.tag != TagName::Head);
-        self.in_head && !above_head.any(|open| open.tag == TagName::Template)
+        let head = self.open_elements.last_position(&TagName::Head);
+        let template = self.open_elements.last_position(&TagName::Template);
+        // `None` orders below any position: with no `<head>`, any template is above it.
+        self.in_head && (template.is_none() || template < head)
     }
 
     fn pop_head(&mut self) {
-        while let Some(index) = self
-            .open_elements
-            .iter()
-            .rposition(|e| e.tag == TagName::Head)
-        {
+        while let Some(index) = self.open_elements.last_position(&TagName::Head) {
             self.open_elements.truncate(index);
         }
         self.in_head = false;
     }
 
     fn pop_to_html_namespace(&mut self) {
-        while let Some(open) = self.open_elements.last() {
-            if !open.namespace.is_foreign() {
+        while let Some(open) = self.open_elements.current() {
+            if !open.namespace().is_foreign() {
                 break;
             }
             self.open_elements.pop();
@@ -167,21 +131,14 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
         if tag_name.keeps_template_mode() {
             return;
         }
-        let template = self
-            .open_elements
-            .iter_mut()
-            .rev()
-            .find(|open| open.is_html_template());
-        if let Some(open) = template {
-            open.template_mode = TemplateMode::Body;
-        }
+        self.open_elements.put_template_in_body_mode();
     }
 
     /// Whether the current node is a `<template>` no body start tag has reached.
     fn is_in_undecided_template(&self) -> bool {
-        self.open_elements.last().is_some_and(|open| {
-            open.is_html_template() && open.template_mode == TemplateMode::Undecided
-        })
+        self.open_elements
+            .current()
+            .is_some_and(OpenElement::is_undecided_template)
     }
 
     fn process_foreign_start_tag(
@@ -369,27 +326,15 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
         }
     }
 
-    fn find_scoped_omission_target(&self, is_target: impl Fn(&TagName) -> bool) -> Option<usize> {
-        for (index, element) in self.open_elements.iter().enumerate().rev() {
-            if is_target(&element.tag) {
-                return Some(index);
-            }
-            if element.tag.is_list_item_scope_boundary() {
-                return None;
-            }
-        }
-        None
-    }
-
     fn close_list_item(&mut self, location: SourceLocation) {
-        let target = self.find_scoped_omission_target(|tag| *tag == TagName::Li);
+        let target = self.open_elements.list_item_in_scope();
         if let Some(position) = target {
             self.close_through(position, ParseErrorCode::ElementClosedImplicitly, location);
         }
     }
 
     fn close_definition_item(&mut self, location: SourceLocation) {
-        let target = self.find_scoped_omission_target(TagName::closes_definition_item);
+        let target = self.open_elements.definition_item_in_scope();
         if let Some(position) = target {
             self.close_through(position, ParseErrorCode::ElementClosedImplicitly, location);
         }
@@ -397,7 +342,7 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
 
     /// Closes the `<select>` in element scope, if any, and says whether it did.
     fn close_open_select(&mut self, location: SourceLocation) -> bool {
-        let Some(position) = self.select_in_scope() else {
+        let Some(position) = self.open_elements.select_in_scope() else {
             return false;
         };
         self.report(ParseErrorCode::ElementClosedImplicitly, location);
@@ -405,34 +350,8 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
         true
     }
 
-    /// The position of the nearest open HTML `<select>` with no element scope
-    /// boundary above it.
-    fn select_in_scope(&self) -> Option<usize> {
-        for (position, open) in self.open_elements.iter().enumerate().rev() {
-            if open.tag == TagName::Select && !open.namespace.is_foreign() {
-                return Some(position);
-            }
-            if open.tag.is_element_scope_boundary(open.namespace) {
-                return None;
-            }
-        }
-        None
-    }
-
-    /// WHATWG §13.2.4.2 "has a `p` element in button scope": the position of
-    /// the nearest open `<p>` with no scope boundary above it.
-    fn paragraph_in_button_scope(&self) -> Option<usize> {
-        self.open_elements
-            .iter()
-            .enumerate()
-            .rev()
-            .take_while(|(_, open)| !open.tag.is_button_scope_boundary(open.namespace))
-            .find(|(_, open)| open.tag == TagName::P)
-            .map(|(position, _)| position)
-    }
-
     fn close_paragraph(&mut self, location: SourceLocation) {
-        if let Some(position) = self.paragraph_in_button_scope() {
+        if let Some(position) = self.open_elements.paragraph_in_button_scope() {
             self.close_through(position, ParseErrorCode::ElementClosedImplicitly, location);
         }
     }
@@ -441,7 +360,7 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
     /// an empty paragraph; before the body, and directly in a `<template>` not
     /// yet in body mode, the tag is only reported.
     fn handle_paragraph_end_tag(&mut self, location: SourceLocation) -> Result<(), HtmlError> {
-        if let Some(position) = self.paragraph_in_button_scope() {
+        if let Some(position) = self.open_elements.paragraph_in_button_scope() {
             let code = ParseErrorCode::EndTagDoesNotMatchCurrentNode;
             self.close_through(position, code, location);
             return Ok(());
@@ -465,9 +384,8 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
     fn close_through(&mut self, position: usize, code: ParseErrorCode, location: SourceLocation) {
         let closes_non_implied = self
             .open_elements
-            .iter()
-            .skip(position.saturating_add(1))
-            .any(|open| !open.tag.is_implied_end_tag());
+            .from(position.saturating_add(1))
+            .any(|open| !open.tag().is_implied_end_tag());
         if closes_non_implied {
             self.report(code, location);
         }
@@ -478,14 +396,13 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
         if *tag.tag_name() == TagName::P {
             return self.handle_paragraph_end_tag(tag.location());
         }
-        let name = tag.name();
         let location = tag.location();
         if *tag.tag_name() == TagName::Head && self.in_head {
             self.close_head(location);
             return Ok(());
         }
 
-        let matched = self.open_elements.iter().rposition(|e| e.tag == name);
+        let matched = self.open_elements.last_position(tag.tag_name());
         let Some(position) = matched else {
             self.report(ParseErrorCode::StrayEndTag, location);
             return Ok(());
@@ -497,11 +414,7 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
         );
         // An end tag such as `</html>` can close `<head>` with the rest of the
         // stack; the head is then over, as `pop_head` would have recorded.
-        if !self
-            .open_elements
-            .iter()
-            .any(|open| open.tag == TagName::Head)
-        {
+        if self.open_elements.last_position(&TagName::Head).is_none() {
             self.in_head = false;
         }
         Ok(())
@@ -547,9 +460,9 @@ impl<'a, S: TreeSink + ?Sized> TreeBuilder<'a, S> {
 
     /// Whether the current node is `<head>` itself or a `<noscript>` in it.
     fn is_at_head_level(&self) -> bool {
-        let current = self.open_elements.last();
+        let current = self.open_elements.current();
         self.head_can_end()
-            && current.is_some_and(|open| matches!(open.tag, TagName::Head | TagName::Noscript))
+            && current.is_some_and(|open| matches!(open.tag(), TagName::Head | TagName::Noscript))
     }
 
     fn insert_text(&mut self, text: &Text) -> Result<(), HtmlError> {

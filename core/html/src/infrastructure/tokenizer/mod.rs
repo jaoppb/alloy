@@ -5,6 +5,7 @@
 //! [`Token::ParseError`] ahead of the token that triggered it (ADR-0023).
 
 pub mod attribute_state;
+pub mod bounded;
 pub mod cursor;
 pub mod doctype;
 pub mod entity;

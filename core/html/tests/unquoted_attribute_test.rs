@@ -1,4 +1,4 @@
-//! Unquoted attribute values (WHATWG §13.2.5.36 and §13.2.5.38, issue #472).
+//! Unquoted attribute values (WHATWG §13.2.5.35 and §13.2.5.38, issue #472).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

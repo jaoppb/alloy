@@ -7,11 +7,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use html::{
-    AttributeList, MockEvent, MockTreeSink, NodeHandle, ParseErrorCode, SUPPORTED_PARSE_ERRORS,
-    SUPPORTED_SYNTAX, SUPPORTED_TAGS, parse_with_sink,
+    AttributeList, MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_VALUE_BYTES, MAX_ATTRIBUTES_PER_TAG,
+    MAX_TAG_NAME_BYTES, MockEvent, MockTreeSink, NodeHandle, ParseErrorCode,
+    SUPPORTED_PARSE_ERRORS, SUPPORTED_SYNTAX, SUPPORTED_TAGS, parse_with_sink,
 };
 
 const MANIFEST_REL: &str = "tests/data/MANIFEST.md";
@@ -304,6 +306,14 @@ fn test_syntax_rawtext_and_omissions() {
     assert_eq!(paragraphs.len(), 2);
     assert_ne!(parent_of(&events, paragraphs[1].0), Some(paragraphs[0].0));
 
+    // select: a second <select> only closes the first, and <input> closes it
+    let events = events_of("<select><select><option>a");
+    assert_eq!(elements_named(&events, "select").len(), 1);
+    let events = events_of("<select><option>a<input>");
+    let select = elements_named(&events, "select")[0].0;
+    let input = elements_named(&events, "input")[0].0;
+    assert_ne!(parent_of(&events, input), Some(select));
+
     // 6. li tag omission
     let events = events_of("<ul><li>One<li>Two</ul>");
     let items = elements_named(&events, "li");
@@ -569,25 +579,64 @@ const PARSE_ERROR_PROBES: &[Probe] = &[
     ),
 ];
 
+/// Each diagnostic's code, line and column, in report order.
+type Reported = Vec<(ParseErrorCode, usize, usize)>;
+
+/// Probes for the per-tag limits, whose inputs are too long to spell out.
+fn limit_probes() -> Vec<(String, Reported)> {
+    let long_name = "a".repeat(MAX_TAG_NAME_BYTES + 1);
+    let long_attribute = "a".repeat(MAX_ATTRIBUTE_NAME_BYTES + 1);
+    let long_value = "v".repeat(MAX_ATTRIBUTE_VALUE_BYTES + 1);
+    let mut full_tag = String::from("<div");
+    for index in 0..MAX_ATTRIBUTES_PER_TAG {
+        write!(full_tag, " a{index}").expect("writing to a String");
+    }
+    let past_the_count = full_tag.len().saturating_add(2);
+    full_tag.push_str(" extra>");
+    vec![
+        (
+            format!("<{long_name}>x"),
+            vec![(ParseErrorCode::TagNameTooLong, 1, 1)],
+        ),
+        (
+            format!("<div {long_attribute}=1>"),
+            vec![(ParseErrorCode::AttributeNameTooLong, 1, 6)],
+        ),
+        (
+            format!("<div a=\"{long_value}\">"),
+            vec![(ParseErrorCode::AttributeValueTooLong, 1, 6)],
+        ),
+        (
+            full_tag,
+            vec![(ParseErrorCode::TooManyAttributes, 1, past_the_count)],
+        ),
+    ]
+}
+
+fn errors_of(source: &str) -> Reported {
+    events_of(source)
+        .iter()
+        .filter_map(|event| match event {
+            MockEvent::ParseError { code, location } => {
+                Some((*code, location.line(), location.column()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn every_parse_error_code_has_an_exact_probe() {
-    for (source, expected) in PARSE_ERROR_PROBES {
-        let found: Vec<_> = events_of(source)
-            .iter()
-            .filter_map(|event| match event {
-                MockEvent::ParseError { code, location } => {
-                    Some((*code, location.line(), location.column()))
-                }
-                _ => None,
-            })
-            .collect();
-        assert_eq!(&found, expected, "diagnostics for {source:?}");
+    let spelled = PARSE_ERROR_PROBES
+        .iter()
+        .map(|(source, expected)| ((*source).to_owned(), expected.to_vec()));
+    let mut probed = BTreeSet::new();
+    for (source, expected) in spelled.chain(limit_probes()) {
+        let excerpt: String = source.chars().take(60).collect();
+        assert_eq!(errors_of(&source), expected, "diagnostics for {excerpt:?}");
+        probed.extend(expected.iter().map(|(code, _, _)| code.as_str()));
     }
 
-    let probed: BTreeSet<&str> = PARSE_ERROR_PROBES
-        .iter()
-        .flat_map(|(_, expected)| expected.iter().map(|(code, _, _)| code.as_str()))
-        .collect();
     let missing: Vec<_> = SUPPORTED_PARSE_ERRORS
         .iter()
         .filter(|code| !probed.contains(*code))

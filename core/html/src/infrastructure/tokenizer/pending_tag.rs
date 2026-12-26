@@ -2,10 +2,15 @@
 
 use crate::domain::attribute::{AttributeEntry, AttributeList, AttributeName, AttributeValue};
 use crate::domain::diagnostic::ParseErrorCode;
+use crate::domain::limits::{
+    MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_VALUE_BYTES, MAX_ATTRIBUTES_PER_TAG, MAX_TAG_NAME_BYTES,
+};
 use crate::domain::location::SourceLocation;
 use crate::domain::tag::TagName;
 use crate::domain::token::{TagToken, Token};
+use crate::infrastructure::tokenizer::bounded::BoundedString;
 use crate::infrastructure::tokenizer::cursor::Cursor;
+use crate::infrastructure::tokenizer::entity::{ReferenceContext, consume_character_reference};
 
 /// Whether the pending tag opens or closes an element.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -18,16 +23,22 @@ pub enum TagKind {
 }
 
 /// Scratch state for one tag, grouped so the state handlers share one parameter instead of seven.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct PendingTag {
     kind: TagKind,
     open_location: SourceLocation,
-    name: String,
+    name: BoundedString,
     attributes: AttributeList,
-    attribute_name: String,
-    attribute_value: String,
+    attribute_name: BoundedString,
+    attribute_value: BoundedString,
     attribute_location: SourceLocation,
     self_closing: bool,
+}
+
+impl Default for PendingTag {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl PendingTag {
@@ -37,10 +48,10 @@ impl PendingTag {
         Self {
             kind: TagKind::Start,
             open_location: SourceLocation::initial(),
-            name: String::new(),
+            name: BoundedString::new(MAX_TAG_NAME_BYTES),
             attributes: AttributeList::new(),
-            attribute_name: String::new(),
-            attribute_value: String::new(),
+            attribute_name: BoundedString::new(MAX_ATTRIBUTE_NAME_BYTES),
+            attribute_value: BoundedString::new(MAX_ATTRIBUTE_VALUE_BYTES),
             attribute_location: SourceLocation::initial(),
             self_closing: false,
         }
@@ -72,7 +83,7 @@ impl PendingTag {
     /// Starts a new attribute whose name begins with `first_character` at `location`.
     pub fn begin_attribute(&mut self, first_character: char, location: SourceLocation) {
         self.attribute_name.clear();
-        self.attribute_value.clear();
+        self.start_value();
         self.attribute_name
             .push(first_character.to_ascii_lowercase());
         self.attribute_location = location;
@@ -91,11 +102,26 @@ impl PendingTag {
     /// Clears the value, as every value-start transition does.
     pub fn start_value(&mut self) {
         self.attribute_value.clear();
+        if self.drops_attribute() {
+            self.attribute_value.refuse();
+        }
     }
 
-    /// The value buffer, for character-reference resolution.
-    pub const fn value_buffer(&mut self) -> &mut String {
-        &mut self.attribute_value
+    /// Whether the pending attribute is lost whatever its value holds, so that
+    /// none of it is collected.
+    const fn drops_attribute(&self) -> bool {
+        self.name.overflowed() || self.is_full() || self.attribute_name.overflowed()
+    }
+
+    const fn is_full(&self) -> bool {
+        self.attributes.len() >= MAX_ATTRIBUTES_PER_TAG
+    }
+
+    /// Resolves the character reference at the `&` just read into the value.
+    pub fn consume_value_reference(&mut self, cursor: &mut Cursor<'_>) {
+        let mut resolved = String::new();
+        consume_character_reference(cursor, &mut resolved, ReferenceContext::AttributeValue);
+        self.attribute_value.push_str(&resolved);
     }
 
     /// Marks the tag as self-closing (`/>`).
@@ -103,13 +129,23 @@ impl PendingTag {
         self.self_closing = true;
     }
 
-    /// Moves the pending attribute into the list; a repeated name is reported and dropped.
+    /// Moves the pending attribute into the list; a repeated name or a broken limit is
+    /// reported and the attribute dropped.
     pub fn commit_attribute(&mut self, cursor: &mut Cursor<'_>) {
-        if self.attribute_name.is_empty() {
+        if self.attribute_name.is_unused() {
             return;
         }
-        let raw_name = core::mem::take(&mut self.attribute_name);
-        let value = AttributeValue::new(core::mem::take(&mut self.attribute_value));
+        let broken_limit = self.broken_attribute_limit();
+        let raw_name = self.attribute_name.take();
+        let value = self.attribute_value.take();
+        // The whole tag is dropped, and reported, when it is finished.
+        if self.name.overflowed() {
+            return;
+        }
+        if let Some(code) = broken_limit {
+            cursor.report(code, self.attribute_location);
+            return;
+        }
         // WHATWG keeps such an attribute; this crate drops it, loudly (ADR-0024).
         let Ok(name) = AttributeName::new(&raw_name) else {
             cursor.report(
@@ -118,6 +154,7 @@ impl PendingTag {
             );
             return;
         };
+        let value = AttributeValue::new(value);
         let entry = AttributeEntry::new(name, value, self.attribute_location);
         if let Err(duplicate) = self.attributes.insert(entry) {
             cursor.report(
@@ -125,6 +162,19 @@ impl PendingTag {
                 duplicate.entry().location(),
             );
         }
+    }
+
+    /// The count comes first: a full tag refuses its values unread.
+    fn broken_attribute_limit(&self) -> Option<ParseErrorCode> {
+        if self.is_full() {
+            return Some(ParseErrorCode::TooManyAttributes);
+        }
+        if self.attribute_name.overflowed() {
+            return Some(ParseErrorCode::AttributeNameTooLong);
+        }
+        self.attribute_value
+            .overflowed()
+            .then_some(ParseErrorCode::AttributeValueTooLong)
     }
 
     /// Drops everything collected so far (an unfinished or invalid tag).
@@ -136,13 +186,20 @@ impl PendingTag {
         self.self_closing = false;
     }
 
+    fn drop_tag(&mut self, cursor: &mut Cursor<'_>, code: ParseErrorCode) -> Option<Token> {
+        cursor.report(code, self.open_location);
+        self.discard();
+        None
+    }
+
     /// Builds the token for the finished tag, or reports why there is none.
     pub fn finish(&mut self, cursor: &mut Cursor<'_>) -> Option<Token> {
-        let name = core::mem::take(&mut self.name);
+        if self.name.overflowed() {
+            return self.drop_tag(cursor, ParseErrorCode::TagNameTooLong);
+        }
+        let name = self.name.take();
         let Ok(tag_name) = TagName::new(&name) else {
-            cursor.report(ParseErrorCode::InvalidTagName, self.open_location);
-            self.discard();
-            return None;
+            return self.drop_tag(cursor, ParseErrorCode::InvalidTagName);
         };
         let attributes = core::mem::take(&mut self.attributes);
         let self_closing = core::mem::take(&mut self.self_closing);
@@ -165,5 +222,35 @@ impl PendingTag {
                 )))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn value_collected_after(tag: &mut PendingTag) -> String {
+        tag.start_value();
+        tag.push_value_character('v');
+        tag.attribute_value.take()
+    }
+
+    #[test]
+    fn the_value_of_an_attribute_that_will_be_dropped_is_not_collected() {
+        let mut long_tag = PendingTag::new();
+        long_tag.begin(TagKind::Start, 'a');
+        for _ in 0..MAX_TAG_NAME_BYTES {
+            long_tag.push_name_character('a');
+        }
+        assert_eq!(value_collected_after(&mut long_tag), "");
+
+        let mut long_attribute = PendingTag::new();
+        long_attribute.begin_attribute('a', SourceLocation::initial());
+        for _ in 0..MAX_ATTRIBUTE_NAME_BYTES {
+            long_attribute.push_attribute_name_character('a');
+        }
+        assert_eq!(value_collected_after(&mut long_attribute), "");
+
+        assert_eq!(value_collected_after(&mut PendingTag::new()), "v");
     }
 }
