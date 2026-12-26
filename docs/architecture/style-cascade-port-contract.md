@@ -130,7 +130,7 @@ in pixels, so a descendant of `font-size: 2em` inherits `32px` rather than resol
 `em` / `%` `line-height` and `em` / `%` `letter-spacing` / `word-spacing` are made absolute against that size (CSS 2.1
 §10.8.1, CSS Text L3 §8), so a descendant inherits the length; a unitless `line-height` still inherits as a factor.
 
-`30 → 31` (issue #56, ADR-0030) changed what `TextMeasurer` answers and what `FragmentText` carries: the measurer
+`30 → 31` (issue #56, ADR-0031) changed what `TextMeasurer` answers and what `FragmentText` carries: the measurer
 shapes, layout places, paint draws. `PRD-007` §6 has the note.
 
 ### The B4 bump (`2 → 3`)

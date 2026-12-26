@@ -1,6 +1,6 @@
 //! The value objects of [`crate::TextMeasurer`]: a run of text to measure, the
 //! computed text style it is measured under, and the shaped text that comes
-//! back (ADR-0030).
+//! back (ADR-0031).
 //!
 //! `TextMeasurer` is consumed by the layout engine's inline formatting context
 //! from B4; B0 defines the vocabulary and a monospace reference implementation

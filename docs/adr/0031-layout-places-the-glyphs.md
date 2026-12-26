@@ -1,4 +1,4 @@
-# ADR-0030: Layout Places the Glyphs, Paint Only Draws Them
+# ADR-0031: Layout Places the Glyphs, Paint Only Draws Them
 
 - **Status**: Accepted
 - **Deciders**: Architecture Team

@@ -220,7 +220,7 @@ pub mod infrastructure;
 /// zero-size [`LayoutBox`] where it sits on its line, so it has a position.
 /// Nothing else moves. `PRD-007` §6 carries the migration note.
 ///
-/// `31` changes a port signature and behaviour (issue #56, ADR-0030):
+/// `31` changes a port signature and behaviour (issue #56, ADR-0031):
 /// [`TextMeasurer::measure`] answers a [`ShapedText`] (runs of glyphs with
 /// their face and its metrics) instead of one width, `TextMetrics` is gone,
 /// [`ComputedText`] carries family, weight and style, and [`FragmentText`]

@@ -1,5 +1,5 @@
 //! Paint draws the glyphs layout placed, in the faces the measurer named, and
-//! looks no character up itself (ADR-0030, #56).
+//! looks no character up itself (ADR-0031, #56).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

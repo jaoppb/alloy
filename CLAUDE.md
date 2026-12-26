@@ -137,7 +137,7 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `overflow` locks of the viewport and the section a `#fragment` holds; `core/ui` turns keys and the wheel into
   distances; `Damage::Scroll` shifts the content layer and rasters only the exposed strips (`DisplayList::translated`),
   never a relayout. No scrollbar yet (#468).
-- **#56 — layout places the glyphs** (ADR-0030): `TextMeasurer::measure` answers `ShapedText`, `FragmentText` carries
+- **#56 — layout places the glyphs** (ADR-0031): `TextMeasurer::measure` answers `ShapedText`, `FragmentText` carries
   `PlacedRun`s and paint only translates and draws them. Line boxes follow CSS 2.1 §10.8 (strut, half-leading),
   `letter-spacing`, `word-spacing` and `justify` are in the glyph positions, and U+00A0 never collapses or breaks.
   Unicode line breaking, `pre-wrap`/`pre-line`, `<wbr>`, soft hyphens, `text-transform` and `lang` are the second PR.

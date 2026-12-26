@@ -100,7 +100,7 @@ impl PlacedRun {
 
 /// The text one fragment of a text node holds: the characters layout put on
 /// that fragment's line, white space already processed (CSS Text L3 §4.1.1),
-/// and the glyphs it placed for them (ADR-0030).
+/// and the glyphs it placed for them (ADR-0031).
 ///
 /// A painter translates the runs by the fragment's content origin and draws
 /// them: it never looks a character up, places it or wraps it again.

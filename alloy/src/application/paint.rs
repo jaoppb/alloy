@@ -368,7 +368,7 @@ fn natural_rect(natural: NaturalSize) -> PxRect {
     )
 }
 
-/// Draws the glyphs layout placed on this fragment's line (#134, ADR-0030):
+/// Draws the glyphs layout placed on this fragment's line (#134, ADR-0031):
 /// each run moved to the fragment's content origin, in the face it names.
 fn paint_text(
     laid_out: &LayoutBox,

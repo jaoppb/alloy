@@ -54,7 +54,7 @@ pub trait LayoutEngine: Send + Sync {
 }
 
 /// Shapes a run of text under a computed text style: which glyphs, in which
-/// faces, and how far each advances (ADR-0030).
+/// faces, and how far each advances (ADR-0031).
 ///
 /// Consumed by the layout engine's inline formatting context from B4; the port
 /// exists now so the contract is born whole.

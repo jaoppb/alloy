@@ -426,7 +426,7 @@ same, and a consumer that counts boxes sees more of them.
 
 ### `30 → 31` — Issue #56: layout places the glyphs, line height and spacing
 
-**Not additive** (ADR-0030).
+**Not additive** (ADR-0031).
 
 - **`TextMeasurer::measure` answers `ShapedText`**: runs, each with a `FontId`, the face's ascent, descent and line gap,
   and its glyphs with their natural advance and source bytes. Empty text answers one run with no glyphs. `TextMetrics`

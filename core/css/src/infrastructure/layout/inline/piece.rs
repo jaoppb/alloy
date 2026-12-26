@@ -1,5 +1,5 @@
 //! [`Piece`] — one measured, unbreakable stretch of an inline run, and the
-//! glyphs a measurer shaped for it, placed from its left edge (ADR-0030).
+//! glyphs a measurer shaped for it, placed from its left edge (ADR-0031).
 
 use std::rc::Rc;
 
