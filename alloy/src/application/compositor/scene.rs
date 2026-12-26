@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use browser::Document;
+use browser::{Document, ScrollPosition};
 use graphics::SurfaceSize as LayerSize;
 use ui::{OmniboxState, OmniboxTheme};
 use window::SurfaceSize;
@@ -44,12 +44,25 @@ impl<'a> ChromeScene<'a> {
 pub struct ContentScene<'a> {
     document: Option<&'a Document>,
     size: Option<LayerSize>,
+    scroll: &'a ScrollPosition,
 }
 
 impl<'a> ContentScene<'a> {
     #[must_use]
-    pub const fn new(document: Option<&'a Document>, size: Option<LayerSize>) -> Self {
-        Self { document, size }
+    pub const fn new(
+        document: Option<&'a Document>,
+        size: Option<LayerSize>,
+        scroll: &'a ScrollPosition,
+    ) -> Self {
+        Self {
+            document,
+            size,
+            scroll,
+        }
+    }
+
+    pub(super) const fn scroll(&self) -> &'a ScrollPosition {
+        self.scroll
     }
 
     pub(super) const fn document(&self) -> Option<&'a Document> {

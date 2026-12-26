@@ -3,6 +3,8 @@
 
 use window::{InputText, KeyEvent, PhysicalPosition, SurfaceSize};
 
+use crate::application::wheel::Wheel;
+
 /// One input whose place among the others matters. A key press and an
 /// input-method commit are carried whole: the chrome's router decides what each
 /// means (`ADR-0027`).
@@ -12,6 +14,7 @@ pub enum OrderedInput {
     Click(PhysicalPosition),
     Key(KeyEvent),
     Committed(InputText),
+    Scroll(Wheel),
 }
 
 /// The inputs of one cycle in arrival order. Only the resize coalesces: the

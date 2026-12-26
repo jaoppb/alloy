@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use browser::{ImageStore, LinkTarget, LinkTargets};
+use browser::{ImageStore, LayoutReport, LinkTarget, LinkTargets, PageLayout};
 use css::{
     BlockLayout, CascadeResolver, DomSnapshot, FontBackedMeasurer, LayoutBoxTree, LayoutEngine,
     MonospaceMetrics, SnapshotId, StyleSheetSet, StyledTree, TextMeasurer, UaCascade,
@@ -17,12 +17,13 @@ use css::{
 };
 use graphics::{
     Au, DisplayList, DisplayListBuilder, FontProvider, Framebuffer, GraphicsError, RenderBackend,
-    SoftwareCpuBackend, SurfaceSize, SyntheticFontProvider,
+    Size, SoftwareCpuBackend, SurfaceSize, SyntheticFontProvider,
 };
 use tracing::trace_span;
 
 use crate::application::image_sizes::ImageSizes;
 use crate::application::overflow_clip::OverflowClips;
+use crate::application::page_facts::{page_size, scroll_locks, section_targets};
 use crate::application::paint::{DEFAULT_FONT, paint_box_tree};
 use crate::application::phase::PHASE;
 use crate::application::runtime_font::RuntimeFontProvider;
@@ -206,6 +207,12 @@ pub fn render_dom_with_links<F: FontProvider + 'static>(
     )
 }
 
+/// A laid-out and painted page, before any of it is rastered.
+pub(crate) struct PageDrawing {
+    pub(crate) display_list: DisplayList,
+    pub(crate) report: LayoutReport,
+}
+
 /// Lays `dom_tree` out and paints it over the one `images` store: layout sizes
 /// every `<img>` from it (ADR-0028) and paint draws what layout sized.
 fn render_document<F: FontProvider + 'static>(
@@ -217,6 +224,53 @@ fn render_document<F: FontProvider + 'static>(
     measurer: impl TextMeasurer,
     backend: &mut impl RenderBackend,
 ) -> Result<(Framebuffer, LinkTargets), AlloyError> {
+    let drawing = draw_document(
+        dom_tree,
+        extra_sheets,
+        images,
+        surface_size,
+        font_provider,
+        measurer,
+    )?;
+    let framebuffer = trace_span!(target: PHASE, "raster").in_scope(|| {
+        backend.bind_images(Arc::new(images.snapshot()));
+        raster_frame(backend, surface_size, &drawing.display_list)
+    })?;
+    let (links, _) = drawing.report.into_parts();
+    Ok((framebuffer, links))
+}
+
+/// [`draw_document`] with real font metrics.
+pub(crate) fn draw_page<F: FontProvider + 'static>(
+    dom_tree: &dom::DomTree,
+    extra_sheets: StyleSheetSet,
+    images: &ImageStore,
+    surface_size: SurfaceSize,
+    font_provider: &Arc<F>,
+) -> Result<PageDrawing, AlloyError> {
+    // `FontBackedMeasurer` (core/css) still takes a trait object; the `Arc<F>`
+    // coerces at this one boundary, so alloy names no `dyn` itself.
+    let measured_fonts = Arc::clone(font_provider);
+    let measurer = FontBackedMeasurer::new(measured_fonts, DEFAULT_FONT);
+    draw_document(
+        dom_tree,
+        extra_sheets,
+        images,
+        surface_size,
+        font_provider.as_ref(),
+        measurer,
+    )
+}
+
+/// Cascade, layout and paint of `dom_tree` in a `surface_size` viewport.
+fn draw_document<F: FontProvider + 'static>(
+    dom_tree: &dom::DomTree,
+    extra_sheets: StyleSheetSet,
+    images: &ImageStore,
+    surface_size: SurfaceSize,
+    font_provider: &F,
+    measurer: impl TextMeasurer,
+) -> Result<PageDrawing, AlloyError> {
     let (snapshot, styled_tree, constraints) =
         trace_span!(target: PHASE, "cascade").in_scope(|| {
             let snapshot = css::snapshot(dom_tree, dom_tree.document());
@@ -233,11 +287,11 @@ fn render_document<F: FontProvider + 'static>(
             let styled_tree = UaCascade::new().resolve(&snapshot, &sheets)?;
             Ok::<_, AlloyError>((snapshot, styled_tree, constraints))
         })?;
-    let (box_tree, link_targets) = trace_span!(target: PHASE, "layout").in_scope(|| {
+    let (box_tree, report) = trace_span!(target: PHASE, "layout").in_scope(|| {
         let layout = BlockLayout::new(measurer).with_natural_sizes(ImageSizes::new(images));
         let box_tree = layout.layout(&styled_tree, &constraints)?;
-        let link_targets = collect_link_targets(&box_tree, &styled_tree, &snapshot);
-        Ok::<_, AlloyError>((box_tree, link_targets))
+        let report = layout_report(&box_tree, &styled_tree, &snapshot, surface_size)?;
+        Ok::<_, AlloyError>((box_tree, report))
     })?;
 
     let display_list = trace_span!(target: PHASE, "paint").in_scope(|| {
@@ -245,12 +299,31 @@ fn render_document<F: FontProvider + 'static>(
         paint_box_tree(&box_tree, &styled_tree, font_provider, &mut builder)?;
         Ok::<_, AlloyError>(builder.build()?)
     })?;
+    Ok(PageDrawing {
+        display_list,
+        report,
+    })
+}
 
-    let framebuffer = trace_span!(target: PHASE, "raster").in_scope(|| {
-        backend.bind_images(Arc::new(images.snapshot()));
-        raster_frame(backend, surface_size, &display_list)
-    })?;
-    Ok((framebuffer, link_targets))
+fn layout_report(
+    box_tree: &LayoutBoxTree,
+    styled_tree: &StyledTree,
+    snapshot: &DomSnapshot,
+    surface_size: SurfaceSize,
+) -> Result<LayoutReport, AlloyError> {
+    let viewport = Size::new(
+        surface_length_to_au(surface_size.width())?,
+        surface_length_to_au(surface_size.height())?,
+    )
+    .ok_or(AlloyError::InvalidDimensions)?;
+    let page = PageLayout::new(
+        page_size(box_tree, styled_tree),
+        viewport,
+        scroll_locks(styled_tree),
+        section_targets(box_tree, snapshot),
+    );
+    let links = collect_link_targets(box_tree, styled_tree, snapshot);
+    Ok(LayoutReport::new(links, page))
 }
 
 /// One whole frame on a long-lived backend. The frame is ended even when the

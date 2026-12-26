@@ -169,6 +169,12 @@ impl ScrollPosition {
         Some(ScrollOffset::new(x, place.vertical()))
     }
 
+    /// Goes back to `offset`, letting go of any section.
+    pub fn restore(&mut self, offset: ScrollOffset) {
+        self.offset = offset;
+        self.target = None;
+    }
+
     /// Takes the offset `page` is shown at.
     pub fn settle(&mut self, page: &PageLayout) {
         self.offset = self.settled(page);

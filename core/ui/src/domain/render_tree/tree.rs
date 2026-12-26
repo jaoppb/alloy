@@ -116,6 +116,12 @@ impl UiRenderTree {
         self.scroll = scroll;
     }
 
+    /// How far the page on screen is scrolled.
+    #[must_use]
+    pub const fn scroll(&self) -> Point {
+        self.scroll
+    }
+
     /// Hit-tests a pointer position in window physical coordinates against the UI tree.
     #[must_use]
     pub fn hit_test(&self, position: PhysicalPosition) -> Option<UiHitTarget> {

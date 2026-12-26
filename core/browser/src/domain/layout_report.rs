@@ -21,7 +21,8 @@ impl LayoutReport {
         &self.page
     }
 
-    pub(crate) fn into_parts(self) -> (LinkTargets, PageLayout) {
+    #[must_use]
+    pub fn into_parts(self) -> (LinkTargets, PageLayout) {
         (self.links, self.page)
     }
 }

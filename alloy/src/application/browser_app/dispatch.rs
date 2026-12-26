@@ -23,6 +23,7 @@ where
                 OrderedInput::Click(position) => self.handle_click(position),
                 OrderedInput::Key(key) => self.handle_key(&key),
                 OrderedInput::Committed(text) => self.handle_text_committed(text),
+                OrderedInput::Scroll(wheel) => self.handle_wheel(&wheel),
             }
         }
     }

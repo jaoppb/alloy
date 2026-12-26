@@ -1,4 +1,4 @@
-//! The three damage signals and their per-cycle coalescing (`ADR-0019`
+//! The four damage signals and their per-cycle coalescing (`ADR-0019`
 //! addendum, #108).
 
 /// What a change invalidated.
@@ -17,6 +17,9 @@ pub enum Damage {
     /// The viewport changed size: exactly `Chrome` and `Content` together,
     /// with both layers re-sized from the new viewport.
     Viewport,
+    /// The page moved and nothing else changed. Shifts the content layer;
+    /// never lays out (#371).
+    Scroll,
 }
 
 /// Damage recorded since the last frame, however many signals produced it.
@@ -28,6 +31,7 @@ pub enum Damage {
 pub struct PendingDamage {
     chrome: bool,
     content: bool,
+    scroll: bool,
 }
 
 impl PendingDamage {
@@ -35,6 +39,7 @@ impl PendingDamage {
         match damage {
             Damage::Chrome => self.chrome = true,
             Damage::Content => self.content = true,
+            Damage::Scroll => self.scroll = true,
             Damage::Viewport => {
                 self.chrome = true;
                 self.content = true;
@@ -49,6 +54,7 @@ impl PendingDamage {
         *self = Self {
             chrome: false,
             content: false,
+            scroll: false,
         };
         taken
     }
@@ -64,8 +70,13 @@ impl PendingDamage {
     }
 
     #[must_use]
+    pub const fn needs_scroll(self) -> bool {
+        self.scroll
+    }
+
+    #[must_use]
     pub const fn is_empty(self) -> bool {
-        !self.chrome && !self.content
+        !self.chrome && !self.content && !self.scroll
     }
 }
 

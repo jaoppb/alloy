@@ -107,9 +107,8 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
                 BrowserEffect::Fetch(request, navigation) => {
                     self.fetcher.execute(request, navigation);
                 }
-                BrowserEffect::ContentDamaged(_) | BrowserEffect::PageScrolled(_) => {
-                    self.damage.record(Damage::Content);
-                }
+                BrowserEffect::ContentDamaged(_) => self.damage.record(Damage::Content),
+                BrowserEffect::PageScrolled(_) => self.damage.record(Damage::Scroll),
                 BrowserEffect::TitleChanged(_, title) => self.title.record(title),
             }
         }

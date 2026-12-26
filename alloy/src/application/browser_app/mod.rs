@@ -23,6 +23,8 @@ mod failure_tests;
 #[cfg(test)]
 mod keyboard_tests;
 #[cfg(test)]
+mod scroll_tests;
+#[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod tests;
@@ -43,6 +45,7 @@ use crate::application::keymap::resolve_keymap;
 use crate::application::loop_stats::LoopStats;
 use crate::application::pending_title::PendingTitle;
 use crate::application::ports::{FetchExecutor, IdlePause, KeymapSource};
+use crate::application::wheel::Wheel;
 use crate::error::AlloyError;
 
 /// One browser session: browsing context, chrome, pending damage and the
@@ -188,6 +191,17 @@ where
         self.executor().execute_ui(effects);
     }
 
+    /// Scrolls the page for a wheel or touchpad movement.
+    pub(crate) fn handle_wheel(&mut self, wheel: &Wheel) {
+        let effects = self.ui.handle_scroll(
+            &self.ui_tree,
+            wheel.delta(),
+            wheel.modifiers(),
+            wheel.pointer(),
+        );
+        self.executor().execute_ui(effects);
+    }
+
     /// The next finished fetch already waiting, if any.
     pub fn next_ready_fetch(&self) -> Option<FetchResult> {
         self.services.next_ready_fetch()
@@ -222,7 +236,7 @@ where
             return;
         }
         self.viewport = viewport;
-        self.ui_tree = ui_tree_for(viewport, &self.theme, self.browsing.content_regions());
+        self.rebuild_ui_tree();
         self.damage.record(Damage::Viewport);
     }
 

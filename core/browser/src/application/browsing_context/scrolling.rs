@@ -20,6 +20,12 @@ impl<D> BrowsingContext<D> {
         &self.position
     }
 
+    /// Puts the offset back where the screen still shows the page, after a
+    /// scroll that could not be drawn.
+    pub fn restore_scroll(&mut self, offset: ScrollOffset) {
+        self.position.restore(offset);
+    }
+
     /// Scrolls by a distance, positive further right and down.
     pub fn scroll_by(&mut self, x: Au, y: Au) -> Effects {
         self.scroll(|position, page| position.move_by(x, y, page))

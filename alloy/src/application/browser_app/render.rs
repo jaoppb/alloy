@@ -1,7 +1,6 @@
 //! Turning pending damage into a presented frame.
 
-use browser::{LayoutReport, LinkTargets, PageLayout};
-use graphics::{FontProvider, RenderBackend};
+use graphics::{FontProvider, Point, RenderBackend};
 use region::ContentRegion;
 use ui::{Theme, UiRenderTree};
 use window::{Presenter, SurfaceSize};
@@ -43,6 +42,9 @@ where
             }
         };
         let shown = rendered.presented();
+        if let Some(offset) = rendered.unscrolled() {
+            self.browsing.restore_scroll(offset);
+        }
         self.hold_layout(rendered.into_layout());
         self.commit_shown_layout(shown);
         shown
@@ -59,7 +61,11 @@ where
                 self.theme.omnibox(),
                 self.ui_tree.chrome_size()?,
             ),
-            ContentScene::new(self.browsing.document(), self.ui_tree.content_size()?),
+            ContentScene::new(
+                self.browsing.document(),
+                self.ui_tree.content_size()?,
+                self.browsing.scroll_position(),
+            ),
             self.services.font_provider(),
             self.viewport,
         );
@@ -81,17 +87,27 @@ where
         if !shown.is_shown() {
             return;
         }
-        let links = match self.unshown_layout.take() {
-            None | Some(Layout::Untouched) => return,
-            Some(Layout::NoRows | Layout::Failed) => LinkTargets::default(),
-            Some(Layout::Done(links)) => {
-                self.stats.record_relayout();
-                links
+        match self.unshown_layout.take() {
+            None | Some(Layout::Untouched) => {}
+            Some(Layout::NoRows | Layout::Failed) => {
+                self.browsing.layout_failed();
+                self.rebuild_ui_tree();
             }
-        };
-        let report = LayoutReport::new(links, PageLayout::default());
-        self.browsing.layout_completed(report);
+            Some(Layout::Done(report)) => {
+                self.stats.record_relayout();
+                self.browsing.layout_completed(report);
+                self.rebuild_ui_tree();
+            }
+        }
+        // Only now: a click must hit what is on screen.
+        let scroll = self.compositor.content_scroll();
+        self.ui_tree.set_scroll(Point::new(scroll.x(), scroll.y()));
+    }
+
+    pub(super) fn rebuild_ui_tree(&mut self) {
+        let scroll = self.ui_tree.scroll();
         self.ui_tree = ui_tree_for(self.viewport, &self.theme, self.browsing.content_regions());
+        self.ui_tree.set_scroll(scroll);
     }
 }
 
