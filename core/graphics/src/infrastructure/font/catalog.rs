@@ -3,10 +3,9 @@
 //!
 //! The per-OS knowledge (install paths, font directories, `HOME` / `WINDIR`)
 //! lives in `core/platform` behind its `FontLocator` port (`ADR-0022`); this
-//! module only adapts that answer to what [`SystemFontProvider`] and the
-//! named-family index consume. A machine with none of the candidates installed
-//! is a legitimate [`crate::domain::error::GraphicsError::FontUnavailable`],
-//! not a panic — golden and conformance tests never depend on this path, only
+//! module only adapts that answer to what [`SystemFontProvider`] and its index
+//! consume. A machine with none of the candidates installed falls back to
+//! another face, not to a panic — golden and conformance tests never depend on this path, only
 //! [`crate::infrastructure::font::SyntheticFontProvider`] does.
 //!
 //! [`SystemFontProvider`]: crate::infrastructure::font::SystemFontProvider
@@ -21,15 +20,15 @@ pub struct FontCatalog;
 impl FontCatalog {
     /// The directories to scan for installed fonts, most preferred first. A
     /// missing directory is skipped by the scanner, never an error — the same
-    /// best-effort discipline as [`Self::candidate_paths`].
+    /// best-effort discipline as [`Self::candidate_names`].
     #[must_use]
     pub fn system_font_dirs() -> FontDirectories {
         HostPlatform::new().font_directories()
     }
 
-    /// Candidate absolute file paths for `family`, most preferred first.
+    /// Candidate family names for `family`, most preferred first.
     #[must_use]
-    pub fn candidate_paths(family: GenericFamily) -> FontCandidates {
+    pub fn candidate_names(family: GenericFamily) -> FontCandidates {
         HostPlatform::new().generic_family_candidates(family)
     }
 }

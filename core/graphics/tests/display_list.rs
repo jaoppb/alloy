@@ -20,8 +20,8 @@
 
 use graphics::{
     Au, Color, CommandIndex, CommandKind, CommandRejection, DisplayCommand, DisplayList,
-    DisplayListBuilder, FontId, GlyphId, GlyphInstance, GlyphRun, GraphicsError, ImageId, Opacity,
-    Path, PathSegment, Point, PxRect, Stroke,
+    DisplayListBuilder, FontId, FontSize, GlyphId, GlyphInstance, GlyphRun, GraphicsError, ImageId,
+    Opacity, Path, PathSegment, Point, PxRect, Stroke,
 };
 
 fn rejection_of(error: &GraphicsError) -> CommandRejection {
@@ -263,7 +263,7 @@ fn the_whole_prd_005_vocabulary_can_be_expressed() {
         )
         .unwrap();
     builder
-        .draw_text(glyphs, Color::WHITE, FontId::new(0))
+        .draw_text(glyphs, Color::WHITE, FontId::new(0), FontSize::ZERO)
         .unwrap();
     builder
         .draw_image(

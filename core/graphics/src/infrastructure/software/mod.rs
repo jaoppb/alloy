@@ -47,7 +47,7 @@ use crate::domain::color::{Color, Opacity};
 use crate::domain::command::DisplayCommand;
 use crate::domain::display_list::DisplayList;
 use crate::domain::error::{FrameOperation, FrameState, GraphicsError};
-use crate::domain::font::{FontId, GlyphBitmap, GlyphId, GlyphRun};
+use crate::domain::font::{FontId, FontSize, GlyphBitmap, GlyphId, GlyphRun};
 use crate::domain::framebuffer::Framebuffer;
 use crate::domain::geometry::{Point, Rect, Size, SurfaceSize};
 use crate::domain::image::ImageId;
@@ -62,6 +62,10 @@ use layers::{GroupPlan, OpacityGroups};
 
 /// The colour a frame starts as: opaque white, the default canvas of a page.
 const CANVAS: Color = Color::WHITE;
+
+/// A glyph mask wider or taller than this is filled only where it is seen, and
+/// is not cached (#57).
+const WHOLE_GLYPH_SIDE: Au = Au::from_raw(256 * AU_PER_PX);
 
 /// A CPU rasterizer with a clip stack, an opacity stack, a bound font
 /// provider (v0.5 B3), and an image provider (v0.5 Phase X).
@@ -161,7 +165,8 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
                 glyphs,
                 color,
                 font,
-            } => self.draw_text(glyphs, *color, *font),
+                size,
+            } => self.draw_text(glyphs, *color, (*font, *size)),
             DisplayCommand::DrawImage {
                 image,
                 source,
@@ -229,13 +234,16 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
         &mut self,
         glyphs: &GlyphRun,
         color: Color,
-        font: FontId,
+        (font, size): (FontId, FontSize),
     ) -> Result<(), GraphicsError> {
         for instance in glyphs {
-            if !self.is_visible(font, instance.glyph(), instance.position())? {
+            let Some(bounds) = self.fonts.glyph_bounds(font, instance.glyph(), size)? else {
                 continue;
-            }
-            let bitmap = self.fonts.rasterize(font, instance.glyph())?;
+            };
+            let Some(seen) = self.visible_part(bounds, instance.position()) else {
+                continue;
+            };
+            let bitmap = self.mask_of((font, size), instance.glyph(), (bounds, seen))?;
             if bitmap.is_empty() {
                 continue;
             }
@@ -244,19 +252,30 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
         Ok(())
     }
 
-    /// Whether any of `glyph`, drawn at `pen`, survives the surface and the
-    /// clips — answered from its bounds, so a hidden glyph is never rasterized
-    /// (#436). The same intersection [`Self::blit_glyph`] applies, so skipping
-    /// changes no pixel.
-    fn is_visible(&self, font: FontId, glyph: GlyphId, pen: Point) -> Result<bool, GraphicsError> {
-        let Some(bounds) = self.fonts.glyph_bounds(font, glyph)? else {
-            return Ok(false);
-        };
+    /// What of a glyph with `bounds`, drawn at `pen`, survives the surface and
+    /// the clips, relative to `pen` — answered from the bounds, so a hidden
+    /// glyph is never rasterized (#436). The same intersection
+    /// [`Self::blit_glyph`] applies, so skipping changes no pixel.
+    fn visible_part(&self, bounds: Rect, pen: Point) -> Option<Rect> {
         let origin = pen.translated(bounds.min_x(), bounds.min_y());
-        Ok(self
-            .clips
-            .clipped(Rect::new(origin, bounds.size()))
-            .is_some())
+        let seen = self.clips.clipped(Rect::new(origin, bounds.size()))?;
+        let back = |value: Au| Au::ZERO.saturating_sub(value);
+        Some(seen.translated(back(pen.horizontal()), back(pen.vertical())))
+    }
+
+    /// The mask to blit: the whole one, or for a glyph too large the part that
+    /// is `seen`.
+    fn mask_of(
+        &self,
+        (font, size): (FontId, FontSize),
+        glyph: GlyphId,
+        (bounds, seen): (Rect, Rect),
+    ) -> Result<GlyphBitmap, GraphicsError> {
+        let size_of_mask = bounds.size();
+        if size_of_mask.width() <= WHOLE_GLYPH_SIDE && size_of_mask.height() <= WHOLE_GLYPH_SIDE {
+            return self.fonts.rasterize(font, glyph, size);
+        }
+        self.fonts.rasterize_within(font, glyph, size, seen)
     }
 
     /// Blits one already-rasterized glyph at `pen` (its baseline position),
@@ -397,11 +416,7 @@ fn paint_glyph(
     let whole = clips.leaves_whole((first_column, last_column), (first_row, last_row));
     for row in first_row..last_row {
         for column in first_column..last_column {
-            let clipped = if whole {
-                raster::FULL_COVERAGE
-            } else {
-                clips.coverage(column, row)
-            };
+            let clipped = clip_coverage(clips, whole, (column, row));
             paint_glyph_pixel(
                 frame,
                 clipped,
@@ -412,6 +427,15 @@ fn paint_glyph(
             );
         }
     }
+}
+
+/// What the clips let through of a glyph's pixel: all of it when no clip edge
+/// crosses the glyph.
+fn clip_coverage(clips: &ClipStack, whole: bool, (column, row): (u32, u32)) -> u32 {
+    if whole {
+        return raster::FULL_COVERAGE;
+    }
+    clips.coverage(column, row)
 }
 
 /// Blends one destination pixel against the bitmap cell it maps to, if any of

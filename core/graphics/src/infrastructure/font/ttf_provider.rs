@@ -30,10 +30,12 @@ use ttf_parser::{Face, GlyphId as TtfGlyphId, OutlineBuilder};
 
 use crate::application::FontProvider;
 use crate::domain::error::GraphicsError;
-use crate::domain::font::{FaceMetrics, FontId, GlyphBitmap, GlyphId};
+use crate::domain::font::{FaceMetrics, FontId, FontSize, GlyphBitmap, GlyphId};
+use crate::domain::font_request::FontRequest;
 use crate::domain::geometry::{Point, Rect, Size};
 use crate::domain::unit::Au;
-use crate::infrastructure::font::glyph_cache::GlyphCache;
+use crate::infrastructure::font::glyph_cache::{GlyphCache, GlyphKey};
+use crate::infrastructure::font::window::CellWindow;
 
 /// How many straight segments a curve is flattened into. Fixed, so the answer
 /// is a pure function of the outline — the same reasoning `raster.rs`'s
@@ -69,17 +71,44 @@ const fn f32_to_pixels(value: f32) -> u32 {
     value as u32
 }
 
-/// One registered face, parsed, and the size it was registered at.
-struct RegisteredFace {
-    face: OwnedFace,
-    size: Au,
-}
-
 /// A [`FontProvider`] over real, `ttf-parser`-parsed font files.
 #[derive(Default)]
 pub struct TtfParserProvider {
-    faces: BTreeMap<FontId, RegisteredFace>,
+    faces: BTreeMap<FontId, OwnedFace>,
+    rasterizer: Rasterizer,
+}
+
+/// The glyph cache over whatever face a provider hands it, shared by the
+/// adapters that draw real outlines.
+#[derive(Default)]
+pub(super) struct Rasterizer {
     glyphs: Mutex<GlyphCache>,
+}
+
+impl Rasterizer {
+    pub(super) fn rasterize(&self, face: &Face<'_>, key: GlyphKey) -> GlyphBitmap {
+        let cached = self.cache().get(key);
+        if let Some(bitmap) = cached {
+            return bitmap;
+        }
+        let (_, size, glyph) = key;
+        let bitmap = rasterize_glyph(face, glyph, size.au());
+        self.cache().insert(key, &bitmap);
+        bitmap
+    }
+
+    pub(super) fn bounds(&self, face: &Face<'_>, key: GlyphKey) -> Option<Rect> {
+        let (_, size, glyph) = key;
+        self.cache().bounds_or_measure(key, || {
+            glyph_placement(face, glyph, size.au()).and_then(Placement::bounds)
+        })
+    }
+
+    /// The glyph cache. A panic elsewhere cannot leave it wrong enough to
+    /// matter — it only memoizes — so a poisoned lock is still used.
+    fn cache(&self) -> MutexGuard<'_, GlyphCache> {
+        self.glyphs.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl fmt::Debug for TtfParserProvider {
@@ -97,15 +126,14 @@ impl TtfParserProvider {
         Self::default()
     }
 
-    /// Registers `data` (a whole font-file's bytes) under `id`, to be
-    /// rasterized at `size`. Refuses `data` `ttf-parser` cannot parse, rather
+    /// Registers `data` (a whole font-file's bytes) under `id`. Refuses `data` `ttf-parser` cannot parse, rather
     /// than deferring the failure to the first `rasterize` call.
-    pub fn with_face(mut self, id: FontId, data: Vec<u8>, size: Au) -> Result<Self, GraphicsError> {
+    pub fn with_face(mut self, id: FontId, data: Vec<u8>) -> Result<Self, GraphicsError> {
         let face = OwnedFace::from_vec(data, 0)
             .map_err(|_parse_error| GraphicsError::FontUnavailable { font: id })?;
-        self.faces.insert(id, RegisteredFace { face, size });
+        self.faces.insert(id, face);
         // `id` may have named another face, whose bitmaps must not survive it.
-        self.cache().clear();
+        self.rasterizer.cache().clear();
         Ok(self)
     }
 
@@ -113,65 +141,97 @@ impl TtfParserProvider {
     /// does not count again.
     #[must_use]
     pub fn rasterized_glyphs(&self) -> u64 {
-        self.cache().rasterized()
+        self.rasterizer.cache().rasterized()
     }
 
-    fn face_for(&self, id: FontId) -> Result<(&Face<'_>, Au), GraphicsError> {
-        let registered = self
-            .faces
+    fn face_for(&self, id: FontId) -> Result<&Face<'_>, GraphicsError> {
+        self.faces
             .get(&id)
-            .ok_or(GraphicsError::FontUnavailable { font: id })?;
-        Ok((registered.face.as_face_ref(), registered.size))
-    }
-
-    /// The glyph cache. A panic elsewhere cannot leave it wrong enough to
-    /// matter — it only memoizes — so a poisoned lock is still used.
-    fn cache(&self) -> MutexGuard<'_, GlyphCache> {
-        self.glyphs.lock().unwrap_or_else(PoisonError::into_inner)
+            .map(AsFaceRef::as_face_ref)
+            .ok_or(GraphicsError::FontUnavailable { font: id })
     }
 }
 
+/// The registered faces, the lowest id first: what a request selects is the
+/// first of them, having no names to choose by.
 impl FontProvider for TtfParserProvider {
-    fn rasterize(&self, font: FontId, glyph: GlyphId) -> Result<GlyphBitmap, GraphicsError> {
-        let cached = self.cache().get(font, glyph);
-        if let Some(bitmap) = cached {
-            return Ok(bitmap);
-        }
-        let (face, size) = self.face_for(font)?;
-        let bitmap = rasterize_glyph(face, glyph, size);
-        self.cache().insert(font, glyph, &bitmap);
-        Ok(bitmap)
+    fn face(&self, _request: &FontRequest) -> Result<FontId, GraphicsError> {
+        self.faces
+            .keys()
+            .next()
+            .copied()
+            .ok_or(GraphicsError::FontUnavailable {
+                font: FontId::new(0),
+            })
     }
 
-    fn glyph_bounds(&self, font: FontId, glyph: GlyphId) -> Result<Option<Rect>, GraphicsError> {
-        let (face, size) = self.face_for(font)?;
-        Ok(self.cache().bounds_or_measure(font, glyph, || {
-            glyph_placement(face, glyph, size).and_then(Placement::bounds)
-        }))
+    fn face_for_char(
+        &self,
+        request: &FontRequest,
+        character: char,
+    ) -> Result<FontId, GraphicsError> {
+        let having = self
+            .faces
+            .iter()
+            .find(|(_, face)| face.as_face_ref().glyph_index(character).is_some());
+        having.map_or_else(|| self.face(request), |(id, _)| Ok(*id))
     }
 
-    fn metrics(&self, font: FontId) -> Result<FaceMetrics, GraphicsError> {
-        let (face, size) = self.face_for(font)?;
-        Ok(face_metrics(face, size))
+    fn rasterize(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+    ) -> Result<GlyphBitmap, GraphicsError> {
+        let face = self.face_for(font)?;
+        Ok(self.rasterizer.rasterize(face, (font, size, glyph)))
+    }
+
+    fn rasterize_within(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+        area: Rect,
+    ) -> Result<GlyphBitmap, GraphicsError> {
+        let face = self.face_for(font)?;
+        Ok(rasterize_window(face, glyph, size.au(), area))
+    }
+
+    fn glyph_bounds(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+    ) -> Result<Option<Rect>, GraphicsError> {
+        let face = self.face_for(font)?;
+        Ok(self.rasterizer.bounds(face, (font, size, glyph)))
+    }
+
+    fn metrics(&self, font: FontId, size: FontSize) -> Result<FaceMetrics, GraphicsError> {
+        Ok(face_metrics(self.face_for(font)?, size.au()))
     }
 
     fn glyph_for_char(&self, font: FontId, character: char) -> Result<GlyphId, GraphicsError> {
-        let (face, _size) = self.face_for(font)?;
-        let mapped = face
-            .glyph_index(character)
-            .map_or(GlyphId::NOTDEF, |ttf_id| GlyphId::new(ttf_id.0));
-        Ok(mapped)
+        Ok(glyph_of(self.face_for(font)?, character))
     }
 
-    fn advance(&self, font: FontId, glyph: GlyphId) -> Result<Au, GraphicsError> {
-        let (face, size) = self.face_for(font)?;
-        let Some(scale) = units_per_em_scale(face, size) else {
-            return Ok(Au::ZERO);
-        };
-        let ttf_id = TtfGlyphId(glyph.get());
-        let font_units = face.glyph_hor_advance(ttf_id).unwrap_or(0);
-        Ok(scaled_au(f32::from(font_units), scale))
+    fn advance(&self, font: FontId, glyph: GlyphId, size: FontSize) -> Result<Au, GraphicsError> {
+        Ok(advance_of(self.face_for(font)?, glyph, size.au()))
     }
+}
+
+pub(super) fn glyph_of(face: &Face<'_>, character: char) -> GlyphId {
+    face.glyph_index(character)
+        .map_or(GlyphId::NOTDEF, |ttf_id| GlyphId::new(ttf_id.0))
+}
+
+pub(super) fn advance_of(face: &Face<'_>, glyph: GlyphId, size: Au) -> Au {
+    let Some(scale) = units_per_em_scale(face, size) else {
+        return Au::ZERO;
+    };
+    let font_units = face.glyph_hor_advance(TtfGlyphId(glyph.get())).unwrap_or(0);
+    scaled_au(f32::from(font_units), scale)
 }
 
 fn units_per_em_scale(face: &Face<'_>, size: Au) -> Option<f32> {
@@ -182,7 +242,7 @@ fn units_per_em_scale(face: &Face<'_>, size: Au) -> Option<f32> {
     Some(size.to_px().get() / units_per_em)
 }
 
-fn face_metrics(face: &Face<'_>, size: Au) -> FaceMetrics {
+pub(super) fn face_metrics(face: &Face<'_>, size: Au) -> FaceMetrics {
     let Some(scale) = units_per_em_scale(face, size) else {
         return FaceMetrics::default();
     };
@@ -200,23 +260,57 @@ fn scaled_au(font_units: f32, scale: f32) -> Au {
     Au::from_px(crate::domain::unit::Px::new(pixels)).unwrap_or(Au::ZERO)
 }
 
+/// The whole mask of `glyph`.
 fn rasterize_glyph(face: &Face<'_>, glyph: GlyphId, size: Au) -> GlyphBitmap {
-    let Some(scale) = units_per_em_scale(face, size) else {
+    let Some((outline, placement)) = scaled_outline(face, glyph, size) else {
         return GlyphBitmap::empty();
     };
+    let window = CellWindow::whole(placement.width, placement.height);
+    fill_outline(&outline, placement, window)
+}
+
+/// The part of `glyph`'s mask that meets `area`.
+pub(super) fn rasterize_window(
+    face: &Face<'_>,
+    glyph: GlyphId,
+    size: Au,
+    area: Rect,
+) -> GlyphBitmap {
+    let Some((outline, placement)) = scaled_outline(face, glyph, size) else {
+        return GlyphBitmap::empty();
+    };
+    let Some(window) = placement
+        .bounds()
+        .and_then(|bounds| CellWindow::meeting(bounds, area))
+    else {
+        return GlyphBitmap::empty();
+    };
+    fill_outline(&outline, placement, window)
+}
+
+/// The edges of `glyph`'s outline in pixels, and where its mask sits.
+fn scaled_outline(face: &Face<'_>, glyph: GlyphId, size: Au) -> Option<(Vec<Edge>, Placement)> {
+    let scale = units_per_em_scale(face, size).filter(|_| !size.is_zero())?;
     let mut collector = OutlineCollector::new();
-    let ttf_id = TtfGlyphId(glyph.get());
-    let Some(bbox) = face.outline_glyph(ttf_id, &mut collector) else {
-        return GlyphBitmap::empty();
-    };
+    let bbox = face.outline_glyph(TtfGlyphId(glyph.get()), &mut collector)?;
     collector.close_current();
-    if collector.contours.is_empty() {
-        return GlyphBitmap::empty();
-    }
-    let Some(placement) = Placement::new(bbox, scale) else {
-        return GlyphBitmap::empty();
-    };
-    fill_outline(&collector.contours, placement, scale)
+    let placement = Placement::new(bbox, scale)?;
+    let edges: Vec<Edge> = collector
+        .contours
+        .iter()
+        .flat_map(|contour| edges_of(contour, scale))
+        .collect();
+    (!edges.is_empty()).then_some((edges, placement))
+}
+
+/// The closed polygon `contour`, scaled, as its edges.
+fn edges_of(contour: &Contour, scale: f32) -> impl Iterator<Item = Edge> + '_ {
+    let scaled = move |&(x, y): &(f32, f32)| (x * scale, y * scale);
+    let ends = contour.iter().skip(1).chain(contour.first());
+    contour
+        .iter()
+        .zip(ends)
+        .map(move |(start, end)| (scaled(start), scaled(end)))
 }
 
 /// The same [`Placement`] [`rasterize_glyph`] fills, from the outline's bounding
@@ -272,6 +366,9 @@ impl Placement {
 /// A closed polygon in font-design units, flattened from the outline's
 /// (possibly curved) segments.
 type Contour = Vec<(f32, f32)>;
+
+/// One straight side of a flattened contour, in pixels.
+type Edge = ((f32, f32), (f32, f32));
 
 /// Collects an outline's contours, flattening quadratic and cubic curves into
 /// straight segments as they arrive.
@@ -362,42 +459,54 @@ fn cubic_point(
     (x, y)
 }
 
-/// Rasterizes `contours` (font-design units) into the coverage mask
-/// `placement` describes, using `GLYPH_SAMPLES²` supersampling and the standard
-/// signed-crossing winding-number test (Sunday's algorithm) — the non-zero fill
-/// rule every outline font format assumes.
-fn fill_outline(contours: &[Contour], placement: Placement, scale: f32) -> GlyphBitmap {
-    let Placement {
-        origin_x,
-        origin_y,
-        width,
-        height,
-    } = placement;
-    let scaled: Vec<Contour> = contours
-        .iter()
-        .map(|contour| {
-            contour
-                .iter()
-                .map(|&(x, y)| (x * scale, y * scale))
-                .collect()
-        })
-        .collect();
-    let mut coverage = vec![0_u8; area(width, height)];
-    for row in 0..height {
-        for column in 0..width {
-            let sample_origin = (
-                origin_x + pixels_to_f32(column),
-                origin_y - pixels_to_f32(row),
-            );
-            let value = sample_pixel(&scaled, sample_origin);
-            let slot = pixel_index(width, column, row).and_then(|index| coverage.get_mut(index));
-            if let Some(slot) = slot {
-                *slot = value;
-            }
-        }
+/// Rasterizes the cells of `window` in the mask `placement` describes, using
+/// `GLYPH_SAMPLES²` supersampling and the standard signed-crossing
+/// winding-number test (Sunday's algorithm) — the non-zero fill rule every
+/// outline font format assumes. A cell's samples depend only on its place in
+/// the whole mask.
+fn fill_outline(edges: &[Edge], placement: Placement, window: CellWindow) -> GlyphBitmap {
+    let mut coverage = Vec::with_capacity(area(window.columns, window.rows));
+    for row in (window.first_row..).take(usize::try_from(window.rows).unwrap_or(0)) {
+        let top = placement.origin_y - pixels_to_f32(row);
+        let scanlines = scanlines(edges, top);
+        let columns = (window.first_column..).take(usize::try_from(window.columns).unwrap_or(0));
+        coverage.extend(columns.map(|column| {
+            let left = placement.origin_x + pixels_to_f32(column);
+            sample_pixel(&scanlines, left)
+        }));
     }
-    GlyphBitmap::new(width, height, coverage, placement.bearing())
+    let bearing = window.bearing(placement.bearing());
+    GlyphBitmap::new(window.columns, window.rows, coverage, bearing)
         .unwrap_or_else(GlyphBitmap::empty)
+}
+
+/// One row of samples: its height, and the edges that cross it. Only those
+/// change a winding number there, so a large glyph is not asked about every
+/// edge at every sample.
+struct Scanline {
+    height: f32,
+    crossing: Vec<Edge>,
+}
+
+/// The sample rows of the pixel row whose top is `top`.
+fn scanlines(edges: &[Edge], top: f32) -> Vec<Scanline> {
+    (0..GLYPH_SAMPLES)
+        .map(|row| {
+            let height = top - sample_offset(row);
+            let crossing = edges
+                .iter()
+                .copied()
+                .filter(|&(start, end)| (start.1 <= height) != (end.1 <= height))
+                .collect();
+            Scanline { height, crossing }
+        })
+        .collect()
+}
+
+/// How far into its pixel sample `index` sits, on either axis.
+fn sample_offset(index: u8) -> f32 {
+    let cell = 1.0 / f32::from(GLYPH_SAMPLES);
+    (f32::from(index) + 0.5) * cell
 }
 
 fn finite_extent(value: f32) -> u32 {
@@ -415,69 +524,30 @@ fn area(width: u32, height: u32) -> usize {
         .unwrap_or(0)
 }
 
-fn pixel_index(width: u32, column: u32, row: u32) -> Option<usize> {
-    let width = usize::try_from(width).ok()?;
-    let column = usize::try_from(column).ok()?;
-    let row = usize::try_from(row).ok()?;
-    row.checked_mul(width)?.checked_add(column)
-}
-
-/// The coverage of one pixel whose top-left sample origin is `origin`, in
+/// The coverage of the pixel starting at `left` on the rows of `scanlines`, in
 /// `0..=255`.
-fn sample_pixel(contours: &[Contour], origin: (f32, f32)) -> u8 {
-    let mut inside = 0_u32;
-    for sample_row in 0..GLYPH_SAMPLES {
-        for sample_column in 0..GLYPH_SAMPLES {
-            let point = sub_sample(origin, sample_column, sample_row);
-            if winding_number(contours, point) != 0 {
-                inside = inside.saturating_add(1);
-            }
-        }
-    }
+fn sample_pixel(scanlines: &[Scanline], left: f32) -> u8 {
+    let inside = scanlines
+        .iter()
+        .flat_map(|scanline| (0..GLYPH_SAMPLES).map(move |column| (scanline, column)))
+        .filter(|&(scanline, column)| {
+            let point = (left + sample_offset(column), scanline.height);
+            winding_number(&scanline.crossing, point) != 0
+        })
+        .fold(0_u32, |count, _| count.saturating_add(1));
     let total = u32::from(GLYPH_SAMPLES).saturating_mul(u32::from(GLYPH_SAMPLES));
     scale_to_byte(inside, total)
 }
 
-fn sub_sample(origin: (f32, f32), column: u8, row: u8) -> (f32, f32) {
-    let cell = 1.0 / f32::from(GLYPH_SAMPLES);
-    let offset_x = (f32::from(column) + 0.5) * cell;
-    let offset_y = (f32::from(row) + 0.5) * cell;
-    (origin.0 + offset_x, origin.1 - offset_y)
-}
-
-/// Dan Sunday's winding-number test: nonzero means inside, under the nonzero
-/// fill rule.
-fn winding_number(contours: &[Contour], point: (f32, f32)) -> i32 {
-    let mut winding = 0_i32;
-    for contour in contours {
-        accumulate_winding(contour, point, &mut winding);
-    }
-    winding
-}
-
-fn accumulate_winding(contour: &Contour, point: (f32, f32), winding: &mut i32) {
-    let Some(&first) = contour.first() else {
-        return;
-    };
-    let starts = contour.iter().copied();
-    let ends = contour
-        .iter()
-        .copied()
-        .skip(1)
-        .chain(core::iter::once(first));
-    for (start, end) in starts.zip(ends) {
-        accumulate_edge(start, end, point, winding);
-    }
-}
-
-fn accumulate_edge(start: (f32, f32), end: (f32, f32), point: (f32, f32), winding: &mut i32) {
-    if start.1 <= point.1 {
-        if end.1 > point.1 && is_left(start, end, point) > 0.0 {
-            *winding = winding.saturating_add(1);
+/// Dan Sunday's winding-number test over edges that all cross `point`'s row:
+/// nonzero means inside, under the nonzero fill rule.
+fn winding_number(crossing: &[Edge], point: (f32, f32)) -> i32 {
+    crossing.iter().fold(0_i32, |winding, &(start, end)| {
+        if start.1 <= point.1 {
+            return winding.saturating_add(i32::from(is_left(start, end, point) > 0.0));
         }
-    } else if end.1 <= point.1 && is_left(start, end, point) < 0.0 {
-        *winding = winding.saturating_sub(1);
-    }
+        winding.saturating_sub(i32::from(is_left(start, end, point) < 0.0))
+    })
 }
 
 /// Signed area of the triangle `(a, b, point)` — positive when `point` is left

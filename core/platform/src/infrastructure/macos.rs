@@ -19,14 +19,11 @@ pub(super) fn font_directories() -> FontDirectories {
     directories
 }
 
-pub(super) const fn generic_family_paths(family: GenericFamily) -> &'static [&'static str] {
+pub(super) const fn generic_family_names(family: GenericFamily) -> &'static [&'static str] {
     match family {
-        GenericFamily::SansSerif => &[
-            "/System/Library/Fonts/Helvetica.ttc",
-            "/System/Library/Fonts/SFNS.ttf",
-        ],
-        GenericFamily::Serif => &["/System/Library/Fonts/Supplemental/Times New Roman.ttf"],
-        GenericFamily::Monospace => &["/System/Library/Fonts/Menlo.ttc"],
+        GenericFamily::SansSerif => &["Helvetica"],
+        GenericFamily::Serif => &["Times New Roman", "Times"],
+        GenericFamily::Monospace => &["Menlo"],
     }
 }
 

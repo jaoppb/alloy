@@ -6,13 +6,13 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use alloy::{DEFAULT_FONT_SIZE, RenderOptions, render_dom_with_links, render_html_to_png};
+use alloy::{RenderOptions, render_dom_with_links, render_html_to_png};
 use browser::{ImageStore, LinkTarget, LinkTargets};
 use css::StyleSheetSet;
 use graphics::decode_png;
 use graphics::golden::assert_matches_golden;
 use graphics::{
-    Au, Color, FontId, Framebuffer, Point, Rect, Size, SoftwareCpuBackend, SurfaceSize,
+    Au, Color, Framebuffer, Point, Rect, Size, SoftwareCpuBackend, SurfaceSize,
     SyntheticFontProvider,
 };
 
@@ -193,7 +193,7 @@ fn the_root_hands_its_overflow_to_the_viewport() {
 /// The link regions of the page.
 fn links(style: &str, body: &str) -> LinkTargets {
     let dom_tree = dom::parse(&page(style, body)).expect("parses").into_tree();
-    let fonts = Arc::new(SyntheticFontProvider::new().with_size(FontId::new(1), DEFAULT_FONT_SIZE));
+    let fonts = Arc::new(SyntheticFontProvider::new());
     let mut backend = SoftwareCpuBackend::with_font_provider(Arc::clone(&fonts));
     let (_, targets) = render_dom_with_links(
         &dom_tree,

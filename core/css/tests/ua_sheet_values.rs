@@ -79,7 +79,7 @@ fn code_like_elements_are_monospace() {
         let style = style_of(&format!("<{tag} id=target>x</{tag}>"));
         assert_eq!(
             style.font_family().primary(),
-            Some(FontFamily::Generic(GenericFamily::Monospace)),
+            Some(&FontFamily::Generic(GenericFamily::Monospace)),
             "<{tag}>"
         );
     }

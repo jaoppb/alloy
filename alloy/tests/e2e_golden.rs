@@ -23,9 +23,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use alloy::application::paint::DEFAULT_FONT;
 use alloy::infrastructure::{SleepPause, ThreadFetchExecutor};
-use alloy::{BrowserApp, BrowserServices, DEFAULT_FONT_SIZE, software_compositor};
+use alloy::{BrowserApp, BrowserServices, software_compositor};
 use graphics::golden::assert_matches_golden;
 use graphics::{Color, Framebuffer, SurfaceSize as GraphicsSurfaceSize, SyntheticFontProvider};
 use network::{
@@ -109,8 +108,7 @@ fn navigated_page_with_stylesheet_and_image_matches_golden_reference() {
     let page_url = base.join("i4_page.html").expect("valid relative URL");
     // The deterministic synthetic font (not the host's system font) keeps the
     // committed golden byte-identical across machines.
-    let font_provider =
-        Arc::new(SyntheticFontProvider::new().with_size(DEFAULT_FONT, DEFAULT_FONT_SIZE));
+    let font_provider = Arc::new(SyntheticFontProvider::new());
     let compositor = software_compositor(&font_provider);
     let (fetch_executor, fetch_inbox) =
         ThreadFetchExecutor::connected(mock_transport(&base), AllowAllPolicy::new());

@@ -8,7 +8,7 @@
 
 use core::ops::Range;
 
-use graphics::{Au, FaceMetrics, FontId, GlyphId};
+use graphics::{Au, FaceMetrics, FontId, FontSize, GlyphId};
 
 use crate::domain::computed::font::FontFamilyList;
 use crate::domain::computed::text_advance::font_style::FontStyle;
@@ -48,7 +48,7 @@ impl TextRun {
 ///
 /// It carries no spacing: advances come back natural and layout adds
 /// `letter-spacing` and `word-spacing` itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ComputedText {
     size: Au,
     family: FontFamilyList,
@@ -69,7 +69,7 @@ impl ComputedText {
     }
 
     #[must_use]
-    pub const fn with_font_family(self, font_family: FontFamilyList) -> Self {
+    pub fn with_font_family(self, font_family: FontFamilyList) -> Self {
         Self {
             family: font_family,
             ..self
@@ -77,7 +77,7 @@ impl ComputedText {
     }
 
     #[must_use]
-    pub const fn with_font_weight(self, font_weight: FontWeight) -> Self {
+    pub fn with_font_weight(self, font_weight: FontWeight) -> Self {
         Self {
             weight: font_weight,
             ..self
@@ -85,7 +85,7 @@ impl ComputedText {
     }
 
     #[must_use]
-    pub const fn with_font_style(self, font_style: FontStyle) -> Self {
+    pub fn with_font_style(self, font_style: FontStyle) -> Self {
         Self {
             style: font_style,
             ..self
@@ -148,10 +148,12 @@ impl ShapedGlyph {
     }
 }
 
-/// Consecutive glyphs of one face, with that face's vertical metrics.
+/// Consecutive glyphs of one face at one size, with that face's vertical
+/// metrics.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShapedRun {
     font: FontId,
+    size: FontSize,
     metrics: FaceMetrics,
     glyphs: Vec<ShapedGlyph>,
 }
@@ -160,11 +162,13 @@ impl ShapedRun {
     #[must_use]
     pub fn new(
         font: FontId,
+        size: FontSize,
         metrics: FaceMetrics,
         glyphs: impl IntoIterator<Item = ShapedGlyph>,
     ) -> Self {
         Self {
             font,
+            size,
             metrics,
             glyphs: glyphs.into_iter().collect(),
         }
@@ -173,6 +177,12 @@ impl ShapedRun {
     #[must_use]
     pub const fn font(&self) -> FontId {
         self.font
+    }
+
+    /// The size the run was measured at, which it is painted at.
+    #[must_use]
+    pub const fn size(&self) -> FontSize {
+        self.size
     }
 
     #[must_use]
@@ -187,10 +197,11 @@ impl ShapedRun {
 
 /// What a measurer answers: the runs of a [`TextRun`], in text order.
 ///
-/// There is always at least the first run, whose face is the one a line box
-/// takes its height from: empty text answers one run with no glyphs.
+/// There is always at least the first run, and the text knows the face a line
+/// box takes its height from: empty text answers one run with no glyphs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShapedText {
+    metrics: FaceMetrics,
     first: ShapedRun,
     rest: Vec<ShapedRun>,
 }
@@ -199,6 +210,7 @@ impl ShapedText {
     #[must_use]
     pub const fn new(first: ShapedRun) -> Self {
         Self {
+            metrics: first.metrics(),
             first,
             rest: Vec::new(),
         }
@@ -215,10 +227,19 @@ impl ShapedText {
         core::iter::once(&self.first).chain(&self.rest)
     }
 
-    /// The metrics of the first run's face.
+    /// This text set on lines sized by `metrics`: those of the primary face,
+    /// when the first run had to be set in another. A fallback face never
+    /// makes a line taller.
+    #[must_use]
+    pub fn with_primary_metrics(self, metrics: FaceMetrics) -> Self {
+        Self { metrics, ..self }
+    }
+
+    /// The metrics of the primary face — the first run's, unless said
+    /// otherwise.
     #[must_use]
     pub const fn metrics(&self) -> FaceMetrics {
-        self.first.metrics()
+        self.metrics
     }
 
     /// The natural width of every glyph, saturating.

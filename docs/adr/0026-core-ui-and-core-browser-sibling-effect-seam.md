@@ -115,7 +115,7 @@ names #109 moved, unchanged — so the move is behavior-preserving.
   not encoded in `core/ui`.
 - #115 (executor): `alloy` depends on `ui`, `browser` and `region`; `UiError` converts into
   `AlloyError::InvalidDimensions`; the chrome font id is `ui::CHROME_FONT`, pinned equal to `alloy`'s `DEFAULT_FONT` by
-  `alloy/tests/omnibox_golden.rs`.
+  `alloy/tests/omnibox_golden.rs`. `ADR-0032` removed both: the chrome asks its provider for a sans-serif face.
 - `UiRenderTree::fallback` still reports `content_size() == Err`; fixing that is #108/#118, not this move.
 
 ---

@@ -149,6 +149,11 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
 - **#373 — reload**: `BrowsingContext::reload` is a traversal to the entry shown (no new entry, offset restored, a load
   in flight superseded; nothing without an entry). F5, Ctrl+R (Cmd+R) and the refresh media key; Ctrl+F5 and
   Ctrl/Cmd+Shift+R are the same reload until the HTTP cache (#510).
+- **#57, first PR — real sizes and faces** (ADR-0032): a `FontId` is a face; `DrawText` and `FontProvider` take a
+  `FontSize`. `SystemFontProvider` indexes installed fonts and matches family, weight, style and missing characters; the
+  default is the system serif face, the chrome asks for sans-serif. `FontLocator` answers family names. Goldens keep the
+  synthetic font. `graphics::PORT_SCHEMA_VERSION = 7`, `css::PORT_SCHEMA_VERSION = 32`. Decorations (second PR) and
+  `text-overflow` (third) are not drawn yet.
 - **I4 — `alloy <url>`, native window rendering**: on `main` since PR #16 (`split/07`); `alloy/tests/e2e_golden.rs` is
   the mock-driven golden (`MockTransport` + `HeadlessWindowSystem`/`RecordingPresenter`), the coalescing invariants are
   unit tests in `browser_app/coalescing_tests.rs`, and the loop itself has the #115 shape above.

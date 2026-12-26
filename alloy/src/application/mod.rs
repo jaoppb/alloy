@@ -32,9 +32,8 @@ pub use keymap::resolve_keymap;
 pub use loop_stats::LoopStats;
 pub use paint::paint_box_tree;
 pub use pipeline::{
-    DEFAULT_FONT_SIZE, RenderOptions, default_runtime_font_provider, render_dom,
-    render_dom_with_font_provider, render_dom_with_links, render_html_to_png,
-    render_html_with_font_provider, run_render,
+    RenderOptions, default_runtime_font_provider, render_dom, render_dom_with_font_provider,
+    render_dom_with_links, render_html_to_png, render_html_with_font_provider, run_render,
 };
 pub use ports::{FetchExecutor, IdlePause, ImageDecoder, KeymapSource};
 pub use runtime_font::RuntimeFontProvider;

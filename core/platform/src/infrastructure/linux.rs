@@ -20,24 +20,21 @@ pub(super) fn font_directories() -> FontDirectories {
     directories
 }
 
-pub(super) const fn generic_family_paths(family: GenericFamily) -> &'static [&'static str] {
+pub(super) const fn generic_family_names(family: GenericFamily) -> &'static [&'static str] {
     match family {
         GenericFamily::SansSerif => &[
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
-            "/usr/share/fonts/TTF/DejaVuSans.ttf",
-            "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
-            "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+            "DejaVu Sans",
+            "Ubuntu",
+            "Adwaita Sans",
+            "Noto Sans",
+            "Liberation Sans",
         ],
-        GenericFamily::Serif => &[
-            "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
-            "/usr/share/fonts/TTF/DejaVuSerif.ttf",
-            "/usr/share/fonts/noto/NotoSerif-Regular.ttf",
-        ],
+        GenericFamily::Serif => &["DejaVu Serif", "Noto Serif", "Liberation Serif"],
         GenericFamily::Monospace => &[
-            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-            "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
-            "/usr/share/fonts/Adwaita/AdwaitaMono-Regular.ttf",
+            "DejaVu Sans Mono",
+            "Adwaita Mono",
+            "Noto Sans Mono",
+            "Liberation Mono",
         ],
     }
 }

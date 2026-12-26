@@ -8,19 +8,17 @@
 use std::sync::Arc;
 
 use css::{ComputedText, FontBackedMeasurer, TextMeasurer, TextRun};
-use graphics::{Au, FontId, SyntheticFontProvider};
+use graphics::{Au, SyntheticFontProvider, TtfParserProvider};
 
-const FONT: FontId = FontId::new(7);
-
-fn measurer(size: Au) -> FontBackedMeasurer {
-    let provider = Arc::new(SyntheticFontProvider::new().with_size(FONT, size));
-    FontBackedMeasurer::new(provider, FONT)
+fn measurer() -> FontBackedMeasurer {
+    let provider = Arc::new(SyntheticFontProvider::new());
+    FontBackedMeasurer::new(provider)
 }
 
 #[test]
 fn a_longer_run_measures_wider() {
     let size = Au::from_whole_px(16).expect("valid font size");
-    let measurer = measurer(size);
+    let measurer = measurer();
     let style = ComputedText::new(size);
 
     let short = measurer
@@ -36,7 +34,7 @@ fn a_longer_run_measures_wider() {
 #[test]
 fn an_empty_run_has_zero_width() {
     let size = Au::from_whole_px(16).expect("valid font size");
-    let measurer = measurer(size);
+    let measurer = measurer();
     let style = ComputedText::new(size);
 
     let metrics = measurer
@@ -51,9 +49,8 @@ fn an_empty_run_has_zero_width() {
 }
 
 #[test]
-fn measuring_against_an_unregistered_font_is_a_typed_error() {
-    let provider = Arc::new(SyntheticFontProvider::new());
-    let measurer = FontBackedMeasurer::new(provider, FontId::new(99));
+fn a_provider_with_no_face_is_a_typed_error() {
+    let measurer = FontBackedMeasurer::new(Arc::new(TtfParserProvider::new()));
     let size = Au::from_whole_px(16).expect("valid font size");
 
     let outcome = measurer.measure(&TextRun::new("x"), &ComputedText::new(size));

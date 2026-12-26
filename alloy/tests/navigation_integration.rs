@@ -12,9 +12,8 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use alloy::application::FetchExecutor;
-use alloy::application::paint::DEFAULT_FONT;
 use alloy::infrastructure::{PngImageDecoder, SleepPause, ThreadFetchExecutor};
-use alloy::{BrowserApp, BrowserServices, Compositor, DEFAULT_FONT_SIZE, software_compositor};
+use alloy::{BrowserApp, BrowserServices, Compositor, software_compositor};
 use browser::{FetchRequest, NavigationId};
 use graphics::{SoftwareCpuBackend, SyntheticFontProvider};
 use network::{
@@ -43,7 +42,7 @@ fn services(
 }
 
 fn font_provider() -> Arc<SyntheticFontProvider> {
-    Arc::new(SyntheticFontProvider::new().with_size(DEFAULT_FONT, DEFAULT_FONT_SIZE))
+    Arc::new(SyntheticFontProvider::new())
 }
 
 fn compositor() -> Compositor<SoftwareCpuBackend<SyntheticFontProvider>> {

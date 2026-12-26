@@ -11,7 +11,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::float_cmp)]
 
 use graphics::{
-    AU_PER_PX, Au, BackendTier, Color, CommandIndex, CommandKind, DisplayCommand, FontId,
+    AU_PER_PX, Au, BackendTier, Color, CommandIndex, CommandKind, DisplayCommand, FontId, FontSize,
     FrameState, GlyphId, GlyphInstance, GlyphRun, GraphicsError, ImageId, Opacity, Path,
     PathSegment, Point, Px, Rect, Size, Stroke,
 };
@@ -178,6 +178,7 @@ fn a_display_command_reports_its_own_kind() {
         glyphs: GlyphRun::new(),
         color: Color::BLACK,
         font: FontId::new(0),
+        size: FontSize::ZERO,
     };
 
     assert_eq!(image.kind(), CommandKind::DrawImage);

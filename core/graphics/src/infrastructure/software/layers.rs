@@ -16,7 +16,7 @@ use crate::domain::color::{Color, Opacity};
 use crate::domain::command::DisplayCommand;
 use crate::domain::display_list::DisplayList;
 use crate::domain::error::GraphicsError;
-use crate::domain::font::{FontId, GlyphRun};
+use crate::domain::font::{FontId, FontSize, GlyphRun};
 use crate::domain::framebuffer::{BYTES_PER_PIXEL, Framebuffer};
 use crate::domain::geometry::{Point, Rect, Size};
 use crate::infrastructure::software::clip::ClipStack;
@@ -95,7 +95,9 @@ impl<F: FontProvider> Planner<'_, F> {
             DisplayCommand::PopOpacity => self.close_group(),
             DisplayCommand::DrawRect { rect, .. } => self.record(*rect),
             DisplayCommand::DrawImage { destination, .. } => self.record(*destination),
-            DisplayCommand::DrawText { glyphs, font, .. } => self.record_text(glyphs, *font)?,
+            DisplayCommand::DrawText {
+                glyphs, font, size, ..
+            } => self.record_text(glyphs, (*font, *size))?,
             _ => {}
         }
         Ok(())
@@ -132,12 +134,16 @@ impl<F: FontProvider> Planner<'_, F> {
         }
     }
 
-    fn record_text(&mut self, glyphs: &GlyphRun, font: FontId) -> Result<(), GraphicsError> {
+    fn record_text(
+        &mut self,
+        glyphs: &GlyphRun,
+        (font, size): (FontId, FontSize),
+    ) -> Result<(), GraphicsError> {
         if self.open.is_empty() {
             return Ok(());
         }
         for instance in glyphs {
-            let bounds = self.fonts.glyph_bounds(font, instance.glyph())?;
+            let bounds = self.fonts.glyph_bounds(font, instance.glyph(), size)?;
             self.record_glyph(bounds, instance.position());
         }
         Ok(())

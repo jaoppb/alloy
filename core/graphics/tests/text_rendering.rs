@@ -11,9 +11,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use graphics::{
-    Au, Color, DisplayList, DisplayListBuilder, FaceMetrics, FontId, FontProvider, Framebuffer,
-    GlyphBitmap, GlyphId, GlyphInstance, GlyphRun, Point, RenderBackend, SoftwareCpuBackend,
-    SurfaceSize, SyntheticFontProvider, golden,
+    Au, Color, DisplayList, DisplayListBuilder, FaceMetrics, FontId, FontProvider, FontSize,
+    Framebuffer, GlyphBitmap, GlyphId, GlyphInstance, GlyphRun, Point, RenderBackend,
+    SoftwareCpuBackend, SurfaceSize, SyntheticFontProvider, golden,
 };
 
 fn reference(name: &str) -> PathBuf {
@@ -23,11 +23,11 @@ fn reference(name: &str) -> PathBuf {
         .join(name)
 }
 
-const FONT_SIZE: Au = Au::from_raw(16 * graphics::AU_PER_PX);
+const SIZE: FontSize = FontSize::new(Au::from_raw(16 * graphics::AU_PER_PX));
 const TEXT_FONT: FontId = FontId::new(1);
 
 fn synthetic_provider() -> Arc<SyntheticFontProvider> {
-    Arc::new(SyntheticFontProvider::new().with_size(TEXT_FONT, FONT_SIZE))
+    Arc::new(SyntheticFontProvider::new())
 }
 
 fn glyph_run(count: u16, baseline_y: Au) -> GlyphRun {
@@ -49,10 +49,10 @@ fn scene() -> DisplayList {
     let line_one = glyph_run(6, Au::from_whole_px(20).expect("valid"));
     let line_two = glyph_run(4, Au::from_whole_px(40).expect("valid"));
     builder
-        .draw_text(line_one, Color::BLACK, TEXT_FONT)
+        .draw_text(line_one, Color::BLACK, TEXT_FONT, SIZE)
         .expect("a well-formed glyph run is always accepted");
     builder
-        .draw_text(line_two, Color::rgb(200, 0, 0), TEXT_FONT)
+        .draw_text(line_two, Color::rgb(200, 0, 0), TEXT_FONT, SIZE)
         .expect("a well-formed glyph run is always accepted");
     builder.build().expect("a balanced list always builds")
 }
@@ -88,9 +88,9 @@ fn a_hundred_renders_of_the_text_scene_are_byte_identical() {
 }
 
 #[test]
-fn an_unregistered_font_is_a_typed_error_not_a_panic() {
+fn a_face_it_does_not_have_is_a_typed_error_not_a_panic() {
     let provider = SyntheticFontProvider::new();
-    let outcome = provider.rasterize(FontId::new(99), GlyphId::new(1));
+    let outcome = provider.rasterize(FontId::new(99), GlyphId::new(1), SIZE);
     assert!(
         outcome.is_err(),
         "an unregistered font must be refused typed"
@@ -99,27 +99,27 @@ fn an_unregistered_font_is_a_typed_error_not_a_panic() {
 
 #[test]
 fn notdef_rasterizes_to_an_empty_bitmap() {
-    let provider = SyntheticFontProvider::new().with_size(TEXT_FONT, FONT_SIZE);
+    let provider = SyntheticFontProvider::new();
     let bitmap = provider
-        .rasterize(TEXT_FONT, GlyphId::NOTDEF)
+        .rasterize(TEXT_FONT, GlyphId::NOTDEF, SIZE)
         .expect("a registered font always answers");
     assert!(bitmap.is_empty(), "NOTDEF stands in for whitespace");
 }
 
 #[test]
 fn a_registered_glyph_produces_a_fully_covered_block() {
-    let provider = SyntheticFontProvider::new().with_size(TEXT_FONT, FONT_SIZE);
+    let provider = SyntheticFontProvider::new();
     let bitmap = provider
-        .rasterize(TEXT_FONT, GlyphId::new(1))
+        .rasterize(TEXT_FONT, GlyphId::new(1), SIZE)
         .expect("a registered font always answers");
     assert!(!bitmap.is_empty());
     assert_eq!(bitmap.coverage_at(0, 0), u8::MAX);
 }
 
 #[test]
-fn synthetic_metrics_are_a_fixed_fraction_of_the_registered_size() {
-    let provider = SyntheticFontProvider::new().with_size(TEXT_FONT, FONT_SIZE);
-    let metrics: FaceMetrics = provider.metrics(TEXT_FONT).expect("registered font");
+fn synthetic_metrics_are_a_fixed_fraction_of_the_size() {
+    let provider = SyntheticFontProvider::new();
+    let metrics: FaceMetrics = provider.metrics(TEXT_FONT, SIZE).expect("registered font");
     assert!(metrics.ascent().raw() > 0);
     assert!(metrics.descent().raw() > 0);
     assert_eq!(

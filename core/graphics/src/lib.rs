@@ -16,7 +16,8 @@
 //!
 //! - [`domain`] — zero-I/O value objects: [`Au`] / [`Px`], [`Point`] / [`Size`]
 //!   / [`Rect`] / [`SurfaceSize`], [`Color`] / [`Opacity`], [`FontId`] /
-//!   [`GlyphId`] / [`GlyphInstance`] / [`FaceMetrics`] / [`GlyphBitmap`],
+//!   [`FontSize`] / [`FontRequest`] / [`GlyphId`] / [`GlyphInstance`] /
+//!   [`FaceMetrics`] / [`GlyphBitmap`],
 //!   [`ImageId`], [`BackendTier`], [`CommandIndex`] / [`CommandKind`], and the
 //!   typed [`GraphicsError`].
 //! - `application` — the three ports ([`RenderBackend`], [`FontProvider`],
@@ -62,7 +63,10 @@ pub mod infrastructure;
 /// - `5`: #436 — [`FontProvider::glyph_bounds`], so a backend can skip hidden
 ///   glyphs before rasterizing them (`PRD-005` §6).
 /// - `6`: #55 — an opacity scope composites as a group on the software backend (`PRD-005` §6).
-pub const PORT_SCHEMA_VERSION: u32 = 6;
+/// - `7`: #57 — a [`FontId`] is a face only: `DrawText` and the size-dependent
+///   [`FontProvider`] methods take a [`FontSize`]; `face`, `face_for_char` and
+///   `rasterize_within` added (`PRD-005` §6, `ADR-0032`).
+pub const PORT_SCHEMA_VERSION: u32 = 7;
 
 pub use application::conformance;
 pub use application::{DisplayListBuilder, FontProvider, ImageProvider, PxRect, RenderBackend};
@@ -73,7 +77,8 @@ pub use domain::{
     command_kind::CommandKind,
     display_list::DisplayList,
     error::{CommandRejection, FrameOperation, FrameState, GraphicsError},
-    font::{FaceMetrics, FontId, GlyphBitmap, GlyphId, GlyphInstance, GlyphRun},
+    font::{FaceMetrics, FontId, FontSize, GlyphBitmap, GlyphId, GlyphInstance, GlyphRun},
+    font_request::{FaceSlant, FaceWeight, FontRequest, RequestedFamily},
     framebuffer::{BYTES_PER_PIXEL, Framebuffer},
     geometry::{Point, Rect, Size, SurfaceSize},
     image::ImageId,

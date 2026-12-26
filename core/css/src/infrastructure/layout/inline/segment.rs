@@ -70,7 +70,7 @@ impl Setting {
     ) -> Self {
         let advance = style.text_advance();
         let text = ComputedText::new(font_size)
-            .with_font_family(style.font_family())
+            .with_font_family(style.font_family().clone())
             .with_font_weight(advance.font_weight())
             .with_font_style(advance.font_style());
         let line_height = advance.line_height();

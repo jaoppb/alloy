@@ -29,7 +29,6 @@ What does not work yet:
   ([ADR-0009](docs/adr/0009-vulkan-rendering-with-opengl-fallback.md)).
 - The browser's own behaviour is not scripted yet: the interface, keyboard shortcuts and page loading are written in
   Rust. A scripted UI is planned.
-- All text is drawn at one size and in one face ([#57](https://github.com/jaoppb/alloy/issues/57)).
 
 ## 🚀 Quick start
 

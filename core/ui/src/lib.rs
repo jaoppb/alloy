@@ -19,7 +19,7 @@ pub mod domain;
 
 pub use application::input::{InputRouter, UiController};
 pub use application::omnibox::{
-    CHROME_FONT, OmniboxController, OmniboxPainter, compute_cursor_offset, paint_omnibox,
+    OmniboxController, OmniboxPainter, compute_cursor_offset, paint_omnibox,
     paint_omnibox_with_theme,
 };
 pub use domain::error::UiError;

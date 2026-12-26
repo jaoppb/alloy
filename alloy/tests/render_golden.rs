@@ -404,10 +404,7 @@ fn layout_for_html(html: &str, width: i32, height: i32) -> LayoutBoxTree {
     let styled_tree = UaCascade::new()
         .resolve(&snapshot, &sheets)
         .expect("styled tree resolution succeeds");
-    let measurer = FontBackedMeasurer::new(
-        std::sync::Arc::new(SyntheticFontProvider::new()),
-        alloy::application::paint::DEFAULT_FONT,
-    );
+    let measurer = FontBackedMeasurer::new(std::sync::Arc::new(SyntheticFontProvider::new()));
     BlockLayout::new(measurer)
         .layout(&styled_tree, &constraints)
         .expect("layout succeeds")

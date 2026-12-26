@@ -25,7 +25,7 @@ use crate::domain::command::DisplayCommand;
 use crate::domain::command_index::CommandIndex;
 use crate::domain::display_list::DisplayList;
 use crate::domain::error::{CommandRejection, GraphicsError};
-use crate::domain::font::{FontId, GlyphRun};
+use crate::domain::font::{FontId, FontSize, GlyphRun};
 use crate::domain::geometry::{Point, Rect, Size};
 use crate::domain::image::ImageId;
 use crate::domain::path::{Path, Stroke};
@@ -149,11 +149,13 @@ impl DisplayListBuilder {
         glyphs: GlyphRun,
         color: Color,
         font: FontId,
+        size: FontSize,
     ) -> Result<(), GraphicsError> {
         self.accept(DisplayCommand::DrawText {
             glyphs,
             color,
             font,
+            size,
         });
         Ok(())
     }

@@ -29,6 +29,6 @@ impl FontLocator for HostPlatform {
     }
 
     fn generic_family_candidates(&self, family: GenericFamily) -> FontCandidates {
-        FontCandidates::new(os::generic_family_paths(family))
+        FontCandidates::new(os::generic_family_names(family))
     }
 }

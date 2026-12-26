@@ -5,6 +5,7 @@
 //! property with its own value grammar and its own `apply` / `reset` / `inherit`
 //! triple is a page `values.rs` does not need to carry.
 
+use crate::domain::computed::font::FontFamilyList;
 use crate::domain::computed::style::ComputedStyle;
 use crate::infrastructure::parser::token::Token;
 use crate::infrastructure::parser::values::parse_font_family;
@@ -30,11 +31,7 @@ pub(crate) fn reset(style: &ComputedStyle, property: &str) -> Option<ComputedSty
     if property != FONT_FAMILY {
         return None;
     }
-    Some(
-        style
-            .clone()
-            .with_font_family(ComputedStyle::initial().font_family()),
-    )
+    Some(style.clone().with_font_family(FontFamilyList::empty()))
 }
 
 /// `style` with `font-family` copied from `parent` — the `inherit` keyword.
@@ -48,5 +45,5 @@ pub(crate) fn inherit(
     if property != FONT_FAMILY {
         return None;
     }
-    Some(style.clone().with_font_family(parent.font_family()))
+    Some(style.clone().with_font_family(parent.font_family().clone()))
 }

@@ -7,9 +7,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use alloy::application::paint::DEFAULT_FONT;
 use alloy::infrastructure::{SleepPause, ThreadFetchExecutor};
-use alloy::{BrowserApp, BrowserServices, Compositor, DEFAULT_FONT_SIZE};
+use alloy::{BrowserApp, BrowserServices, Compositor};
 use graphics::{
     BackendTier, DisplayList, Framebuffer, GraphicsError, ImageProvider, RenderBackend,
     SurfaceSize as LayerSize, SyntheticFontProvider,
@@ -91,7 +90,7 @@ fn every_survived_failure_is_logged() {
     let errors = Errors::default();
     tracing::subscriber::set_global_default(tracing_subscriber::registry().with(errors.clone()))
         .unwrap();
-    let fonts = Arc::new(SyntheticFontProvider::new().with_size(DEFAULT_FONT, DEFAULT_FONT_SIZE));
+    let fonts = Arc::new(SyntheticFontProvider::new());
     // The mock answers nothing: the error page is still a document to lay out.
     let (executor, inbox) =
         ThreadFetchExecutor::connected(MockTransport::new(), AllowAllPolicy::new());

@@ -227,20 +227,23 @@ kept inline-level unless `display: none`) ends its line, and holds a strut-high 
 | a `<br>` that is a flex item (WHATWG HTML §15.3.4)                                                                                                                    | blockified like any empty inline: an empty item, no break                                                                                                                        | v0.7        |
 | grapheme clusters for `letter-spacing` (UAX #29) | a letter keeps only the combining marks of the general blocks, joiners, variation selectors and emoji modifiers; other scripts' marks are spaced as letters | #56 |
 | line breaking beyond spaces and hyphens (UAX #14) | a word, also one split across elements, breaks only after a hyphen | #56 |
-| the face's own size | layout measures at what the measurer says and paint draws the face it names; the real `font-size` is not rendered yet | #57 |
 
-### Font simplifications (fonts increment)
+### Font simplifications (fonts increment, issue #57)
 
-`font-family` is an inline field of `ComputedStyle` (`core/css/src/domain/computed/font.rs`), which is cloned at every
-cascade step and stored per styled node, so the list is fixed-capacity rather than a `Vec` that would allocate on each
-clone. (`ComputedStyle` itself is `Clone`, not `Copy`, since `css::PORT_SCHEMA_VERSION` `8`.) Two cuts, silent (the
-value is parsed only at cascade time, which has no `ParseNote` channel) and declared here in the same spirit as the
-Flexbox cuts:
+`font-family` is shared storage in `ComputedStyle` (`core/css/src/domain/computed/font.rs`), so inheriting it copies a
+pointer. Text is measured and painted at its computed size in an installed face chosen as CSS Fonts 4 §5.2 says. The
+limits and cuts, silent (the value is parsed only at cascade time, which has no `ParseNote` channel):
 
-| gap                                      | behaviour instead                                                                                                                                                 | tracked for |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| the list has no length limit in CSS      | at most `FontFamilyList::CAPACITY` (3) families are kept; a real chain ends in a generic and the provider default is a generic, so the dropped tail is equivalent | v0.7        |
-| a family name has no length limit in CSS | a name longer than `FamilyName::CAPACITY` (23) bytes is truncated at a UTF-8 boundary                                                                             | v0.7        |
+| gap                                                              | behaviour instead                                                                                                      | tracked for |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------- |
+| the list has no length limit in CSS                              | at most `FontFamilyList::CAPACITY` (32) families are kept; a generic past them takes the last place                    | —           |
+| a family name has no length limit in CSS                         | a name longer than `FamilyName::MAXIMUM_BYTES` (256) is skipped                                                        | —           |
+| `font-size` has no upper limit                                   | text is measured and painted at 10,000px at most; boxes and `em` lengths keep the computed size                        | —           |
+| faces synthesized for a missing bold or italic (CSS Fonts 4 §5.2) | never faked: the closest installed face of the family is used                                                          | —           |
+| `system-ui`, `ui-monospace`, `cursive`, `fantasy`, vendor names  | treated as names that are not installed                                                                                | v0.7        |
+| fallback by grapheme cluster                                     | a face is chosen per character                                                                                         | #56         |
+| colour-bitmap fonts (emoji)                                      | only faces with outlines are indexed                                                                                   | —           |
+| variable axes other than `wght`                                  | left at their default; `wght` is rounded to a multiple of 100                                                          | —           |
 
 ### Grid storage caps
 
@@ -373,7 +376,6 @@ through the mapping of the logical properties only.
 
 | token | what happens instead | tracked for |
 | --- | --- | --- |
-| `font-family` | one built-in face is measured and painted |  |
 | `z-index` | boxes paint in document order |  |
 | `border-radius` | corners paint square |  |
 | `border-top-left-radius` | corners paint square |  |
@@ -385,8 +387,6 @@ through the mapping of the logical properties only.
 | `background-position` | no background image is fetched or painted |  |
 | `background-size` | no background image is fetched or painted |  |
 | `background-repeat` | no background image is fetched or painted |  |
-| `font-weight` | text is measured and painted without it |  |
-| `font-style` | text is measured and painted without it |  |
 | `text-decoration` | text is measured and painted without it |  |
 | `text-decoration-line` | text is measured and painted without it |  |
 | `text-decoration-color` | text is measured and painted without it |  |

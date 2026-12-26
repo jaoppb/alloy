@@ -557,25 +557,43 @@ pub(crate) fn parse_flex_factor(tokens: &[Token]) -> Option<FlexFactor> {
 
 /// `font-family` (CSS Fonts L4 §5.1): a comma-separated list where each entry is
 /// a quoted string, one or more bare identifiers folded to a single-space name,
-/// or a bare generic keyword (`serif` / `sans-serif` / `monospace`). Over-long
-/// chains and names are capped by [`FontFamilyList`] / [`FamilyName`] — a
-/// documented cut, not a refusal, so a list with at least one readable entry
-/// always parses.
+/// or a bare generic keyword (`serif` / `sans-serif` / `monospace`). A name
+/// [`FamilyName`] refuses is skipped and a long chain is cut by
+/// [`FontFamilyList`] — a documented cut, not a refusal.
 #[must_use]
 pub(crate) fn parse_font_family(tokens: &[Token]) -> Option<FontFamilyList> {
     if tokens.is_empty() {
         return None;
     }
     let parts = split_top_level_commas(tokens);
-    let families: Option<Vec<FontFamily>> =
+    let families: Option<Vec<FamilyEntry>> =
         parts.iter().map(|part| family_from_part(part)).collect();
-    Some(FontFamilyList::from_families(families?))
+    Some(FontFamilyList::from_families(
+        families?.into_iter().filter_map(FamilyEntry::kept),
+    ))
 }
 
-/// One comma-separated entry of a `font-family` list.
-fn family_from_part(tokens: &[Token]) -> Option<FontFamily> {
+/// What one well-formed entry of a `font-family` list comes to.
+enum FamilyEntry {
+    Kept(FontFamily),
+    /// A name too long to keep.
+    Skipped,
+}
+
+impl FamilyEntry {
+    fn kept(self) -> Option<FontFamily> {
+        match self {
+            Self::Kept(family) => Some(family),
+            Self::Skipped => None,
+        }
+    }
+}
+
+/// One comma-separated entry of a `font-family` list, `None` for a syntax
+/// error.
+fn family_from_part(tokens: &[Token]) -> Option<FamilyEntry> {
     if let [Token::QuotedString(name)] = tokens {
-        return Some(FontFamily::Named(FamilyName::new(name)));
+        return Some(named(name));
     }
     named_or_generic(tokens)
 }
@@ -583,13 +601,19 @@ fn family_from_part(tokens: &[Token]) -> Option<FontFamily> {
 /// A run of bare identifiers: a generic keyword when the run is exactly one of
 /// the three, otherwise the identifiers folded to one space-separated name
 /// (CSS Fonts L4 §5.1 — consecutive identifiers collapse to a single space).
-fn named_or_generic(tokens: &[Token]) -> Option<FontFamily> {
+fn named_or_generic(tokens: &[Token]) -> Option<FamilyEntry> {
     let names: Option<Vec<&str>> = tokens.iter().map(identifier_text).collect();
     let joined = names?.join(" ");
     if let Some(generic) = generic_family(&joined) {
-        return Some(FontFamily::Generic(generic));
+        return Some(FamilyEntry::Kept(FontFamily::Generic(generic)));
     }
-    Some(FontFamily::Named(FamilyName::new(&joined)))
+    Some(named(&joined))
+}
+
+fn named(name: &str) -> FamilyEntry {
+    FamilyName::new(name).map_or(FamilyEntry::Skipped, |name| {
+        FamilyEntry::Kept(FontFamily::Named(name))
+    })
 }
 
 const fn identifier_text(token: &Token) -> Option<&str> {

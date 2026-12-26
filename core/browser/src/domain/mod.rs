@@ -15,8 +15,6 @@ mod regions;
 mod scroll;
 mod section_targets;
 mod shared_frames;
-
-pub use shared_frames::DecodedPicture;
 mod stats;
 mod subresource;
 mod title;
@@ -36,6 +34,7 @@ pub use navigation::{NavigationId, Navigations};
 pub use regions::{ContentRegions, RegionError};
 pub use scroll::{AxisLock, PageLayout, ScrollLocks, ScrollOffset, ScrollPosition};
 pub use section_targets::SectionTargets;
+pub use shared_frames::DecodedPicture;
 pub(crate) use stats::Accepted;
 pub use stats::ContextStats;
 pub use subresource::{ImageRequest, StylesheetRequest, SubresourceRequest, Subresources};

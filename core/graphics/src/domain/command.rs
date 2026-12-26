@@ -15,7 +15,7 @@
 
 use crate::domain::color::{Color, Opacity};
 use crate::domain::command_kind::CommandKind;
-use crate::domain::font::{FontId, GlyphRun};
+use crate::domain::font::{FontId, FontSize, GlyphRun};
 use crate::domain::geometry::Rect;
 use crate::domain::image::ImageId;
 use crate::domain::path::{Path, Stroke};
@@ -31,11 +31,12 @@ pub enum DisplayCommand {
         color: Color,
         corner_radius: Au,
     },
-    /// A run of already-positioned glyphs from one face.
+    /// A run of already-positioned glyphs from one face at one size.
     DrawText {
         glyphs: GlyphRun,
         color: Color,
         font: FontId,
+        size: FontSize,
     },
     /// A decoded image, scaled from `source` into `destination`. Refused by the
     /// v0.3 backend.
