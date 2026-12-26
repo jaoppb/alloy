@@ -479,3 +479,16 @@ Additive to the types, **not additive** in behaviour.
   name of the same type, with the same variants.
 - Added: `font_request(&ComputedText)` and `ComputedText::of(&ComputedStyle, Au)`, with which a painter asks for the
   face a style is measured in. Aggregates are unchanged: paint finds decorating boxes in the `StyledTree`.
+
+### `34 → 35` — Issue #56: line breaking, white space and case
+
+**Not additive.**
+
+- `WhiteSpace` gains `PreWrap` and `PreLine`, `WordBreak` `BreakWord` and `NodeRole` `BreakOpportunity`, the role of a
+  `<wbr>`. A producer of a `StyledTree` gets the role from `recompute_in_document_order`.
+- `StyledNode::language` answers the `Language` of the nearest `lang` attribute, `None` when unknown.
+- `TextTransform::apply` is gone: `transform_text(transform, language, text)` answers a `Cow<str>` with the language
+  rules applied.
+- Layout finds break points over the text of the whole inline run (UAX #14, never inside a grapheme cluster), so a word
+  split across elements no longer breaks between them, and a space decides with its own `white-space`. A fragment's text
+  is the text as transformed; a soft hyphen stays in it, and the hyphen a broken line shows is only a glyph.

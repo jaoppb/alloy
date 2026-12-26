@@ -247,7 +247,16 @@ pub mod infrastructure;
 /// `parse_text_decoration_color` speak it — and `BorderColor` names the same
 /// type. [`font_request`] and `ComputedText::of` let a painter ask for the
 /// face a style is measured in.
-pub const PORT_SCHEMA_VERSION: u32 = 34;
+///
+/// `35` changes types and behaviour (issue #56, second part): [`WhiteSpace`]
+/// gains `pre-wrap` and `pre-line`, [`NodeRole`] `BreakOpportunity` (`<wbr>`)
+/// and `WordBreak` `BreakWord`; [`StyledNode::language`] answers a
+/// [`Language`]; `TextTransform::apply` is replaced by [`transform_text`].
+/// Lines break by UAX #14 over the text of the whole inline run,
+/// `overflow-wrap`, `word-break`, `text-transform` and soft hyphens take
+/// effect, and a fragment holds its text as transformed. `PRD-007` §6 carries
+/// the migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 35;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///
