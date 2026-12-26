@@ -454,3 +454,18 @@ A replacement measurer answers glyphs; a replacement layout adapter places them.
 - **Family list.** `FontFamilyList` keeps up to 32 families with full names (256 bytes) in shared storage; `FamilyName`
   and `FontFamily` are `Clone`, `FamilyName::new` answers `None` past the limit, and `ComputedStyle::font_family`
   returns a reference. `ComputedText` is `Clone`, no longer `Copy`.
+
+### `32 → 33` — Issue #71: list markers
+
+Additive to the types, **not additive** in behaviour.
+
+- **Style.** `ComputedStyle::list_style` answers the inherited `ListStyle` (`ListStyleType`, `ListStylePosition`);
+  `list-style`, `list-style-type` and `list-style-position` join `SUPPORTED_PROPERTIES`.
+- **Marker nodes.** `StyledTree` gives every list item that shows a marker a generated first child, which
+  `StyledNode::marker` answers as a `MarkerKind`: a `MarkerShape`, or `Text` with the node's own text. A consumer that
+  maps a node back to the document follows parents while `is_generated`, more than once if need be. The label of a
+  built-in `<summary>` is now a generated child of it, not its own text.
+- **Layout.** An `outside` marker takes no part in its item's flow and is placed left of the content, on the first
+  line's baseline; an item with no line is as tall as the marker's. An `inside` shape is an atomic inline. A painter
+  draws a shape into the fragment's content rectangle and does not apply the item's `overflow` clip to an outside marker
+  (`StyledNode::is_outside_marker`).
