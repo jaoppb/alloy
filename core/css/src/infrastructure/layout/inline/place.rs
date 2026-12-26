@@ -6,6 +6,7 @@ use graphics::{Au, Point, Rect};
 
 use super::extent::Extent;
 use super::fill::Line;
+use super::justify::Extra;
 use super::piece::{Piece, PieceGlyph, PieceKind};
 use crate::domain::computed::inline_style::TextAlign;
 use crate::domain::dom_snapshot::SnapshotId;
@@ -99,35 +100,49 @@ impl LinePlacement {
 fn place_line(line: &Line, placement: LinePlacement, line_index: usize, placed: &mut Vec<Placed>) {
     let mut cursor = start_offset(line, placement);
     let extra = justification(line, placement);
-    let mut index = 0_usize;
+    let mut gaps = 0;
     for piece in &line.pieces {
-        let is_mark = piece.kind == PieceKind::Mark;
-        let widened = widened_width(piece, extra, index);
-        index = index.saturating_add(usize::from(!is_mark));
-        let rect = piece_rect(piece, cursor, placement.band);
+        let width = piece
+            .metrics
+            .width()
+            .saturating_add(extra.over(gaps, piece.gaps));
+        let rect = piece_rect(piece, cursor, width, placement.band);
         placed.push(Placed {
             node: piece.node,
             rect,
             baseline: placement.band.baseline,
             line: line_index,
             text: piece.text.clone(),
-            glyphs: piece.glyphs.clone(),
-            is_mark,
+            glyphs: widened(&piece.glyphs, extra, gaps),
+            is_mark: piece.kind == PieceKind::Mark,
         });
-        cursor = cursor.saturating_add(widened);
+        gaps = gaps.saturating_add(piece.gaps);
+        cursor = cursor.saturating_add(width);
     }
+}
+
+/// `glyphs` moved past the no-break spaces before each of them, which grew;
+/// `first` is the line's number of the piece's first gap.
+fn widened(glyphs: &Rc<[PieceGlyph]>, extra: Extra, first: i32) -> Rc<[PieceGlyph]> {
+    if glyphs.iter().all(|glyph| glyph.gaps_before() == 0) {
+        return Rc::clone(glyphs);
+    }
+    glyphs
+        .iter()
+        .map(|glyph| glyph.shifted(extra.over(first, glyph.gaps_before())))
+        .collect()
 }
 
 /// The piece's content area around the baseline, whatever the `line-height`:
 /// what its backgrounds and link areas cover.
-fn piece_rect(piece: &Piece, left: Au, band: Band) -> Rect {
+fn piece_rect(piece: &Piece, left: Au, width: Au, band: Band) -> Rect {
     let metrics = piece.metrics;
     // A mark sits at its line's top, where a link to it should scroll.
     if piece.kind == PieceKind::Mark {
         return rect_at(Point::new(left, band.top), Au::ZERO, Au::ZERO);
     }
     let top = band.baseline.saturating_sub(metrics.ascent());
-    rect_at(Point::new(left, top), metrics.width(), metrics.height())
+    rect_at(Point::new(left, top), width, metrics.height())
 }
 
 /// The `text-align` offset of a line's first piece. `justify` starts flush
@@ -160,51 +175,4 @@ fn justification(line: &Line, placement: LinePlacement) -> Extra {
         return Extra::NONE;
     }
     Extra::spread(free, line.gap_count())
-}
-
-/// A quantity split evenly over the gaps of one line, remainder first, so the
-/// result is exact and deterministic.
-#[derive(Clone, Copy)]
-struct Extra {
-    per_gap: i32,
-    remainder: i32,
-}
-
-impl Extra {
-    const NONE: Self = Self {
-        per_gap: 0,
-        remainder: 0,
-    };
-
-    fn spread(free: Au, gaps: usize) -> Self {
-        let Ok(count) = i32::try_from(gaps) else {
-            return Self::NONE;
-        };
-        if count == 0 {
-            return Self::NONE;
-        }
-        let raw = free.raw();
-        let per_gap = raw.checked_div(count).unwrap_or(0);
-        let remainder = raw.checked_rem(count).unwrap_or(0);
-        Self { per_gap, remainder }
-    }
-
-    /// The extra given to the gap at `index` among the ones already widened.
-    fn share(self, widened: i32) -> Au {
-        let bonus = i32::from(widened < self.remainder);
-        Au::from_raw(self.per_gap.saturating_add(bonus))
-    }
-}
-
-/// A gap's advance under justification is its own width plus its share; every
-/// other piece advances by its own width.
-fn widened_width(piece: &Piece, extra: Extra, index: usize) -> Au {
-    let metrics = piece.metrics;
-    if piece.kind != PieceKind::Space {
-        return metrics.width();
-    }
-    let Ok(position) = i32::try_from(index) else {
-        return metrics.width();
-    };
-    metrics.width().saturating_add(extra.share(position))
 }

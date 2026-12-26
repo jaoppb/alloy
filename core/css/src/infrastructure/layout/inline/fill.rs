@@ -59,19 +59,18 @@ impl Line {
         self.pieces.is_empty()
     }
 
-    /// How many soft wrap opportunities sit between this line's words — the
-    /// gaps `text-align: justify` widens.
-    pub(super) fn gap_count(&self) -> usize {
+    /// How many places `text-align: justify` may widen on this line.
+    pub(super) fn gap_count(&self) -> i32 {
         self.pieces
             .iter()
-            .filter(|piece| piece.kind == PieceKind::Space)
-            .count()
+            .fold(0, |count, piece| count.saturating_add(piece.gaps))
     }
 }
 
 /// Greedy line breaking: a word that does not fit opens a new line, and the
-/// space that would have preceded it is dropped. A word wider than the whole
-/// line overflows rather than being split — there is no hyphenation here.
+/// space that would have preceded it is dropped. Pieces that hold each other
+/// ([`Piece::holds`]) are placed together. A word wider than the whole line
+/// overflows rather than being split — there is no hyphenation here.
 pub(super) fn fill_lines(pieces: &[Piece], limit: Au) -> Vec<Line> {
     let mut filler = LineFiller::new(limit);
     for piece in pieces {
@@ -84,6 +83,8 @@ struct LineFiller {
     lines: Vec<Line>,
     current: Line,
     pending_space: Option<Piece>,
+    /// Pieces that go on one line together, not yet placed.
+    unit: Vec<Piece>,
     /// Marks waiting for the piece that follows them, so each sits on its line.
     marks: Vec<Piece>,
     limit: Au,
@@ -95,6 +96,7 @@ impl LineFiller {
             lines: Vec::new(),
             current: Line::new(),
             pending_space: None,
+            unit: Vec::new(),
             marks: Vec::new(),
             limit,
         }
@@ -104,12 +106,26 @@ impl LineFiller {
         match piece.kind {
             PieceKind::Break => self.force_break(piece),
             PieceKind::Space => self.hold_space(piece),
-            PieceKind::Word | PieceKind::Atomic => self.place_word(piece),
+            PieceKind::Word | PieceKind::Atomic => self.join_unit(piece),
             PieceKind::Mark => self.marks.push(piece),
         }
     }
 
+    fn join_unit(&mut self, piece: Piece) {
+        let last = self
+            .unit
+            .iter()
+            .rev()
+            .find(|held| held.kind != PieceKind::Mark);
+        if last.is_some_and(|last| !last.holds(&piece)) {
+            self.place_unit();
+        }
+        self.unit.append(&mut self.marks);
+        self.unit.push(piece);
+    }
+
     fn force_break(&mut self, piece: Piece) {
+        self.place_unit();
         self.pending_space = None;
         self.absorb_break(piece);
         self.flush_marks();
@@ -126,21 +142,27 @@ impl LineFiller {
         self.current.push(piece);
     }
 
+    /// Of spaces that meet, the first is the one kept (CSS Text L3 §4.1.1).
     fn hold_space(&mut self, piece: Piece) {
-        if self.current.is_empty() {
+        self.place_unit();
+        if self.current.is_empty() || self.pending_space.is_some() {
             return;
         }
         self.pending_space = Some(piece);
     }
 
-    fn place_word(&mut self, piece: Piece) {
-        if self.overflows(&piece) {
+    fn place_unit(&mut self) {
+        if self.unit.is_empty() {
+            return;
+        }
+        if self.overflows() {
             self.pending_space = None;
             self.close();
         }
         self.flush_pending_space();
-        self.flush_marks();
-        self.current.push(piece);
+        for piece in core::mem::take(&mut self.unit) {
+            self.current.push(piece);
+        }
     }
 
     fn flush_marks(&mut self) {
@@ -163,17 +185,16 @@ impl LineFiller {
         }
     }
 
-    fn overflows(&self, piece: &Piece) -> bool {
-        if self.current.is_empty() || !piece.white_space.allows_soft_wrap() {
+    fn overflows(&self) -> bool {
+        let first = self.unit.iter().find(|held| held.kind != PieceKind::Mark);
+        let wraps = first.is_some_and(|piece| piece.white_space.allows_soft_wrap());
+        if self.current.is_empty() || !wraps {
             return false;
         }
-        let metrics = piece.metrics;
-        let space = self.pending_width();
-        let candidate = self
-            .current
-            .width
-            .saturating_add(space)
-            .saturating_add(metrics.width());
+        let start = self.current.width.saturating_add(self.pending_width());
+        let candidate = self.unit.iter().fold(start, |width, piece| {
+            width.saturating_add(piece.metrics.width())
+        });
         candidate > self.limit
     }
 
@@ -196,6 +217,7 @@ impl LineFiller {
     }
 
     fn finish(mut self) -> Vec<Line> {
+        self.place_unit();
         self.flush_trailing_marks();
         if !self.current.is_empty() {
             self.close();

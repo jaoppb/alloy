@@ -489,7 +489,9 @@ fn a_non_breaking_space_is_content_and_takes_a_slot() {
 
     let page = Parsed::new(style, "<div id=row><a id=first></a>&nbsp;<a></a></div>");
 
-    assert_eq!(page.element("first").content().min_x(), au(70));
+    // The no-break space is 9.6px of text, so the three slots share
+    // 300 - 20 - 9.6 px over four gaps.
+    assert_eq!(page.element("first").content().min_x(), Au::from_raw(4327));
 }
 
 #[test]

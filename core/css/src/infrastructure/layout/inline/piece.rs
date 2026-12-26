@@ -6,6 +6,7 @@ use std::rc::Rc;
 use graphics::{Au, FontId, GlyphId};
 
 use super::extent::Extent;
+use super::spacing::{NO_BREAK_SPACE, Spacing};
 use crate::domain::computed::inline_style::WhiteSpace;
 use crate::domain::dom_snapshot::SnapshotId;
 use crate::domain::text::ShapedText;
@@ -64,15 +65,34 @@ impl Metrics {
     }
 }
 
-/// One glyph of a piece, its pen position measured from the piece's left edge.
+/// One glyph of a piece, its pen position measured from the piece's left
+/// edge, and how many of the piece's no-break spaces come before it.
 #[derive(Clone, Copy)]
 pub(super) struct PieceGlyph {
     font: FontId,
     glyph: GlyphId,
     offset: Au,
+    gaps_before: i32,
 }
 
 impl PieceGlyph {
+    pub(super) const fn new(font: FontId, glyph: GlyphId, offset: Au, gaps_before: i32) -> Self {
+        Self {
+            font,
+            glyph,
+            offset,
+            gaps_before,
+        }
+    }
+
+    /// This glyph moved `shift` further along its piece.
+    pub(super) const fn shifted(self, shift: Au) -> Self {
+        Self {
+            offset: self.offset.saturating_add(shift),
+            ..self
+        }
+    }
+
     pub(super) const fn font(self) -> FontId {
         self.font
     }
@@ -83,6 +103,10 @@ impl PieceGlyph {
 
     pub(super) const fn offset(self) -> Au {
         self.offset
+    }
+
+    pub(super) const fn gaps_before(self) -> i32 {
+        self.gaps_before
     }
 }
 
@@ -101,6 +125,9 @@ pub(super) struct Piece {
     pub(super) white_space: WhiteSpace,
     pub(super) text: Option<Rc<str>>,
     pub(super) glyphs: Rc<[PieceGlyph]>,
+    /// The places justification may widen: the space itself, or each no-break
+    /// space of a word.
+    pub(super) gaps: i32,
 }
 
 impl Piece {
@@ -119,6 +146,7 @@ impl Piece {
             white_space,
             text: None,
             glyphs: Rc::from([]),
+            gaps: 0,
         }
     }
 
@@ -130,30 +158,33 @@ impl Piece {
         }
     }
 
-    /// This piece drawing `text` with the glyphs of `shaped`: as wide as
-    /// their advances, as tall as the face of the first run. `.notdef` moves
-    /// the pen and is not placed.
-    pub(super) fn drawing(self, text: &str, shaped: &ShapedText) -> Self {
-        let mut pen = Au::ZERO;
-        let mut glyphs = Vec::new();
-        for run in shaped.runs() {
-            for glyph in run.glyphs() {
-                if glyph.glyph() != GlyphId::NOTDEF {
-                    glyphs.push(PieceGlyph {
-                        font: run.font(),
-                        glyph: glyph.glyph(),
-                        offset: pen,
-                    });
-                }
-                pen = pen.saturating_add(glyph.advance());
-            }
-        }
+    /// This piece drawing `text` with the glyphs of `shaped`, spaced: as wide
+    /// as the pen goes, as tall as the face of the first run.
+    pub(super) fn drawing(self, text: &str, shaped: &ShapedText, spacing: Spacing) -> Self {
+        let spaced = spacing.place(text, shaped);
         let face = shaped.metrics();
+        let gaps = match self.kind {
+            PieceKind::Space => 1,
+            _ => spaced.no_break_spaces,
+        };
         Self {
-            metrics: Metrics::new(pen, face.ascent(), face.descent()),
+            metrics: Metrics::new(spaced.width, face.ascent(), face.descent()),
             text: Some(Rc::from(text)),
-            glyphs: Rc::from(glyphs),
+            glyphs: Rc::from(spaced.glyphs),
+            gaps,
             ..self
         }
+    }
+
+    /// Whether this piece and `next`, with no space between them, share a
+    /// line: two stretches of one word do, past a hyphen they need not, and a
+    /// box beside them stays only when a no-break space holds it.
+    pub(super) fn holds(&self, next: &Self) -> bool {
+        let before = self.text.as_deref().unwrap_or_default();
+        let after = next.text.as_deref().unwrap_or_default();
+        if before.ends_with(NO_BREAK_SPACE) || after.starts_with(NO_BREAK_SPACE) {
+            return true;
+        }
+        self.kind == PieceKind::Word && next.kind == PieceKind::Word && !before.ends_with('-')
     }
 }

@@ -97,3 +97,15 @@ fn glyphs_move_with_their_box() {
         );
     }
 }
+
+#[test]
+fn a_justified_line_is_drawn_to_the_content_edge() {
+    let commands = drawn("<div style='width:100px;text-align:justify'>a b cccccccccc</div>");
+    let at_the_edge = commands
+        .iter()
+        .flat_map(|(_, glyphs)| glyphs)
+        .filter(|&&glyph| glyph == (au(90), au(12)))
+        .count();
+
+    assert_eq!(at_the_edge, 1, "{commands:?}");
+}

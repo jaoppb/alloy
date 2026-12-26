@@ -7,6 +7,7 @@ use graphics::{Au, FaceMetrics};
 use super::Run;
 use super::extent::Extent;
 use super::piece::{Metrics, Piece, PieceKind};
+use super::spacing::Spacing;
 use crate::application::ports::TextMeasurer;
 use crate::domain::computed::inline_style::WhiteSpace;
 use crate::domain::computed::style::ComputedStyle;
@@ -51,6 +52,7 @@ pub(super) fn collect_text<M: TextMeasurer>(
 pub(super) struct Setting {
     text: ComputedText,
     white_space: WhiteSpace,
+    spacing: Spacing,
     /// The used `line-height`; `None` is `normal`.
     line_height: Option<Au>,
     /// What the inline boxes holding the node ask of a line's height.
@@ -72,11 +74,15 @@ impl Setting {
             .with_font_weight(advance.font_weight())
             .with_font_style(advance.font_style());
         let line_height = advance.line_height();
+        let fonts = context.fonts(font_size);
+        let letter = advance.letter_spacing().resolve_to_au(fonts);
+        let word = advance.word_spacing().resolve_to_au(fonts);
         Self {
             text,
             white_space: style.white_space(),
+            spacing: Spacing::new(letter.unwrap_or(Au::ZERO), word.unwrap_or(Au::ZERO)),
             line_height: (!line_height.is_normal())
-                .then(|| line_height.resolve_to_au(context.fonts(font_size)))
+                .then(|| line_height.resolve_to_au(fonts))
                 .flatten(),
             around,
         }
@@ -124,9 +130,9 @@ fn append_collapsed<M: TextMeasurer>(
     text: &str,
     pieces: &mut Vec<Piece>,
 ) -> Result<(), CssError> {
-    let leading = text.starts_with(char::is_whitespace);
-    let trailing = text.ends_with(char::is_whitespace);
-    let words: Vec<&str> = text.split_whitespace().collect();
+    let leading = text.starts_with(is_collapsible);
+    let trailing = text.ends_with(is_collapsible);
+    let words: Vec<&str> = text.split_ascii_whitespace().collect();
     if words.is_empty() {
         return append_border_space(context, node_id, setting, leading, pieces);
     }
@@ -289,6 +295,13 @@ fn append_preserved_line<M: TextMeasurer>(
     Ok(())
 }
 
+/// The white space that collapses and offers a break: space, tab and the line
+/// breaks (CSS Text L3 §4.1). Every other space, U+00A0 first of them, is
+/// ordinary text.
+pub(super) const fn is_collapsible(character: char) -> bool {
+    character.is_ascii_whitespace()
+}
+
 /// A piece drawing `text`, measured under `setting`.
 fn drawn<M: TextMeasurer>(
     context: &LayoutContext<'_, M>,
@@ -300,6 +313,6 @@ fn drawn<M: TextMeasurer>(
     let shaped = context.measure(text, &setting.text)?;
     let blank = Piece::blank(node_id, kind, Metrics::ZERO, setting.white_space);
     Ok(blank
-        .drawing(text, &shaped)
+        .drawing(text, &shaped, setting.spacing)
         .reaching(setting.reach(shaped.metrics())))
 }

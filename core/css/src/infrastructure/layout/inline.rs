@@ -326,14 +326,14 @@ fn collect_box<M: TextMeasurer>(
     Ok(None)
 }
 
-/// Whether an inline box holds an element or some text that is not white space.
+/// Whether an inline box holds an element or some text that does not collapse.
 fn has_content<M: TextMeasurer>(
     context: &LayoutContext<'_, M>,
     styled: &StyledNode,
 ) -> Result<bool, CssError> {
     for child in styled.children().iter() {
         let text = context.node(child)?.text();
-        if text.is_none_or(|run| !run.as_str().trim().is_empty()) {
+        if text.is_none_or(|run| !run.as_str().chars().all(is_collapsible)) {
             return Ok(true);
         }
     }
@@ -422,12 +422,15 @@ pub fn own_text_widths<M: TextMeasurer>(
 
 // ---- fragment emission ----------------------------------------------------
 
+mod cluster;
 mod emit;
 mod extent;
 mod fill;
+mod justify;
 mod piece;
 mod place;
 mod segment;
+mod spacing;
 mod split;
 mod text_item;
 
@@ -436,7 +439,7 @@ use extent::Extent;
 use fill::fill_lines;
 use piece::{Metrics, Piece, PieceKind};
 use place::{Placed, Placements, place};
-use segment::{Setting, collect_line_break, collect_text};
+use segment::{Setting, collect_line_break, collect_text, is_collapsible};
 pub use split::{InlineItem, block_descendants};
 use split::{Walk, push_reversed};
 pub use text_item::TextSequence;
