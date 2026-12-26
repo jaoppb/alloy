@@ -15,9 +15,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 use std::thread;
 
-use browser::{
-    FetchFailure, FetchPayload, FetchRequest, FetchResult, NavigationId, SubresourceRequest,
-};
+use browser::{FetchFailure, FetchRequest, FetchResult, NavigationId, SubresourceRequest};
 use network::{HttpTransport, RequestPolicy};
 
 use super::fetch_queue::{FetchJob, SharedQueue, WorkerRole};
@@ -192,8 +190,11 @@ fn work<T, P, D>(
     D: ImageDecoder,
 {
     while let Some(job) = queue.next(role) {
-        let payload = fetch_reporting_panics(fetcher, &job.request, job.navigation);
-        outbox.send(FetchResult::new(job.navigation, payload));
+        outbox.send(fetch_reporting_panics(
+            fetcher,
+            &job.request,
+            job.navigation,
+        ));
     }
 }
 
@@ -212,16 +213,17 @@ fn fetch_reporting_panics<T, P, D>(
     fetcher: &HttpFetcher<T, P, D>,
     request: &FetchRequest,
     navigation: NavigationId,
-) -> FetchPayload
+) -> FetchResult
 where
     T: HttpTransport,
     P: RequestPolicy,
     D: ImageDecoder,
 {
-    panic::catch_unwind(AssertUnwindSafe(|| fetcher.fetch(request))).unwrap_or_else(|payload| {
+    let answer = panic::catch_unwind(AssertUnwindSafe(|| fetcher.fetch(request, navigation)));
+    answer.unwrap_or_else(|payload| {
         let message = panic_message(&*payload);
         tracing::error!(%navigation, url = %request.url(), %message, "a fetch worker panicked");
-        request.failed(page_not_loaded())
+        FetchResult::new(navigation, request.failed(page_not_loaded()))
     })
 }
 
@@ -247,8 +249,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use browser::{
-        FetchPayload, FetchRequest, FetchResult, NavigationId, Navigations, StylesheetRequest,
-        SubresourceRequest,
+        FetchRequest, FetchResult, NavigationId, Navigations, StylesheetRequest, SubresourceRequest,
     };
     use network::{
         AllowAllPolicy, HttpRequest, HttpResponse, HttpTransport, MockTransport, NetworkError,
@@ -318,12 +319,11 @@ mod tests {
         let fetcher = HttpFetcher::new(PanickingTransport, AllowAllPolicy::new(), PngImageDecoder);
         let (request, navigation) = stylesheet_fetch();
 
-        let payload = fetch_reporting_panics(&fetcher, &request, navigation);
+        let result = fetch_reporting_panics(&fetcher, &request, navigation);
 
-        assert!(
-            matches!(payload, FetchPayload::Stylesheet(_, Err(_))),
-            "got {payload:?}"
-        );
+        let printed = format!("{result:?}");
+        assert!(printed.contains("Stylesheet("), "got {printed}");
+        assert!(printed.contains("Err("), "got {printed}");
     }
 
     #[test]

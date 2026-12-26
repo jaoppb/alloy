@@ -163,6 +163,24 @@ impl ImageStore {
         *entry = StoredImage::Failed;
     }
 
+    /// Forgets `id`, letting go of its pixels.
+    pub fn forget(&mut self, id: ImageId) {
+        let removed = self.images.remove(&id);
+        if let Some(shared) = removed.as_ref().and_then(StoredImage::shared) {
+            self.frames.release(shared);
+        }
+    }
+
+    /// The decoded pictures, each once however many images show it.
+    pub fn pictures(&self) -> impl Iterator<Item = &Arc<Framebuffer>> {
+        self.frames.pictures()
+    }
+
+    /// The picture held that is equal to `picture`, if any.
+    pub(crate) fn twin(&self, picture: &DecodedPicture) -> Option<Arc<Framebuffer>> {
+        self.frames.twin_of(picture)
+    }
+
     /// Forgets every image (a new navigation starts from nothing).
     pub fn clear(&mut self) {
         self.images.clear();

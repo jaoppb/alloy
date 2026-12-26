@@ -145,7 +145,7 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
 - **#372 — session history** (ADR-0019 and ADR-0027 amendments): `core/browser`'s `SessionHistory` (50 entries of
   address, title and offset) changes only when a page lands; section entries of one document are traversed without a
   fetch; a returned page is held at its saved offset until the user scrolls. Keys are per host (`Keymap::for_host`),
-  mouse buttons are chords (`mouse:back`). No buttons (#499), page cache (#500) or saved history (#501) yet.
+  mouse buttons are chords (`mouse:back`). No buttons (#499) or saved history (#501) yet.
 - **#373 — reload**: `BrowsingContext::reload` is a traversal to the entry shown (no new entry, offset restored, a load
   in flight superseded; nothing without an entry). F5, Ctrl+R (Cmd+R) and the refresh media key; Ctrl+F5 and
   Ctrl/Cmd+Shift+R are the same reload until the HTTP cache (#510).
@@ -159,6 +159,10 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `arboard` elsewhere. `core/wayland-clipboard` is the **one crate with `unsafe` of our own** (ADR-0018 amendment); add
   nothing to it. `alloy`'s `ThreadClipboard` reads off the loop; a late paste is dropped by its `PasteTicket`. Clipboard
   text is never logged; `ui::PastedText` cleans and caps it. Own backends are #514.
+- **#500 — page cache** (ADR-0034): the browsing context keeps the document, sheets and images of the pages left (6 and
+  256 MiB besides the one shown, pictures shared and counted once), so back and forward lay them out again and ask only
+  for what is unanswered, failed or `no-store`. `CachePolicy` decides; `set_time` gives the context the time. External
+  sheets cascade in document order.
 - **I4 — `alloy <url>`, native window rendering**: on `main` since PR #16 (`split/07`); `alloy/tests/e2e_golden.rs` is
   the mock-driven golden (`MockTransport` + `HeadlessWindowSystem`/`RecordingPresenter`), the coalescing invariants are
   unit tests in `browser_app/coalescing_tests.rs`, and the loop itself has the #115 shape above.

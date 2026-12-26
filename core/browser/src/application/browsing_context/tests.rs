@@ -11,7 +11,7 @@ use super::BrowsingContext;
 use crate::domain::{
     BrowserEffect, DocumentRequest, Effects, FetchFailure, FetchPayload, FetchRequest, FetchResult,
     ImageState, LayoutReport, LinkTarget, LinkTargets, LoadedDocument, NavigationId, PageLayout,
-    SubresourceRequest,
+    StylesheetRequest, SubresourceRequest,
 };
 use crate::infrastructure::MarkupDiscoverer;
 
@@ -55,8 +55,12 @@ fn failure_result(navigation: NavigationId, message: &str) -> FetchResult {
 fn stylesheet_result(navigation: NavigationId, media: MediaQuery, text: &str) -> FetchResult {
     FetchResult::new(
         navigation,
-        FetchPayload::Stylesheet(media, Ok(text.to_owned())),
+        FetchPayload::Stylesheet(sheet_request(media), Ok(text.to_owned())),
     )
+}
+
+fn sheet_request(media: MediaQuery) -> StylesheetRequest {
+    StylesheetRequest::new(page("s.css"), media)
 }
 
 fn pixel() -> Framebuffer {
@@ -359,7 +363,10 @@ fn a_failed_stylesheet_is_logged_and_changes_nothing() {
     let navigation = load(&mut context, "<body>hi</body>", &page("a.html"));
     let failed = FetchResult::new(
         navigation,
-        FetchPayload::Stylesheet(MediaQuery::always(), Err(FetchFailure::new("404"))),
+        FetchPayload::Stylesheet(
+            sheet_request(MediaQuery::always()),
+            Err(FetchFailure::new("404")),
+        ),
     );
 
     assert!(context.complete(failed).is_empty());

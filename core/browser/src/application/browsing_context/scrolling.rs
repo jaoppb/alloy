@@ -62,6 +62,7 @@ impl<D> BrowsingContext<D> {
         self.abandon_pending();
         self.remember_scroll();
         self.add_section_entry(&url);
+        self.forget_unreachable_pages();
         if let Some(document) = self.document.as_mut() {
             document.move_to(url.clone());
         }

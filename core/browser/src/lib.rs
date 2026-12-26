@@ -35,5 +35,9 @@ pub use domain::{
     ScrollLocks, ScrollOffset, ScrollPosition, SectionTargets, SessionHistory, StoreSnapshot,
     StylesheetRequest, SubresourceRequest, Subresources, resolve_link,
 };
+pub use domain::{
+    CachePolicy, DefaultCachePolicy, KEPT_BYTES_LIMIT, KEPT_PAGES_LIMIT, ResponseHeaders,
+    Retention, Return,
+};
 pub use domain::{ImageState, image_id_of};
 pub use infrastructure::MarkupDiscoverer;

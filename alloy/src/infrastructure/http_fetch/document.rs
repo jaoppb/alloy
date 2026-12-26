@@ -5,7 +5,7 @@
 //! [`HttpFetcher::send`] (under the policy), then the body is checked
 //! and parsed.
 
-use browser::{DocumentRequest, LoadedDocument};
+use browser::{DocumentRequest, LoadedDocument, ResponseHeaders};
 use network::{HttpTransport, RequestPolicy};
 
 use super::HttpFetcher;
@@ -24,9 +24,11 @@ impl<T: HttpTransport, P: RequestPolicy, D: ImageDecoder> HttpFetcher<T, P, D> {
     pub(super) fn fetch_document(
         &self,
         document: &DocumentRequest,
+        headers: &mut ResponseHeaders,
     ) -> Result<LoadedDocument, AlloyError> {
         let url = document.url();
         let response = self.send(&document.to_http_request())?;
+        *headers = super::headers_of(&response);
         // Everything relative in the document, and the address bar, follow
         // where the answer came from rather than what was asked for.
         let url = response.url().unwrap_or(url);
@@ -42,14 +44,14 @@ impl<T: HttpTransport, P: RequestPolicy, D: ImageDecoder> HttpFetcher<T, P, D> {
                 url: url.to_string(),
             })?;
         let tree = crate::application::html_parse::parse_html(text)?;
-        Ok(LoadedDocument::new(tree, url.clone()))
+        Ok(LoadedDocument::new(tree, url.clone()).with_markup_bytes(text.len()))
     }
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
-    use browser::{DocumentRequest, LoadedDocument};
+    use browser::{DocumentRequest, LoadedDocument, ResponseHeaders};
     use network::{
         AllowAllPolicy, Body, HeaderMap, Hop, HttpRequest, HttpResponse, Method, MockTransport,
         NetworkError, PolicyVerdict, RequestPolicy, StatusCode, Url,
@@ -61,7 +63,10 @@ mod tests {
     fn navigate_to(url: &Url, response: HttpResponse) -> Result<LoadedDocument, AlloyError> {
         let transport = MockTransport::new().with_response(url.clone(), response);
         let fetcher = HttpFetcher::new(transport, AllowAllPolicy::new(), PngImageDecoder);
-        fetcher.fetch_document(&DocumentRequest::get(url.clone()))
+        fetcher.fetch_document(
+            &DocumentRequest::get(url.clone()),
+            &mut ResponseHeaders::default(),
+        )
     }
 
     fn html_ok(body: &str) -> HttpResponse {
@@ -166,7 +171,7 @@ mod tests {
 
         let fetcher = HttpFetcher::new(MockTransport::new(), QuotingPolicy, PngImageDecoder);
 
-        let result = fetcher.fetch_document(&document);
+        let result = fetcher.fetch_document(&document, &mut ResponseHeaders::default());
 
         let message = result.unwrap_err().to_string();
         assert!(

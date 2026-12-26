@@ -17,8 +17,9 @@ pub const HISTORY_LIMIT: usize = 50;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DocumentKey(u64);
 
-/// One page of the history. A kept page (#500) is a further field, and the
-/// address, title and offset are what a saved history (#501) holds.
+/// One page of the history. A kept page lives in the page cache under its
+/// document key (#500), and the address, title and offset are what a saved
+/// history (#501) holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HistoryEntry {
     address: Url,
@@ -107,6 +108,11 @@ impl SessionHistory {
     #[must_use]
     pub fn entry(&self, index: usize) -> Option<&HistoryEntry> {
         self.entries.get(index)
+    }
+
+    /// The documents some entry still belongs to.
+    pub(crate) fn documents(&self) -> Vec<DocumentKey> {
+        self.entries.iter().map(HistoryEntry::document).collect()
     }
 
     pub(crate) fn current_mut(&mut self) -> Option<&mut HistoryEntry> {

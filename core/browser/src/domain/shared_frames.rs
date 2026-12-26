@@ -26,13 +26,21 @@ static HASHER: LazyLock<RandomState> = LazyLock::new(RandomState::new);
 #[derive(Clone, Debug)]
 pub struct DecodedPicture {
     digest: Digest,
-    frame: Framebuffer,
+    frame: Arc<Framebuffer>,
+}
+
+impl DecodedPicture {
+    /// Holds `twin`, an equal picture already in memory, instead of its own.
+    pub(crate) fn adopt(&mut self, twin: Arc<Framebuffer>) {
+        self.frame = twin;
+    }
 }
 
 impl From<Framebuffer> for DecodedPicture {
     fn from(frame: Framebuffer) -> Self {
         let size = frame.size();
         let digest = Digest(HASHER.hash_one((size.width(), size.height(), frame.as_rgba8())));
+        let frame = Arc::new(frame);
         Self { digest, frame }
     }
 }
@@ -82,11 +90,21 @@ impl SharedFrames {
             return Err(ImageBudgetExceeded::new(needed, remaining));
         }
         // Held before the release, so replacing a picture by itself keeps it.
-        let held = self.hold(digest, twin.unwrap_or_else(|| Arc::new(frame)));
+        let held = self.hold(digest, twin.unwrap_or(frame));
         if let Some(old) = replaced {
             self.release(old);
         }
         Ok(held)
+    }
+
+    /// The held picture equal to `picture`, if any.
+    pub(super) fn twin_of(&self, picture: &DecodedPicture) -> Option<Arc<Framebuffer>> {
+        self.twin(picture.digest, &picture.frame)
+    }
+
+    /// Each picture held, once.
+    pub(super) fn pictures(&self) -> impl Iterator<Item = &Arc<Framebuffer>> {
+        self.buckets.values().flatten().map(|entry| &entry.frame)
     }
 
     fn twin(&self, digest: Digest, frame: &Framebuffer) -> Option<Arc<Framebuffer>> {
@@ -125,7 +143,7 @@ impl SharedFrames {
         held
     }
 
-    fn release(&mut self, held: &SharedFrame) {
+    pub(super) fn release(&mut self, held: &SharedFrame) {
         self.bytes = self.bytes.saturating_sub(self.freed_by_releasing(held));
         let Some(bucket) = self.buckets.get_mut(&held.digest) else {
             return;

@@ -6,7 +6,10 @@
 //! before opening a socket (`PRD-009` §3.3), so a denial costs no connection. Runs wherever the executor runs it — a worker thread in
 //! production, the caller's own thread in a deterministic test.
 
-use browser::{DecodedPicture, FetchPayload, FetchRequest, SubresourceRequest};
+use browser::{
+    DecodedPicture, FetchPayload, FetchRequest, FetchResult, NavigationId, ResponseHeaders,
+    SubresourceRequest,
+};
 use network::{HttpRequest, HttpResponse, HttpTransport, RequestPolicy, StatusCode, Url};
 
 use crate::application::ports::ImageDecoder;
@@ -30,19 +33,26 @@ impl<T: HttpTransport, P: RequestPolicy, D: ImageDecoder> HttpFetcher<T, P, D> {
         }
     }
 
-    /// Fetches `request`. A failure is already a message for the error page;
-    /// the cause stays in [`AlloyError`] and the log.
-    pub fn fetch(&self, request: &FetchRequest) -> FetchPayload {
+    /// Fetches `request` for `navigation`. A failure is already a message for
+    /// the error page; the cause stays in [`AlloyError`] and the log. The
+    /// response's headers travel with it, for the page cache.
+    pub fn fetch(&self, request: &FetchRequest, navigation: NavigationId) -> FetchResult {
+        let mut headers = ResponseHeaders::default();
+        let payload = self.payload(request, &mut headers);
+        FetchResult::new(navigation, payload).with_headers(headers)
+    }
+
+    fn payload(&self, request: &FetchRequest, headers: &mut ResponseHeaders) -> FetchPayload {
         match request {
             FetchRequest::Document(document) => {
-                FetchPayload::Document(self.fetch_document(document).map_err(Into::into))
+                FetchPayload::Document(self.fetch_document(document, headers).map_err(Into::into))
             }
             FetchRequest::Subresource(SubresourceRequest::Stylesheet(stylesheet)) => {
-                let text = self.fetch_stylesheet_text(stylesheet.url());
-                FetchPayload::Stylesheet(stylesheet.media().clone(), text.map_err(Into::into))
+                let text = self.fetch_stylesheet_text(stylesheet.url(), headers);
+                FetchPayload::Stylesheet(stylesheet.clone(), text.map_err(Into::into))
             }
             FetchRequest::Subresource(SubresourceRequest::Image(image)) => {
-                let picture = self.fetch_image(image.url());
+                let picture = self.fetch_image(image.url(), headers);
                 FetchPayload::Image(image.id(), picture.map_err(Into::into))
             }
         }
@@ -58,8 +68,13 @@ impl<T: HttpTransport, P: RequestPolicy, D: ImageDecoder> HttpFetcher<T, P, D> {
         Ok(response)
     }
 
-    fn fetch_stylesheet_text(&self, url: &Url) -> Result<String, AlloyError> {
+    fn fetch_stylesheet_text(
+        &self,
+        url: &Url,
+        headers: &mut ResponseHeaders,
+    ) -> Result<String, AlloyError> {
         let response = self.send(&HttpRequest::get(url.clone()))?;
+        *headers = headers_of(&response);
         let body = response
             .body()
             .as_str()
@@ -78,11 +93,20 @@ impl<T: HttpTransport, P: RequestPolicy, D: ImageDecoder> HttpFetcher<T, P, D> {
     }
 
     /// Decodes and hashes the picture here, on the fetch worker (#480).
-    fn fetch_image(&self, url: &Url) -> Result<DecodedPicture, AlloyError> {
+    fn fetch_image(
+        &self,
+        url: &Url,
+        headers: &mut ResponseHeaders,
+    ) -> Result<DecodedPicture, AlloyError> {
         let response = self.send(&HttpRequest::get(url.clone()))?;
+        *headers = headers_of(&response);
         let frame = self.decoder.decode(response.body().as_bytes())?;
         Ok(frame.into())
     }
+}
+
+fn headers_of(response: &HttpResponse) -> ResponseHeaders {
+    ResponseHeaders::new(response.headers().clone())
 }
 
 /// Where `response` came from; `requested` for a transport that does not say.
@@ -106,6 +130,7 @@ mod document;
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    use browser::ResponseHeaders;
     use network::{
         AllowAllPolicy, Body, HeaderMap, HeaderName, HeaderValue, Hop, HttpRequest, HttpResponse,
         MockTransport, NetworkError, PolicyVerdict, RequestPolicy, StatusCode, Url,
@@ -126,7 +151,7 @@ mod tests {
         let transport = MockTransport::new().with_response(sheet_url.clone(), not_found);
         let fetcher = HttpFetcher::new(transport, AllowAllPolicy::new(), PngImageDecoder);
 
-        let result = fetcher.fetch_stylesheet_text(&sheet_url);
+        let result = fetcher.fetch_stylesheet_text(&sheet_url, &mut ResponseHeaders::default());
 
         assert!(
             matches!(result, Err(AlloyError::HttpStatus { status: 404, .. })),
@@ -145,7 +170,7 @@ mod tests {
         let transport = MockTransport::new().with_response(sheet_url.clone(), binary);
         let fetcher = HttpFetcher::new(transport, AllowAllPolicy::new(), PngImageDecoder);
 
-        let result = fetcher.fetch_stylesheet_text(&sheet_url);
+        let result = fetcher.fetch_stylesheet_text(&sheet_url, &mut ResponseHeaders::default());
 
         assert!(
             matches!(result, Err(AlloyError::NonTextualStylesheet { .. })),
@@ -174,7 +199,7 @@ mod tests {
         );
         let fetcher = HttpFetcher::new(transport, DenyAll, PngImageDecoder);
 
-        let result = fetcher.fetch_stylesheet_text(&sheet_url);
+        let result = fetcher.fetch_stylesheet_text(&sheet_url, &mut ResponseHeaders::default());
 
         assert!(
             matches!(
@@ -201,7 +226,7 @@ mod tests {
             .with_response(answered, missing);
         let fetcher = HttpFetcher::new(transport, AllowAllPolicy::new(), PngImageDecoder);
 
-        let result = fetcher.fetch_stylesheet_text(&asked);
+        let result = fetcher.fetch_stylesheet_text(&asked, &mut ResponseHeaders::default());
 
         assert!(
             matches!(&result, Err(AlloyError::HttpStatus { url, .. }) if url.ends_with("/new.css")),

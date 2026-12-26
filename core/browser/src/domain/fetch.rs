@@ -4,13 +4,15 @@
 //! stamped with a [`NavigationId`], an executor runs it on whatever thread it
 //! likes, and hands back a [`FetchResult`] carrying the same stamp.
 
-use css::MediaQuery;
 use dom::DomTree;
 use graphics::ImageId;
-use network::Url;
+use network::{HeaderMap, Url};
 use region::ContextId;
 
-use crate::domain::{DecodedPicture, DocumentRequest, NavigationId, SubresourceRequest};
+use crate::domain::{
+    DecodedPicture, DocumentRequest, NavigationId, ResponseHeaders, StylesheetRequest,
+    SubresourceRequest,
+};
 
 /// Something for an executor to fetch.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,7 +42,7 @@ impl FetchRequest {
         match self {
             Self::Document(_) => FetchPayload::Document(Err(failure)),
             Self::Subresource(SubresourceRequest::Stylesheet(stylesheet)) => {
-                FetchPayload::Stylesheet(stylesheet.media().clone(), Err(failure))
+                FetchPayload::Stylesheet(stylesheet.clone(), Err(failure))
             }
             Self::Subresource(SubresourceRequest::Image(image)) => {
                 FetchPayload::Image(image.id(), Err(failure))
@@ -71,17 +73,29 @@ impl FetchFailure {
 pub struct LoadedDocument {
     tree: DomTree,
     url: Url,
+    markup_bytes: usize,
 }
 
 impl LoadedDocument {
     /// The `tree` parsed from the response to `url`.
     #[must_use]
     pub const fn new(tree: DomTree, url: Url) -> Self {
-        Self { tree, url }
+        Self {
+            tree,
+            url,
+            markup_bytes: 0,
+        }
     }
 
-    pub(crate) fn into_parts(self) -> (DomTree, Url) {
-        (self.tree, self.url)
+    /// The size of the markup the tree was parsed from.
+    #[must_use]
+    pub const fn with_markup_bytes(mut self, markup_bytes: usize) -> Self {
+        self.markup_bytes = markup_bytes;
+        self
+    }
+
+    pub(crate) fn into_parts(self) -> (DomTree, Url, usize) {
+        (self.tree, self.url, self.markup_bytes)
     }
 }
 
@@ -90,8 +104,8 @@ impl LoadedDocument {
 pub enum FetchPayload {
     /// The navigation's document.
     Document(Result<LoadedDocument, FetchFailure>),
-    /// A stylesheet's text, with the media it was linked for.
-    Stylesheet(MediaQuery, Result<String, FetchFailure>),
+    /// A stylesheet's text, with the request it answers.
+    Stylesheet(StylesheetRequest, Result<String, FetchFailure>),
     /// An image's decoded pixels, for the node `ImageId` names.
     Image(ImageId, Result<DecodedPicture, FetchFailure>),
 }
@@ -101,6 +115,7 @@ pub enum FetchPayload {
 pub struct FetchResult {
     navigation: NavigationId,
     payload: FetchPayload,
+    headers: ResponseHeaders,
 }
 
 impl FetchResult {
@@ -110,7 +125,15 @@ impl FetchResult {
         Self {
             navigation,
             payload,
+            headers: ResponseHeaders::new(HeaderMap::new()),
         }
+    }
+
+    /// The headers of the response that produced the payload.
+    #[must_use]
+    pub fn with_headers(mut self, headers: ResponseHeaders) -> Self {
+        self.headers = headers;
+        self
     }
 
     /// The navigation this result belongs to.
@@ -125,8 +148,8 @@ impl FetchResult {
         self.navigation.context()
     }
 
-    pub(crate) fn into_payload(self) -> FetchPayload {
-        self.payload
+    pub(crate) fn into_parts(self) -> (FetchPayload, ResponseHeaders) {
+        (self.payload, self.headers)
     }
 }
 
@@ -177,14 +200,14 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_stylesheet_keeps_its_media() {
+    fn a_failed_stylesheet_names_its_request() {
         let sheet = StylesheetRequest::new(url(), MediaQuery::always());
-        let request = FetchRequest::Subresource(SubresourceRequest::Stylesheet(sheet));
+        let request = FetchRequest::Subresource(SubresourceRequest::Stylesheet(sheet.clone()));
 
-        let FetchPayload::Stylesheet(media, Err(_)) = request.failed(failure()) else {
+        let FetchPayload::Stylesheet(answered, Err(_)) = request.failed(failure()) else {
             panic!("a stylesheet request fails as a stylesheet payload");
         };
-        assert_eq!(media, MediaQuery::always());
+        assert_eq!(answered, sheet);
     }
 
     #[test]
