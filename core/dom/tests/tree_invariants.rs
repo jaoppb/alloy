@@ -8,6 +8,7 @@ use html::{AttributeName, AttributeValue, TagName};
 
 fn element(tree: &mut DomTree, tag: &str) -> NodeId {
     tree.create_element(TagName::new(tag).expect("valid tag"))
+        .unwrap()
 }
 
 #[test]
@@ -70,7 +71,7 @@ fn remove_tombstones_the_whole_subtree() {
     let mut tree = DomTree::new();
     let list = element(&mut tree, "ul");
     let item = element(&mut tree, "li");
-    let label = tree.create_text(TextContent::new("item"));
+    let label = tree.create_text(TextContent::new("item")).unwrap();
     tree.append_child(tree.document(), list).unwrap();
     tree.append_child(list, item).unwrap();
     tree.append_child(item, label).unwrap();
@@ -200,7 +201,7 @@ fn doubly_linked_sibling_pointers_are_coherent() {
 #[test]
 fn a_text_or_comment_node_cannot_hold_children() {
     let mut tree = DomTree::new();
-    let text = tree.create_text(TextContent::new("leaf"));
+    let text = tree.create_text(TextContent::new("leaf")).unwrap();
     let orphan = element(&mut tree, "b");
 
     assert_eq!(
@@ -213,7 +214,7 @@ fn a_text_or_comment_node_cannot_hold_children() {
 fn character_data_and_element_operations_are_type_checked() {
     let mut tree = DomTree::new();
     let div = element(&mut tree, "div");
-    let text = tree.create_text(TextContent::new("hi"));
+    let text = tree.create_text(TextContent::new("hi")).unwrap();
 
     assert_eq!(
         tree.set_text(div, TextContent::new("x")).unwrap_err(),
@@ -308,7 +309,9 @@ fn an_attribute_name_is_lowercased_so_the_same_attribute_is_never_stored_twice()
     // The rule exists to keep the map keyed by one canonical name: setting the
     // same attribute in two casings must update in place, not add a second entry.
     let mut tree = DomTree::new();
-    let node = tree.create_element(TagName::new("div").expect("valid tag"));
+    let node = tree
+        .create_element(TagName::new("div").expect("valid tag"))
+        .unwrap();
     tree.append_child(tree.document(), node).expect("append");
     tree.set_attribute(
         node,
@@ -333,7 +336,9 @@ fn an_attribute_name_is_lowercased_so_the_same_attribute_is_never_stored_twice()
 #[test]
 fn remove_attribute_deletes_the_entry_and_is_a_no_op_for_an_absent_one() {
     let mut tree = DomTree::new();
-    let node = tree.create_element(TagName::new("div").expect("valid tag"));
+    let node = tree
+        .create_element(TagName::new("div").expect("valid tag"))
+        .unwrap();
     tree.append_child(tree.document(), node).expect("append");
     let class = AttributeName::new("class").expect("valid");
     let id = AttributeName::new("id").expect("valid");

@@ -26,6 +26,9 @@ pub enum DomError {
     /// The chosen parent is a `Text` or `Comment` node and cannot hold children.
     #[error("{0} cannot hold children")]
     CannotHaveChildren(NodeId),
+    /// Every node id has been issued, so no further node can be created.
+    #[error("the node arena has no id left")]
+    ArenaExhausted,
     /// A tag string failed [`html::TagName`] validation.
     #[error("not a valid tag name: {0:?}")]
     InvalidTagName(String),

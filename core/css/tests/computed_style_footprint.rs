@@ -112,7 +112,9 @@ fn resolve(inline: &str) -> (DomSnapshot, StyledTree) {
 }
 
 fn child(tree: &mut dom::DomTree, parent: dom::NodeId, name: &str) -> dom::NodeId {
-    let node = tree.create_element(html::TagName::new(name).unwrap());
+    let node = tree
+        .create_element(html::TagName::new(name).unwrap())
+        .unwrap();
     tree.append_child(parent, node).unwrap();
     node
 }

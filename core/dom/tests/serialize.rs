@@ -9,6 +9,7 @@ use html::{AttributeName, AttributeValue, TagName};
 
 fn element(tree: &mut DomTree, tag: &str) -> NodeId {
     tree.create_element(TagName::new(tag).expect("valid tag"))
+        .unwrap()
 }
 
 fn attribute(tree: &mut DomTree, node: NodeId, name: &str, value: &str) {
@@ -26,7 +27,7 @@ fn a_small_tree_serializes_deterministically_with_escaping() {
     let html = element(&mut tree, "html");
     let body = element(&mut tree, "body");
     let paragraph = element(&mut tree, "p");
-    let text = tree.create_text(TextContent::new("Hi & <ok>"));
+    let text = tree.create_text(TextContent::new("Hi & <ok>")).unwrap();
     tree.append_child(tree.document(), html).unwrap();
     tree.append_child(html, body).unwrap();
     tree.append_child(body, paragraph).unwrap();
@@ -84,7 +85,7 @@ fn attributes_are_sorted_deterministically_via_btree_map() {
 fn custom_elements_serialize_with_open_and_close_tags() {
     let mut tree = DomTree::new();
     let custom = element(&mut tree, "custom-card");
-    let text = tree.create_text(TextContent::new("Hello Custom"));
+    let text = tree.create_text(TextContent::new("Hello Custom")).unwrap();
     tree.append_child(tree.document(), custom).unwrap();
     tree.append_child(custom, text).unwrap();
 
@@ -98,9 +99,11 @@ fn custom_elements_serialize_with_open_and_close_tags() {
 fn only_the_whatwg_escape_set_is_escaped_in_text_and_attributes() {
     let mut tree = DomTree::new();
     let p = element(&mut tree, "p");
-    let text = tree.create_text(TextContent::new(
-        "Alloy © 2026 • 100€ & 50£ \u{00A0} trade™ \"q\" <b>",
-    ));
+    let text = tree
+        .create_text(TextContent::new(
+            "Alloy © 2026 • 100€ & 50£ \u{00A0} trade™ \"q\" <b>",
+        ))
+        .unwrap();
     tree.append_child(tree.document(), p).unwrap();
     tree.append_child(p, text).unwrap();
     attribute(&mut tree, p, "data-symbol", "© & \"quoted\"");
@@ -116,7 +119,9 @@ fn a_comment_node_serializes_between_delimiters_without_escaping() {
     let mut tree = DomTree::new();
     let body = element(&mut tree, "body");
     // v0.2 writes comment content raw (documented limitation) — `<`, `&` pass through.
-    let comment = tree.create_comment(CommentContent::new("keep <me> & raw"));
+    let comment = tree
+        .create_comment(CommentContent::new("keep <me> & raw"))
+        .unwrap();
     tree.append_child(tree.document(), body).unwrap();
     tree.append_child(body, comment).unwrap();
 

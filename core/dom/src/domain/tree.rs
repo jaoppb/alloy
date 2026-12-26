@@ -22,6 +22,8 @@ use crate::domain::traversal::{Ancestors, Children, Descendants};
 pub struct DomTree {
     slots: Vec<Slot>,
     document: NodeId,
+    /// The greatest arena index an id is issued for. Lowered by tests only.
+    last_id: u32,
 }
 
 /// Where in a parent's child list [`DomTree::attach`] places a node.
@@ -38,6 +40,7 @@ impl DomTree {
         Self {
             slots: vec![Slot::Occupied(NodeData::new(NodeKind::Document))],
             document: NodeId::root(),
+            last_id: u32::MAX,
         }
     }
 
@@ -49,21 +52,27 @@ impl DomTree {
 
     // ---- creation (nodes start detached) -------------------------------
 
-    pub fn create_element(&mut self, tag: TagName) -> NodeId {
+    /// Every `create_*` method fails with [`DomError::ArenaExhausted`] once no
+    /// node id is left.
+    pub fn create_element(&mut self, tag: TagName) -> Result<NodeId, DomError> {
         self.create_element_ns(tag, Namespace::Html)
     }
 
-    pub fn create_element_ns(&mut self, tag: TagName, namespace: Namespace) -> NodeId {
+    pub fn create_element_ns(
+        &mut self,
+        tag: TagName,
+        namespace: Namespace,
+    ) -> Result<NodeId, DomError> {
         self.push_node(NodeData::new(NodeKind::Element(ElementData::new(
             tag, namespace,
         ))))
     }
 
-    pub fn create_text(&mut self, content: TextContent) -> NodeId {
+    pub fn create_text(&mut self, content: TextContent) -> Result<NodeId, DomError> {
         self.push_node(NodeData::new(NodeKind::Text(content)))
     }
 
-    pub fn create_comment(&mut self, content: CommentContent) -> NodeId {
+    pub fn create_comment(&mut self, content: CommentContent) -> Result<NodeId, DomError> {
         self.push_node(NodeData::new(NodeKind::Comment(content)))
     }
 
@@ -217,12 +226,18 @@ impl DomTree {
         self.node(node).ok().and_then(NodeData::parent)
     }
 
+    #[cfg(test)]
+    pub(crate) const fn set_last_id(&mut self, last_id: u32) {
+        self.last_id = last_id;
+    }
+
     // ---- private ------------------------------------------------
 
-    fn push_node(&mut self, data: NodeData) -> NodeId {
-        let id = NodeId::from_index(self.slots.len());
+    fn push_node(&mut self, data: NodeData) -> Result<NodeId, DomError> {
+        let id =
+            NodeId::from_index(self.slots.len(), self.last_id).ok_or(DomError::ArenaExhausted)?;
         self.slots.push(Slot::Occupied(data));
-        id
+        Ok(id)
     }
 
     fn node(&self, node: NodeId) -> Result<&NodeData, DomError> {
@@ -383,5 +398,56 @@ impl DomTree {
 impl Default for DomTree {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use html::TagName;
+
+    use super::DomTree;
+    use crate::domain::error::DomError;
+    use crate::domain::node::NodeId;
+    use crate::domain::text::{CommentContent, TextContent};
+
+    fn full_tree() -> (DomTree, NodeId) {
+        let mut tree = DomTree::new();
+        tree.set_last_id(1);
+        let last = tree.create_element(TagName::Div).unwrap();
+        (tree, last)
+    }
+
+    #[test]
+    fn every_creation_past_the_last_id_is_refused_and_changes_nothing() {
+        let (mut tree, _) = full_tree();
+        let before = tree.clone();
+
+        let refused = [
+            tree.create_element(TagName::P),
+            tree.create_text(TextContent::new("text")),
+            tree.create_comment(CommentContent::new("comment")),
+        ];
+
+        assert_eq!(refused, [const { Err(DomError::ArenaExhausted) }; 3]);
+        assert_eq!(tree, before);
+    }
+
+    #[test]
+    fn removing_a_node_frees_no_id() {
+        let (mut tree, last) = full_tree();
+        tree.append_child(tree.document(), last).unwrap();
+        tree.remove(last).unwrap();
+
+        assert_eq!(
+            tree.create_element(TagName::P),
+            Err(DomError::ArenaExhausted)
+        );
+    }
+
+    #[test]
+    fn an_index_past_the_id_space_is_not_saturated_onto_an_id() {
+        let past = usize::try_from(u64::from(u32::MAX) + 1).unwrap();
+
+        assert_eq!(NodeId::from_index(past, u32::MAX), None);
     }
 }

@@ -20,9 +20,15 @@ use rhai_runtime::RhaiEngine;
 fn sample_dom() -> DomTree {
     let mut tree = DomTree::new();
     let doc = tree.document();
-    let html = tree.create_element(TagName::new("html").expect("html tag"));
-    let body = tree.create_element(TagName::new("body").expect("body tag"));
-    let h1 = tree.create_element(TagName::new("h1").expect("h1 tag"));
+    let html = tree
+        .create_element(TagName::new("html").expect("html tag"))
+        .unwrap();
+    let body = tree
+        .create_element(TagName::new("body").expect("body tag"))
+        .unwrap();
+    let h1 = tree
+        .create_element(TagName::new("h1").expect("h1 tag"))
+        .unwrap();
 
     tree.append_child(doc, html).expect("append html");
     tree.append_child(html, body).expect("append body");

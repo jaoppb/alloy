@@ -78,7 +78,9 @@ fn a_value_attribute_overrides_the_default_label() {
 fn synthesized_label(tag: &str, attributes: &[(&str, &str)]) -> Option<String> {
     let mut tree = dom::DomTree::new();
     let root = tree.document();
-    let node = tree.create_element(html::TagName::new(tag).unwrap());
+    let node = tree
+        .create_element(html::TagName::new(tag).unwrap())
+        .unwrap();
     tree.append_child(root, node).unwrap();
     for (name, value) in attributes {
         tree.set_attribute(
@@ -138,15 +140,21 @@ fn text_inputs_synthesize_their_value_attribute() {
 fn select_elements_synthesize_selected_or_first_option() {
     let mut tree = dom::DomTree::new();
     let root = tree.document();
-    let select = tree.create_element(html::TagName::new("select").unwrap());
+    let select = tree
+        .create_element(html::TagName::new("select").unwrap())
+        .unwrap();
     tree.append_child(root, select).unwrap();
 
-    let opt1 = tree.create_element(html::TagName::new("option").unwrap());
+    let opt1 = tree
+        .create_element(html::TagName::new("option").unwrap())
+        .unwrap();
     tree.append_child(select, opt1).unwrap();
-    let txt1 = tree.create_text(dom::TextContent::new("one"));
+    let txt1 = tree.create_text(dom::TextContent::new("one")).unwrap();
     tree.append_child(opt1, txt1).unwrap();
 
-    let opt2 = tree.create_element(html::TagName::new("option").unwrap());
+    let opt2 = tree
+        .create_element(html::TagName::new("option").unwrap())
+        .unwrap();
     tree.append_child(select, opt2).unwrap();
     tree.set_attribute(
         opt2,
@@ -154,7 +162,7 @@ fn select_elements_synthesize_selected_or_first_option() {
         html::AttributeValue::new(""),
     )
     .unwrap();
-    let txt2 = tree.create_text(dom::TextContent::new("two"));
+    let txt2 = tree.create_text(dom::TextContent::new("two")).unwrap();
     tree.append_child(opt2, txt2).unwrap();
 
     let dom = snapshot(&tree, root);

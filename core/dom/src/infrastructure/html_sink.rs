@@ -111,10 +111,10 @@ impl DomTreeSink {
         &self.tree
     }
 
-    fn register_node(&mut self, node: NodeId) -> NodeHandle {
-        let index = u32::try_from(self.handles.len()).unwrap_or(0);
+    fn register_node(&mut self, node: NodeId) -> Result<NodeHandle, HtmlError> {
+        let index = u32::try_from(self.handles.len()).map_err(|_| DomError::ArenaExhausted)?;
         self.handles.push(node);
-        NodeHandle::new(index)
+        Ok(NodeHandle::new(index))
     }
 
     fn resolve_node(&self, handle: NodeHandle) -> Result<NodeId, HtmlError> {
@@ -139,25 +139,25 @@ impl TreeSink for DomTreeSink {
         namespace: Namespace,
         attributes: &AttributeList,
     ) -> Result<NodeHandle, HtmlError> {
-        let node = self.tree.create_element_ns(tag, namespace);
+        let node = self.tree.create_element_ns(tag, namespace)?;
 
         for entry in attributes {
             self.attach_attribute(node, entry)?;
         }
 
-        Ok(self.register_node(node))
+        self.register_node(node)
     }
 
     fn create_text(&mut self, text: &Text) -> Result<NodeHandle, HtmlError> {
         let content = TextContent::new(text.as_str());
-        let node = self.tree.create_text(content);
-        Ok(self.register_node(node))
+        let node = self.tree.create_text(content)?;
+        self.register_node(node)
     }
 
     fn create_comment(&mut self, text: &Text) -> Result<NodeHandle, HtmlError> {
         let content = CommentContent::new(text.as_str());
-        let node = self.tree.create_comment(content);
-        Ok(self.register_node(node))
+        let node = self.tree.create_comment(content)?;
+        self.register_node(node)
     }
 
     fn append_child(&mut self, parent: NodeHandle, child: NodeHandle) -> Result<(), HtmlError> {
@@ -220,5 +220,29 @@ impl TreeSink for DomTreeSink {
 
     fn root_node(&self) -> NodeHandle {
         NodeHandle::root()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use html::HtmlError;
+
+    use super::DomTreeSink;
+    use crate::domain::error::DomError;
+
+    #[test]
+    fn running_out_of_ids_ends_the_parse() {
+        for markup in ["<p></p>", "text", "<!--comment-->"] {
+            let mut sink = DomTreeSink::new();
+            sink.tree.set_last_id(0);
+
+            let outcome = html::parse_with_sink(markup, &mut sink);
+
+            assert_eq!(
+                outcome,
+                Err(HtmlError::from(DomError::ArenaExhausted)),
+                "{markup}"
+            );
+        }
     }
 }

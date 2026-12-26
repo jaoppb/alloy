@@ -21,7 +21,7 @@ fn deep_chain() -> DomTree {
     let mut tree = DomTree::new();
     let mut parent = tree.document();
     for _ in 0..DEPTH {
-        let child = tree.create_element(TagName::Div);
+        let child = tree.create_element(TagName::Div).unwrap();
         tree.append_child(parent, child).expect("append child");
         parent = child;
     }

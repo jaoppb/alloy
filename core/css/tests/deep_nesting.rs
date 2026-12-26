@@ -61,7 +61,7 @@ impl Level {
 /// inside out, so that no insertion walks the chain already built.
 fn nested(levels: &[(&str, &str)], depth: usize) -> DomTree {
     let mut tree = DomTree::new();
-    let mut inner = tree.create_text(TextContent::new("x"));
+    let mut inner = tree.create_text(TextContent::new("x")).unwrap();
     for level in (0..depth).rev() {
         let (tag, style) = levels
             .get(level.checked_rem(levels.len()).unwrap())
@@ -77,7 +77,7 @@ fn nested(levels: &[(&str, &str)], depth: usize) -> DomTree {
 }
 
 fn wrap(tree: &mut DomTree, child: NodeId, tag: &str, style: &str) -> NodeId {
-    let element = tree.create_element(TagName::new(tag).unwrap());
+    let element = tree.create_element(TagName::new(tag).unwrap()).unwrap();
     if !style.is_empty() {
         tree.set_attribute(
             element,

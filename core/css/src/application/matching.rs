@@ -399,7 +399,9 @@ mod tests {
         for _ in 0..=random.below(MAXIMUM_ELEMENTS) {
             let recent = random.below(elements.len().min(4));
             let parent = elements[elements.len().saturating_sub(recent.saturating_add(1))];
-            let element = tree.create_element(html::TagName::new(random.tag()).unwrap());
+            let element = tree
+                .create_element(html::TagName::new(random.tag()).unwrap())
+                .unwrap();
             tree.append_child(parent, element).unwrap();
             elements.push(element);
         }

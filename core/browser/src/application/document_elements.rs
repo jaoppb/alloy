@@ -81,8 +81,10 @@ mod tests {
     #[test]
     fn an_svg_template_does_not_hide_the_html_elements_it_holds() {
         let mut tree = dom::DomTree::new();
-        let template = tree.create_element_ns(html::TagName::Template, html::Namespace::Svg);
-        let paragraph = tree.create_element(html::TagName::P);
+        let template = tree
+            .create_element_ns(html::TagName::Template, html::Namespace::Svg)
+            .unwrap();
+        let paragraph = tree.create_element(html::TagName::P).unwrap();
         tree.append_child(tree.document(), template).unwrap();
         tree.append_child(template, paragraph).unwrap();
         let snapshot = css::snapshot(&tree, tree.document());

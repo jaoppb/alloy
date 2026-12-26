@@ -22,13 +22,15 @@ fn page() -> DomSnapshot {
     let html = element(&mut tree, document, "html", "html");
     let outer = element(&mut tree, html, "div", "a");
     let inner = element(&mut tree, outer, "div", "b");
-    let text = tree.create_text(dom::TextContent::new("x"));
+    let text = tree.create_text(dom::TextContent::new("x")).unwrap();
     tree.append_child(inner, text).unwrap();
     snapshot(&tree, document)
 }
 
 fn element(tree: &mut dom::DomTree, parent: dom::NodeId, tag: &str, id: &str) -> dom::NodeId {
-    let node = tree.create_element(html::TagName::new(tag).unwrap());
+    let node = tree
+        .create_element(html::TagName::new(tag).unwrap())
+        .unwrap();
     tree.append_child(parent, node).unwrap();
     tree.set_attribute(
         node,
