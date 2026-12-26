@@ -479,6 +479,7 @@ pub use domain::error::{CssError, CssStage, SourceSpan};
 pub use domain::font_context::{ElementFontSize, FontContext, RootFontSize};
 pub use domain::identifier::Identifier;
 pub use domain::input_type::InputType;
+pub use domain::language::Language;
 pub use domain::layout_box_tree::{EdgeSizes, FragmentText, LayoutBox, LayoutBoxTree, PlacedRun};
 pub use domain::length::Length;
 pub use domain::list_marker::{MarkerKind, MarkerShape};
@@ -498,7 +499,7 @@ pub use domain::text::{ComputedText, ShapedGlyph, ShapedRun, ShapedText, TextRun
 pub use domain::viewport::ViewportConstraints;
 pub use infrastructure::cascade::UaCascade;
 pub use infrastructure::font_backed_measurer::{FontBackedMeasurer, font_request};
-pub use infrastructure::layout::BlockLayout;
+pub use infrastructure::layout::{BlockLayout, transform_text};
 pub use infrastructure::mock::{MockCascadeResolver, MockLayoutEngine, MockTextMeasurer};
 pub use infrastructure::no_resources::NoResources;
 pub use infrastructure::parser::{

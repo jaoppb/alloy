@@ -2,11 +2,13 @@
 //! whole run (CSS Text L3 §4.1.1), cut at its break opportunities and measured
 //! through the [`crate::TextMeasurer`] port.
 
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use graphics::{Au, FaceMetrics};
 
 use super::breaking::{Boundaries, Join, Rules};
+use super::case::{Part, cased};
 use super::entry::{Entry, TextEntry};
 use super::extent::Extent;
 use super::piece::{Metrics, Piece, PieceKind, Trailing};
@@ -15,7 +17,7 @@ use crate::application::ports::TextMeasurer;
 use crate::domain::computed::style::ComputedStyle;
 use crate::domain::dom_snapshot::SnapshotId;
 use crate::domain::error::CssError;
-use crate::domain::text::ComputedText;
+use crate::domain::text::{ComputedText, TextRun};
 use crate::infrastructure::layout::context::LayoutContext;
 
 /// What an atomic inline is in the run's text (UAX #14 class CB).
@@ -89,18 +91,56 @@ pub(super) const fn is_collapsible(character: char) -> bool {
     character.is_ascii_whitespace()
 }
 
+/// The text of every text entry, cased as its element says, the run read as
+/// one text.
+fn cased_texts<'run, M: TextMeasurer>(
+    context: &LayoutContext<'run, M>,
+    entries: &[Entry],
+) -> Result<Vec<Cow<'run, str>>, CssError> {
+    let mut parts = Vec::with_capacity(entries.len());
+    let mut is_text = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let part = match entry {
+            Entry::Text(text) => {
+                let node = context.node(text.node)?;
+                Part {
+                    text: node.text().map_or("", TextRun::as_str),
+                    transform: text.transform,
+                    language: text.language,
+                }
+            }
+            // What a letter beside these sees: an object, and a new line.
+            Entry::Atom(..) => Part::untouched("\u{FFFC}"),
+            Entry::Break(..) => Part::untouched("\n"),
+            Entry::Mark(_) | Entry::Opportunity(_) => continue,
+        };
+        parts.push(part);
+        is_text.push(matches!(entry, Entry::Text(_)));
+    }
+    let texts = cased(&parts).into_iter().zip(is_text);
+    Ok(texts
+        .filter_map(|(text, is_text)| is_text.then_some(text))
+        .collect())
+}
+
 /// The measured pieces of a run, in document order.
 pub(super) fn pieces_of<M: TextMeasurer>(
     context: &LayoutContext<'_, M>,
     entries: &[Entry],
 ) -> Result<Vec<Piece>, CssError> {
+    let mut shown = cased_texts(context, entries)?.into_iter();
     let mut segmenter = Segmenter {
         context,
         stretch: Stretch::default(),
         pieces: Vec::new(),
     };
     for entry in entries {
-        segmenter.take(entry)?;
+        match entry {
+            Entry::Text(text) => {
+                segmenter.take_text(text, &shown.next().unwrap_or_default())?;
+            }
+            _ => segmenter.take(entry)?,
+        }
     }
     segmenter.flush()?;
     Ok(segmenter.pieces)
@@ -153,7 +193,8 @@ struct Segmenter<'run, 'tree, M> {
 impl<'run, M: TextMeasurer> Segmenter<'run, '_, M> {
     fn take(&mut self, entry: &'run Entry) -> Result<(), CssError> {
         match entry {
-            Entry::Text(text) => return self.take_text(text),
+            // Text arrives cased, through `take_text`.
+            Entry::Text(_) => {}
             Entry::Atom(piece, rules) => {
                 let mut object = [0; 4];
                 let object = OBJECT.encode_utf8(&mut object);
@@ -170,15 +211,13 @@ impl<'run, M: TextMeasurer> Segmenter<'run, '_, M> {
         Ok(())
     }
 
-    fn take_text(&mut self, entry: &'run TextEntry) -> Result<(), CssError> {
-        let Some(run) = self.context.node(entry.node)?.text() else {
-            return Ok(());
-        };
+    /// The text of `entry`, `text-transform` applied, white space not yet.
+    fn take_text(&mut self, entry: &'run TextEntry, text: &str) -> Result<(), CssError> {
         if !entry.white_space.preserves_newlines() {
-            self.take_line(entry, run.as_str());
+            self.take_line(entry, text);
             return Ok(());
         }
-        for (index, line) in run.as_str().split('\n').enumerate() {
+        for (index, line) in text.split('\n').enumerate() {
             if index > 0 {
                 self.force_break(entry.node, &entry.setting)?;
             }

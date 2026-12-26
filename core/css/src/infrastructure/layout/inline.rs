@@ -402,6 +402,8 @@ const fn text_entry(styled: &StyledNode, setting: Setting, shared: Rules) -> Ent
         node: styled.node(),
         setting,
         white_space: style.white_space(),
+        transform: style.text_advance().text_transform(),
+        language: styled.language(),
         rules: Rules::of(style),
         shared,
     })
@@ -551,6 +553,7 @@ pub fn own_text_widths<M: TextMeasurer>(
 // ---- fragment emission ----------------------------------------------------
 
 mod breaking;
+mod case;
 mod emit;
 mod entry;
 mod extent;
@@ -564,6 +567,7 @@ mod split;
 mod text_item;
 
 use breaking::{Join, Rules};
+pub use case::transform_text;
 use emit::Emitter;
 use entry::{Entry, TextEntry};
 use extent::Extent;

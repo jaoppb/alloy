@@ -4,7 +4,9 @@ use super::breaking::Rules;
 use super::piece::Piece;
 use super::segment::Setting;
 use crate::domain::computed::inline_style::WhiteSpace;
+use crate::domain::computed::text_advance::TextTransform;
 use crate::domain::dom_snapshot::SnapshotId;
+use crate::domain::language::Language;
 
 pub(super) enum Entry {
     Text(TextEntry),
@@ -24,6 +26,8 @@ pub(super) struct TextEntry {
     pub(super) node: SnapshotId,
     pub(super) setting: Setting,
     pub(super) white_space: WhiteSpace,
+    pub(super) transform: TextTransform,
+    pub(super) language: Option<Language>,
     /// The node's own rules, for breaks inside its text.
     pub(super) rules: Rules,
     /// The rules of the nearest element holding the node and the content

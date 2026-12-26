@@ -27,3 +27,4 @@ mod replaced;
 pub mod block;
 
 pub use block::BlockLayout;
+pub use inline::transform_text;
