@@ -31,6 +31,7 @@ use crate::domain::error::CssError;
 use crate::domain::styled_tree::StyledTree;
 use crate::domain::stylesheet_set::{Origin, StyleSheetSet};
 use crate::infrastructure::cascade::author_rules::{InheritedContext, apply_author_rules};
+use crate::infrastructure::cascade::rule_index::IndexedSheets;
 use crate::infrastructure::parser::parse_stylesheet;
 
 /// The embedded user-agent stylesheet's CSS text (`core/css/assets/ua.css`) —
@@ -75,12 +76,13 @@ impl Default for UaCascade {
 impl CascadeResolver for UaCascade {
     fn resolve(&self, dom: &DomSnapshot, sheets: &StyleSheetSet) -> Result<StyledTree, CssError> {
         let combined = self.combined_with(sheets);
+        let indexed = IndexedSheets::new(&combined);
         let mut contexts = InheritedContexts::new();
         Ok(StyledTree::recompute_in_document_order(
             dom,
             |node_ref, parent| {
                 let inherited = contexts.of_parent(node_ref);
-                let (style, context) = cascade_style(node_ref, parent, inherited, dom, &combined);
+                let (style, context) = cascade_style(node_ref, parent, inherited, dom, &indexed);
                 contexts.record(node_ref, context);
                 style
             },
@@ -125,7 +127,7 @@ fn cascade_style(
     parent: Option<&ComputedStyle>,
     inherited: &InheritedContext,
     dom: &DomSnapshot,
-    sheets: &StyleSheetSet,
+    sheets: &IndexedSheets<'_>,
 ) -> (ComputedStyle, InheritedContext) {
     let base = base_style(node_ref, parent);
     apply_author_rules(base, parent, inherited, node_ref, dom, sheets).into_parts()
@@ -245,7 +247,7 @@ mod tests {
             &InheritedContext::root(),
             node,
             &dom,
-            &UaCascade::new().ua_rules,
+            &IndexedSheets::new(&UaCascade::new().ua_rules),
         );
         cascaded.into_parts().0.display()
     }
