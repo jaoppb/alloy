@@ -197,10 +197,11 @@ impl ShapedRun {
 
 /// What a measurer answers: the runs of a [`TextRun`], in text order.
 ///
-/// There is always at least the first run, whose face is the one a line box
-/// takes its height from: empty text answers one run with no glyphs.
+/// There is always at least the first run, and the text knows the face a line
+/// box takes its height from: empty text answers one run with no glyphs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShapedText {
+    metrics: FaceMetrics,
     first: ShapedRun,
     rest: Vec<ShapedRun>,
 }
@@ -209,6 +210,7 @@ impl ShapedText {
     #[must_use]
     pub const fn new(first: ShapedRun) -> Self {
         Self {
+            metrics: first.metrics(),
             first,
             rest: Vec::new(),
         }
@@ -225,10 +227,19 @@ impl ShapedText {
         core::iter::once(&self.first).chain(&self.rest)
     }
 
-    /// The metrics of the first run's face.
+    /// This text set on lines sized by `metrics`: those of the primary face,
+    /// when the first run had to be set in another. A fallback face never
+    /// makes a line taller.
+    #[must_use]
+    pub fn with_primary_metrics(self, metrics: FaceMetrics) -> Self {
+        Self { metrics, ..self }
+    }
+
+    /// The metrics of the primary face — the first run's, unless said
+    /// otherwise.
     #[must_use]
     pub const fn metrics(&self) -> FaceMetrics {
-        self.first.metrics()
+        self.metrics
     }
 
     /// The natural width of every glyph, saturating.

@@ -14,15 +14,10 @@ use css::{
     EdgeSizes, ElementFontSize, FontContext, IntrinsicSize, LayoutBox, LayoutBoxTree, NaturalSize,
     RootFontSize, StyledNode, StyledTree,
 };
-use graphics::{
-    Au, Color, DisplayListBuilder, FontId, GraphicsError, Point, Px, PxRect, Rect, Size,
-};
+use graphics::{Au, Color, DisplayListBuilder, GraphicsError, Point, Px, PxRect, Rect, Size};
 
 use crate::application::overflow_clip::OverflowClips;
 use crate::application::paint_scopes::PaintScopes;
-
-/// Default font identifier used for text painting in the headless pipeline.
-pub const DEFAULT_FONT: FontId = FontId::new(1);
 
 /// Paints all boxes in document order to the display list builder.
 pub fn paint_box_tree(

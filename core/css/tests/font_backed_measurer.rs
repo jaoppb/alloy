@@ -8,13 +8,11 @@
 use std::sync::Arc;
 
 use css::{ComputedText, FontBackedMeasurer, TextMeasurer, TextRun};
-use graphics::{Au, FontId, SyntheticFontProvider};
-
-const FONT: FontId = FontId::new(1);
+use graphics::{Au, SyntheticFontProvider, TtfParserProvider};
 
 fn measurer() -> FontBackedMeasurer {
     let provider = Arc::new(SyntheticFontProvider::new());
-    FontBackedMeasurer::new(provider, FONT)
+    FontBackedMeasurer::new(provider)
 }
 
 #[test]
@@ -51,9 +49,8 @@ fn an_empty_run_has_zero_width() {
 }
 
 #[test]
-fn measuring_against_an_unregistered_font_is_a_typed_error() {
-    let provider = Arc::new(SyntheticFontProvider::new());
-    let measurer = FontBackedMeasurer::new(provider, FontId::new(99));
+fn a_provider_with_no_face_is_a_typed_error() {
+    let measurer = FontBackedMeasurer::new(Arc::new(TtfParserProvider::new()));
     let size = Au::from_whole_px(16).expect("valid font size");
 
     let outcome = measurer.measure(&TextRun::new("x"), &ComputedText::new(size));

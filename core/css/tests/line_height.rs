@@ -51,9 +51,8 @@ impl Laid {
     }
 
     fn synthetic(body: &str) -> Self {
-        let font = FontId::new(1);
         let provider = Arc::new(SyntheticFontProvider::new());
-        Self::with(FontBackedMeasurer::new(provider, font), body)
+        Self::with(FontBackedMeasurer::new(provider), body)
     }
 
     fn fragments(&self, id: &str) -> Vec<&LayoutBox> {

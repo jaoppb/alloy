@@ -24,7 +24,7 @@ use tracing::trace_span;
 use crate::application::image_sizes::ImageSizes;
 use crate::application::overflow_clip::OverflowClips;
 use crate::application::page_facts::{page_size, scroll_locks, section_targets};
-use crate::application::paint::{DEFAULT_FONT, paint_box_tree};
+use crate::application::paint::paint_box_tree;
 use crate::application::phase::PHASE;
 use crate::application::runtime_font::RuntimeFontProvider;
 use crate::error::AlloyError;
@@ -190,7 +190,7 @@ pub fn render_dom_with_links<F: FontProvider + 'static>(
     // `FontBackedMeasurer` (core/css) still takes a trait object; the `Arc<F>`
     // coerces at this one boundary, so alloy names no `dyn` itself.
     let measured_fonts = Arc::clone(font_provider);
-    let measurer = FontBackedMeasurer::new(measured_fonts, DEFAULT_FONT);
+    let measurer = FontBackedMeasurer::new(measured_fonts);
     render_document(
         dom_tree,
         extra_sheets,
@@ -237,7 +237,7 @@ pub(crate) fn draw_page<F: FontProvider + 'static>(
     // `FontBackedMeasurer` (core/css) still takes a trait object; the `Arc<F>`
     // coerces at this one boundary, so alloy names no `dyn` itself.
     let measured_fonts = Arc::clone(font_provider);
-    let measurer = FontBackedMeasurer::new(measured_fonts, DEFAULT_FONT);
+    let measurer = FontBackedMeasurer::new(measured_fonts);
     draw_document(dom_tree, extra_sheets, images, surface_size, measurer)
 }
 

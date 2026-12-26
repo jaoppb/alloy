@@ -1,35 +1,34 @@
 //! The font provider the running browser uses.
 
 use graphics::{
-    Au, FaceMetrics, FontId, FontProvider, FontSize, GenericFamily, GlyphBitmap, GlyphId,
+    Au, FaceMetrics, FontId, FontProvider, FontRequest, FontSize, GlyphBitmap, GlyphId,
     GraphicsError, Rect, SyntheticFontProvider, SystemFontProvider,
 };
 
-use crate::application::paint::DEFAULT_FONT;
-
-/// A system sans-serif face when the host has one, the deterministic
+/// The installed fonts when the host has a usable one, the deterministic
 /// synthetic font otherwise.
 ///
 /// A closed enum instead of a `dyn FontProvider`: the fallback choice is made
 /// once at startup, and everything downstream stays statically dispatched.
 pub enum RuntimeFontProvider {
-    /// A real face read from the host's font directories.
-    System(SystemFontProvider),
+    /// The faces of the host's font directories.
+    System(Box<SystemFontProvider>),
     /// The deterministic block-glyph fallback.
     Synthetic(SyntheticFontProvider),
 }
 
 impl RuntimeFontProvider {
-    /// Resolves a system sans-serif font, falling back to
-    /// [`SyntheticFontProvider`] (with a warning) if none exists or parses.
+    /// Indexes the installed fonts, falling back to
+    /// [`SyntheticFontProvider`] (with one warning) when there is none to use.
     #[must_use]
     pub fn resolve() -> Self {
-        match SystemFontProvider::resolve(GenericFamily::SansSerif, DEFAULT_FONT) {
-            Ok(system) => Self::System(system),
+        let system = SystemFontProvider::new();
+        match system.face(&FontRequest::default()) {
+            Ok(_) => Self::System(Box::new(system)),
             Err(error) => {
                 tracing::warn!(
                     %error,
-                    "could not resolve system sans-serif font; falling back to synthetic font provider"
+                    "no usable installed font; falling back to the synthetic font provider"
                 );
                 Self::Synthetic(SyntheticFontProvider::new())
             }
@@ -38,6 +37,24 @@ impl RuntimeFontProvider {
 }
 
 impl FontProvider for RuntimeFontProvider {
+    fn face(&self, request: &FontRequest) -> Result<FontId, GraphicsError> {
+        match self {
+            Self::System(provider) => provider.face(request),
+            Self::Synthetic(provider) => provider.face(request),
+        }
+    }
+
+    fn face_for_char(
+        &self,
+        request: &FontRequest,
+        character: char,
+    ) -> Result<FontId, GraphicsError> {
+        match self {
+            Self::System(provider) => provider.face_for_char(request, character),
+            Self::Synthetic(provider) => provider.face_for_char(request, character),
+        }
+    }
+
     fn rasterize(
         &self,
         font: FontId,
@@ -106,27 +123,23 @@ mod tests {
     use super::*;
 
     fn check(provider: &RuntimeFontProvider) {
+        let font = provider.face(&FontRequest::default()).unwrap();
         let glyphs: Vec<GlyphId> = "Ag.j| "
             .chars()
-            .map(|character| provider.glyph_for_char(DEFAULT_FONT, character).unwrap())
+            .map(|character| provider.glyph_for_char(font, character).unwrap())
             .collect();
         let size = FontSize::new(Au::from_raw(16 * graphics::AU_PER_PX));
-        run_glyph_bounds_check(provider, DEFAULT_FONT, size, &glyphs);
+        run_glyph_bounds_check(provider, font, size, &glyphs);
     }
 
     #[test]
     fn the_synthetic_fallback_never_hides_ink() {
-        let synthetic = SyntheticFontProvider::new();
-
-        check(&RuntimeFontProvider::Synthetic(synthetic));
+        check(&RuntimeFontProvider::Synthetic(SyntheticFontProvider::new()));
     }
 
+    /// Where no font is installed this checks the fallback a second time.
     #[test]
-    fn the_system_face_never_hides_ink() {
-        let Ok(system) = SystemFontProvider::resolve(GenericFamily::SansSerif, DEFAULT_FONT) else {
-            return; // no system sans-serif on this machine
-        };
-
-        check(&RuntimeFontProvider::System(system));
+    fn the_resolved_face_never_hides_ink() {
+        check(&RuntimeFontProvider::resolve());
     }
 }

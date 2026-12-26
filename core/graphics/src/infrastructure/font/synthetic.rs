@@ -11,6 +11,7 @@
 use crate::application::FontProvider;
 use crate::domain::error::GraphicsError;
 use crate::domain::font::{FaceMetrics, FontId, FontSize, GlyphBitmap, GlyphId};
+use crate::domain::font_request::FontRequest;
 use crate::domain::geometry::{Point, Rect, Size};
 use crate::domain::unit::{AU_PER_PX, Au};
 use crate::infrastructure::font::window::CellWindow;
@@ -51,6 +52,19 @@ impl SyntheticFontProvider {
 }
 
 impl FontProvider for SyntheticFontProvider {
+    /// Every request is answered by the one face, which has every character.
+    fn face(&self, _request: &FontRequest) -> Result<FontId, GraphicsError> {
+        Ok(FACE)
+    }
+
+    fn face_for_char(
+        &self,
+        _request: &FontRequest,
+        _character: char,
+    ) -> Result<FontId, GraphicsError> {
+        Ok(FACE)
+    }
+
     fn rasterize(
         &self,
         font: FontId,

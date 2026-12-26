@@ -9,9 +9,9 @@
 //!
 //! Object-safe and speaks only this crate's own types — no `ttf-parser` type
 //! crosses this seam, the same discipline [`RenderBackend`](super::RenderBackend)
-//! already holds. Three adapters exist: [`TtfParserProvider`] (real font
-//! files), [`SystemFontProvider`] (resolves `sans-serif` / `serif` /
-//! `monospace` to installed fonts, backed by [`TtfParserProvider`]), and
+//! already holds. Three adapters exist: [`TtfParserProvider`] (registered font
+//! files), [`SystemFontProvider`] (the installed fonts, chosen by family,
+//! weight, slant and character), and
 //! [`SyntheticFontProvider`] (deterministic, no filesystem — the one every
 //! golden and conformance test uses).
 //!
@@ -21,13 +21,30 @@
 
 use crate::domain::error::GraphicsError;
 use crate::domain::font::{FaceMetrics, FontId, FontSize, GlyphBitmap, GlyphId};
+use crate::domain::font_request::FontRequest;
 use crate::domain::geometry::Rect;
 use crate::domain::unit::Au;
 
-/// Resolves a registered [`FontId`] to rasterized glyphs, face metrics, and —
+/// Chooses faces and resolves a [`FontId`] to rasterized glyphs, face metrics, and —
 /// for `core/css`'s real `TextMeasurer` adapter (v0.5 B3) — glyph lookup and
 /// advance width.
 pub trait FontProvider: Send + Sync {
+    /// The face `request` selects: the one text is set in, and whose metrics
+    /// make its line. [`GraphicsError::FontUnavailable`] when there is no face
+    /// at all.
+    fn face(&self, request: &FontRequest) -> Result<FontId, GraphicsError>;
+
+    /// The face to draw `character` with when [`Self::face`] lacks it: the
+    /// first of the request's families that has it, then any face that does.
+    /// The answer of [`Self::face`] when none has it.
+    ///
+    /// A [`FontId`] names the same face for as long as the provider lives.
+    fn face_for_char(
+        &self,
+        request: &FontRequest,
+        character: char,
+    ) -> Result<FontId, GraphicsError>;
+
     /// The coverage mask for `glyph` in `font` at `size`.
     ///
     /// An unmapped glyph (e.g. whitespace) is [`GlyphBitmap::empty`] — `Ok`,

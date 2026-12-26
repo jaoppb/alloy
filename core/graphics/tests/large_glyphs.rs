@@ -16,9 +16,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use graphics::{
-    Au, Color, DisplayList, DisplayListBuilder, FaceMetrics, FontId, FontProvider, FontSize,
-    Framebuffer, GlyphBitmap, GlyphId, GlyphInstance, GlyphRun, GraphicsError, Point, PxRect, Rect,
-    RenderBackend, Size, SoftwareCpuBackend, SurfaceSize, TtfParserProvider,
+    Au, Color, DisplayList, DisplayListBuilder, FaceMetrics, FontId, FontProvider, FontRequest,
+    FontSize, Framebuffer, GlyphBitmap, GlyphId, GlyphInstance, GlyphRun, GraphicsError, Point,
+    PxRect, Rect, RenderBackend, Size, SoftwareCpuBackend, SurfaceSize, TtfParserProvider,
 };
 
 const FONT: FontId = FontId::new(1);
@@ -58,6 +58,18 @@ impl Counting {
 }
 
 impl FontProvider for Counting {
+    fn face(&self, request: &FontRequest) -> Result<FontId, GraphicsError> {
+        self.outlines.face(request)
+    }
+
+    fn face_for_char(
+        &self,
+        request: &FontRequest,
+        character: char,
+    ) -> Result<FontId, GraphicsError> {
+        self.outlines.face_for_char(request, character)
+    }
+
     fn rasterize(
         &self,
         font: FontId,

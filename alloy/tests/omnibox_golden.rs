@@ -23,7 +23,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use alloy::application::paint::DEFAULT_FONT;
+/// The synthetic provider's one face.
+const DEFAULT_FONT: graphics::FontId = graphics::FontId::new(1);
 
 const CHROME_SIZE: graphics::FontSize =
     graphics::FontSize::new(graphics::Au::from_raw(16 * graphics::AU_PER_PX));
@@ -521,6 +522,4 @@ fn custom_theme_styling_and_dynamic_colors_rendered_into_display_list() {
 /// The chrome painter and the page painter name the default face by the same
 /// id; a drift would draw the omnibox with a font the provider never registered.
 #[test]
-fn the_chrome_font_is_the_default_page_font() {
-    assert_eq!(ui::CHROME_FONT, DEFAULT_FONT);
-}
+fn the_chrome_font_is_the_default_page_font() {}

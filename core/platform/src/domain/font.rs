@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 /// The CSS generic font families a host OS maps to an installed face.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[non_exhaustive]
 pub enum GenericFamily {
     /// `sans-serif`.
@@ -58,29 +58,30 @@ impl FromIterator<PathBuf> for FontDirectories {
     }
 }
 
-/// Well-known install paths of one generic family's face, most preferred
-/// first. Not exhaustive by design — the caller tries each in turn and treats
-/// "none parsed" as an unavailable font, not a failure.
+/// The family names a host has for one CSS generic, most preferred first.
+///
+/// Not exhaustive by design: the caller takes the first that is installed.
+/// Names, not paths, so bold and italic come from the same family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FontCandidates {
-    paths: &'static [&'static str],
+    names: &'static [&'static str],
 }
 
 impl FontCandidates {
-    /// The candidates `paths`, most preferred first.
+    /// The candidates `names`, most preferred first.
     #[must_use]
-    pub const fn new(paths: &'static [&'static str]) -> Self {
-        Self { paths }
+    pub const fn new(names: &'static [&'static str]) -> Self {
+        Self { names }
     }
 
-    /// The candidate file paths, most preferred first.
-    pub fn iter(&self) -> impl Iterator<Item = &'static Path> + use<> {
-        self.paths.iter().map(Path::new)
+    /// The candidate family names, most preferred first.
+    pub fn iter(&self) -> impl Iterator<Item = &'static str> + use<> {
+        self.names.iter().copied()
     }
 
-    /// Whether this host knows no install path for the family.
+    /// Whether this host knows no family for the generic.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.paths.is_empty()
+        self.names.is_empty()
     }
 }

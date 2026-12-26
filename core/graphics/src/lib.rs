@@ -74,6 +74,7 @@ pub use domain::{
     display_list::DisplayList,
     error::{CommandRejection, FrameOperation, FrameState, GraphicsError},
     font::{FaceMetrics, FontId, FontSize, GlyphBitmap, GlyphId, GlyphInstance, GlyphRun},
+    font_request::{FaceSlant, FaceWeight, FontRequest, RequestedFamily},
     framebuffer::{BYTES_PER_PIXEL, Framebuffer},
     geometry::{Point, Rect, Size, SurfaceSize},
     image::ImageId,

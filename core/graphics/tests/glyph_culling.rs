@@ -16,9 +16,10 @@ use std::sync::{Arc, Mutex};
 
 use graphics::conformance::run_glyph_bounds_check;
 use graphics::{
-    Au, Color, DisplayListBuilder, FaceMetrics, FontId, FontProvider, FontSize, Framebuffer,
-    GlyphBitmap, GlyphId, GlyphInstance, GlyphRun, GraphicsError, Point, Px, PxRect, Rect,
-    RenderBackend, Size, SoftwareCpuBackend, SurfaceSize, SyntheticFontProvider, TtfParserProvider,
+    Au, Color, DisplayListBuilder, FaceMetrics, FontId, FontProvider, FontRequest, FontSize,
+    Framebuffer, GlyphBitmap, GlyphId, GlyphInstance, GlyphRun, GraphicsError, Point, Px, PxRect,
+    Rect, RenderBackend, Size, SoftwareCpuBackend, SurfaceSize, SyntheticFontProvider,
+    TtfParserProvider,
 };
 
 const FONT: FontId = FontId::new(1);
@@ -53,6 +54,18 @@ impl Counting {
 }
 
 impl FontProvider for Counting {
+    fn face(&self, request: &FontRequest) -> Result<FontId, GraphicsError> {
+        self.inner.face(request)
+    }
+
+    fn face_for_char(
+        &self,
+        request: &FontRequest,
+        character: char,
+    ) -> Result<FontId, GraphicsError> {
+        self.inner.face_for_char(request, character)
+    }
+
     fn rasterize_within(
         &self,
         font: FontId,
@@ -252,6 +265,18 @@ fn bounds_of_an_unregistered_font_are_refused() {
 struct WrongBounds(Option<Rect>);
 
 impl FontProvider for WrongBounds {
+    fn face(&self, request: &FontRequest) -> Result<FontId, GraphicsError> {
+        SyntheticFontProvider::new().face(request)
+    }
+
+    fn face_for_char(
+        &self,
+        request: &FontRequest,
+        character: char,
+    ) -> Result<FontId, GraphicsError> {
+        SyntheticFontProvider::new().face_for_char(request, character)
+    }
+
     fn rasterize_within(
         &self,
         font: FontId,
