@@ -209,7 +209,13 @@ pub mod infrastructure;
 /// longer integers, a negative or percentage line width is refused, and a
 /// percentage `flex-basis` item is measured without its `height`. `PRD-007` §6
 /// carries the migration note.
-pub const PORT_SCHEMA_VERSION: u32 = 28;
+///
+/// `29` adds a variant and changes behaviour (issues #488, #489):
+/// [`PseudoClass::Root`] joins the selector cut, a `var()` substitution never
+/// merges two tokens into one, and `border-block` / `border-inline` set the
+/// style and colour with the width, refusing what `border-top` refuses.
+/// `PRD-007` §6 carries the migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 29;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///
