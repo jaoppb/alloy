@@ -23,7 +23,7 @@ exclude = ["fuzz"]
 # Centralised package metadata. Every crate inherits these with `field.workspace = true`
 # so version, edition and MSRV are declared in exactly one place (roadmap F0, ADR-0006).
 [workspace.package]
-version = "0.1.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.97.1"
 repository = "https://github.com/jaoppb/alloy"

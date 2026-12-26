@@ -39,7 +39,7 @@ checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
 
 [[package]]
 name = "css"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "dom",
  "graphics",
@@ -50,7 +50,7 @@ dependencies = [
 
 [[package]]
 name = "dom"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "html",
  "thiserror",
@@ -75,9 +75,10 @@ dependencies = [
 
 [[package]]
 name = "graphics"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "network",
+ "owned_ttf_parser",
  "platform",
  "thiserror",
  "ttf-parser",
@@ -85,7 +86,7 @@ dependencies = [
 
 [[package]]
 name = "html"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "thiserror",
 ]
@@ -118,7 +119,7 @@ dependencies = [
 
 [[package]]
 name = "network"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "thiserror",
 ]
@@ -130,6 +131,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "owned_ttf_parser"
+version = "0.25.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
+dependencies = [
+ "ttf-parser",
+]
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -137,7 +147,7 @@ checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
 
 [[package]]
 name = "platform"
-version = "0.1.0"
+version = "0.6.0"
 
 [[package]]
 name = "proc-macro2"

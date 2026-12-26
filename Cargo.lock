@@ -44,7 +44,7 @@ dependencies = [
 
 [[package]]
 name = "alloy"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "browser",
  "clap",
@@ -199,7 +199,7 @@ dependencies = [
 
 [[package]]
 name = "browser"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "css",
  "dom",
@@ -519,7 +519,7 @@ checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 
 [[package]]
 name = "css"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "dom",
  "graphics",
@@ -545,7 +545,7 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "devtools"
-version = "0.1.0"
+version = "0.6.0"
 
 [[package]]
 name = "dispatch"
@@ -574,7 +574,7 @@ dependencies = [
 
 [[package]]
 name = "dom"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "criterion",
  "html",
@@ -647,7 +647,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "engine"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "bitflags 2.13.1",
 ]
@@ -670,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "extension"
-version = "0.1.0"
+version = "0.6.0"
 
 [[package]]
 name = "fastrand"
@@ -771,7 +771,7 @@ dependencies = [
 
 [[package]]
 name = "graphics"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "criterion",
  "network",
@@ -812,7 +812,7 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
 name = "html"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "serde_json",
  "thiserror 2.0.17",
@@ -930,7 +930,7 @@ dependencies = [
 
 [[package]]
 name = "js"
-version = "0.1.0"
+version = "0.6.0"
 
 [[package]]
 name = "js-sys"
@@ -1057,7 +1057,7 @@ dependencies = [
 
 [[package]]
 name = "network"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "ring",
  "rustls",
@@ -1471,7 +1471,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "platform"
-version = "0.1.0"
+version = "0.6.0"
 
 [[package]]
 name = "plotters"
@@ -1647,7 +1647,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "region"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "graphics",
 ]
@@ -1672,7 +1672,7 @@ dependencies = [
 
 [[package]]
 name = "rhai-bindings"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "css",
  "dom",
@@ -1688,7 +1688,7 @@ dependencies = [
 
 [[package]]
 name = "rhai-runtime"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "criterion",
  "engine",
@@ -2278,7 +2278,7 @@ checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
 name = "ui"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "graphics",
  "network",
@@ -2544,7 +2544,7 @@ dependencies = [
 
 [[package]]
 name = "window"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "softbuffer",
  "thiserror 2.0.17",
