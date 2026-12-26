@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use graphics::Framebuffer;
 
@@ -13,6 +13,29 @@ use super::image_store::ImageBudgetExceeded;
 /// decided by the pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Digest(u64);
+
+/// Keys every digest of the process. Random, so a page cannot craft pictures
+/// that share a bucket; shared, so a fetch worker's digest means the same to
+/// the store that receives it.
+static HASHER: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+
+/// A decoded picture and its digest.
+///
+/// Building one reads every pixel (about 20 ms for 4096x4096), so it is built
+/// where the picture is decoded, off the thread that runs the browser (#480).
+#[derive(Clone, Debug)]
+pub struct DecodedPicture {
+    digest: Digest,
+    frame: Framebuffer,
+}
+
+impl From<Framebuffer> for DecodedPicture {
+    fn from(frame: Framebuffer) -> Self {
+        let size = frame.size();
+        let digest = Digest(HASHER.hash_one((size.width(), size.height(), frame.as_rgba8())));
+        Self { digest, frame }
+    }
+}
 
 /// One image's hold on a picture in [`SharedFrames`].
 #[derive(Clone, Debug)]
@@ -37,8 +60,6 @@ struct Entry {
 /// with its likely twins, and the bytes they hold.
 #[derive(Clone, Debug, Default)]
 pub(super) struct SharedFrames {
-    // Randomly keyed, so a page cannot craft pictures that share a bucket.
-    hasher: RandomState,
     buckets: HashMap<Digest, Vec<Entry>>,
     bytes: usize,
 }
@@ -48,15 +69,11 @@ impl SharedFrames {
     /// bytes kept afterwards would pass `limit`; then nothing changes.
     pub(super) fn admit(
         &mut self,
-        frame: Framebuffer,
+        picture: DecodedPicture,
         replaced: Option<&SharedFrame>,
         limit: usize,
     ) -> Result<SharedFrame, ImageBudgetExceeded> {
-        let digest = Digest(self.hasher.hash_one((
-            frame.size().width(),
-            frame.size().height(),
-            frame.as_rgba8(),
-        )));
+        let DecodedPicture { digest, frame } = picture;
         let twin = self.twin(digest, &frame);
         let needed = twin.as_ref().map_or_else(|| frame.as_rgba8().len(), |_| 0);
         let freed = replaced.map_or(0, |old| self.freed_by_releasing(old));
@@ -122,5 +139,28 @@ impl SharedFrames {
         if bucket.is_empty() {
             self.buckets.remove(&held.digest);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use graphics::{Color, Framebuffer, SurfaceSize};
+
+    use super::{Digest, SharedFrames};
+
+    fn pixel(color: Color) -> Framebuffer {
+        Framebuffer::filled(SurfaceSize::new(1, 1).expect("a surface"), color).expect("a pixel")
+    }
+
+    #[test]
+    fn pictures_that_share_a_digest_are_told_apart_by_their_pixels() {
+        let red = pixel(Color::rgb(255, 0, 0));
+        let mut frames = SharedFrames::default();
+        frames.hold(Digest(0), Arc::new(red.clone()));
+
+        assert!(frames.twin(Digest(0), &pixel(Color::WHITE)).is_none());
+        assert!(frames.twin(Digest(0), &red).is_some());
     }
 }

@@ -242,3 +242,12 @@ shift. With content or viewport damage in the same cycle, only the full draw at 
   screen.
 
 The wheel movement crosses the loop whole, as a `KeyEvent` does: what its modifiers mean is `core/ui`'s to decide.
+
+## Amendment — 2026-12-26: only back-to-back resizes coalesce (#480)
+
+**Decision.** A resize replaces the previous one only when it is the last entry of the batch. In "resize, click, resize"
+both resizes stay, so the click is hit-tested against the viewport it happened in. This replaces the "last resize wins"
+rule of #318 and of the 2026-10-28 amendment. A batch still costs at most one raster of each layer and one present.
+
+The digest that finds two images with the same pixels is computed on the fetch worker, next to the decoding
+(`browser::DecodedPicture`), so the loop only compares pictures whose digests match.

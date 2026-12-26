@@ -102,23 +102,25 @@ fn clip_of(laid_out: &LayoutBox, overflow: OverflowStyle) -> Option<Rect> {
     }
     let content = laid_out.content();
     let padding = laid_out.padding();
-    let (left, width) = if clips_x {
+    let (left, width) = axis_extent(clips_x.then(|| {
         (
             content.min_x().saturating_sub(padding.left()),
             content.size().width().saturating_add(padding.horizontal()),
         )
-    } else {
-        (Au::ZERO, Au::MAX_EXTENT)
-    };
-    let (top, height) = if clips_y {
+    }));
+    let (top, height) = axis_extent(clips_y.then(|| {
         (
             content.min_y().saturating_sub(padding.top()),
             content.size().height().saturating_add(padding.vertical()),
         )
-    } else {
-        (Au::ZERO, Au::MAX_EXTENT)
-    };
+    }));
     Size::new(width, height).map(|size| Rect::new(Point::new(left, top), size))
+}
+
+/// Where one axis of a clip starts and how long it is: unbounded for an axis
+/// that does not clip.
+fn axis_extent(clipped: Option<(Au, Au)>) -> (Au, Au) {
+    clipped.unwrap_or((Au::ZERO, Au::MAX_EXTENT))
 }
 
 /// Both clips at once.

@@ -62,6 +62,12 @@ impl OmniboxController {
         self.state.reset_to_url(url);
     }
 
+    /// Takes the URL of a page that finished loading, keeping what the user is
+    /// typing.
+    pub fn show_loaded_url(&mut self, url: &Url) {
+        self.state.show_loaded_url(url);
+    }
+
     /// Process resolved input and translate it into a high-level effect.
     pub fn handle_input(&mut self, input: &UiInput) -> UiEffect {
         match input {

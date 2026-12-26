@@ -7,7 +7,7 @@ use std::sync::Arc;
 use css::SnapshotId;
 use graphics::{Color, Framebuffer, GraphicsError, ImageId, ImageProvider, SurfaceSize};
 
-use super::shared_frames::{SharedFrame, SharedFrames};
+use super::shared_frames::{DecodedPicture, SharedFrame, SharedFrames};
 
 /// The [`ImageId`] of the `<img>` at `node`: its node's index. The one place
 /// the key is made — the discoverer requests under it, layout's natural-size
@@ -135,9 +135,13 @@ impl ImageStore {
     ///
     /// [`ImageBudgetExceeded`] when the pixels do not fit in what is left of
     /// the budget; nothing about `id` changes.
-    pub fn insert(&mut self, id: ImageId, frame: Framebuffer) -> Result<(), ImageBudgetExceeded> {
+    pub fn insert(
+        &mut self,
+        id: ImageId,
+        picture: impl Into<DecodedPicture>,
+    ) -> Result<(), ImageBudgetExceeded> {
         let replaced = self.images.get(&id).and_then(StoredImage::shared);
-        let shared = self.frames.admit(frame, replaced, self.budget.0)?;
+        let shared = self.frames.admit(picture.into(), replaced, self.budget.0)?;
         self.images.insert(id, StoredImage::Decoded(shared));
         Ok(())
     }

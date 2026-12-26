@@ -6,9 +6,9 @@ use window::{PhysicalPosition, PointerButton, PumpStatus, WindowEvent};
 use super::window_input::{OrderedInput, WindowInput};
 use crate::application::wheel::Wheel;
 
-/// Only the *last* resize counts and any number of redraw requests cost one
-/// repaint. Clicks, keys and commits are never coalesced: they keep their
-/// arrival order, and a click lands wherever the pointer was at that moment in
+/// Back-to-back resizes count as the last one and any number of redraw requests
+/// cost one repaint. Clicks, keys and commits are never coalesced: they keep
+/// their arrival order, and a click lands wherever the pointer was at that moment in
 /// the batch.
 #[derive(Default)]
 pub(super) struct PumpEvents {

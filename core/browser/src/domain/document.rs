@@ -3,10 +3,12 @@
 
 use css::StyleSheetSet;
 use dom::DomTree;
-use graphics::{Framebuffer, ImageId};
+use graphics::ImageId;
 use network::Url;
 
-use crate::domain::{ImageBudgetExceeded, ImageStore, SubresourceRequest, Subresources};
+use crate::domain::{
+    DecodedPicture, ImageBudgetExceeded, ImageStore, SubresourceRequest, Subresources,
+};
 
 /// A DOM tree, the base URL its relative references resolve against, and the
 /// sheets fetched and images requested for it. A new document starts from none
@@ -96,9 +98,9 @@ impl Document {
     pub fn insert_image(
         &mut self,
         id: ImageId,
-        frame: Framebuffer,
+        picture: DecodedPicture,
     ) -> Result<(), ImageBudgetExceeded> {
-        self.images.insert(id, frame)
+        self.images.insert(id, picture)
     }
 
     /// Records that `id` will never be decoded (issue #83): its `<img>` may

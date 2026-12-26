@@ -28,12 +28,12 @@ pub use application::{
     error_page, parse_author_stylesheet,
 };
 pub use domain::{
-    AxisLock, BrowserEffect, ContextStats, Document, DocumentRequest, DocumentTitle, Effects,
-    FetchFailure, FetchPayload, FetchRequest, FetchResult, ImageBudget, ImageBudgetExceeded,
-    ImageRequest, ImageStore, LayoutReport, LinkTarget, LinkTargets, LoadedDocument, NavigationId,
-    Navigations, PageLayout, RegionError, ScrollLocks, ScrollOffset, ScrollPosition,
-    SectionTargets, StoreSnapshot, StylesheetRequest, SubresourceRequest, Subresources,
-    resolve_link,
+    AxisLock, BrowserEffect, ContextStats, DecodedPicture, Document, DocumentRequest,
+    DocumentTitle, Effects, FetchFailure, FetchPayload, FetchRequest, FetchResult, ImageBudget,
+    ImageBudgetExceeded, ImageRequest, ImageStore, LayoutReport, LinkTarget, LinkTargets,
+    LoadedDocument, NavigationId, Navigations, PageLayout, RegionError, ScrollLocks, ScrollOffset,
+    ScrollPosition, SectionTargets, StoreSnapshot, StylesheetRequest, SubresourceRequest,
+    Subresources, resolve_link,
 };
 pub use domain::{ImageState, image_id_of};
 pub use infrastructure::MarkupDiscoverer;

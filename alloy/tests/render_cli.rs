@@ -69,7 +69,9 @@ fn render_command_fails_on_oversized_dimensions_without_writing_output() {
         .arg(scratch.0.join("page.html"))
         .arg("-o")
         .arg(&output_path)
-        .args(["--width", "100000", "--height", "100000"])
+        // One pixel over the side limit: if the cap breaks, this renders a
+        // small picture and fails here, instead of asking for gigabytes (#480).
+        .args(["--width", "16385", "--height", "1"])
         .output()
         .unwrap();
 

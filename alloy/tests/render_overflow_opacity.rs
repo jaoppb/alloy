@@ -156,15 +156,38 @@ fn the_body_hands_its_overflow_to_the_viewport() {
     assert_eq!(pixel(&frame, 0, 29), RED);
 }
 
+/// A wrapped `<span>`: a clip would keep only one of its lines.
 #[test]
 fn an_inline_box_does_not_clip() {
-    let body = "<span id=a><b id=b>text</b></span>";
-    let style = "#b{position:relative;top:20px}";
+    let body = "<div><span id=a>several words on lines</span></div>";
+    let style = "div{width:60px}";
 
     let plain = render(style, body);
     let styled = render(&format!("{style}#a{{overflow:hidden}}"), body);
 
     assert_eq!(plain.as_rgba8(), styled.as_rgba8());
+}
+
+#[test]
+fn an_inline_flex_item_clips() {
+    let frame = render(
+        "#f{display:flex}#a{width:20px;height:10px;overflow:hidden}\
+         #child{width:100px;height:30px;background:#f00}",
+        "<div id=f><span id=a><div id=child></div></span></div>",
+    );
+
+    assert_eq!(pixel(&frame, 19, 9), RED);
+    assert_eq!(pixel(&frame, 19, 10), WHITE);
+}
+
+#[test]
+fn the_root_hands_its_overflow_to_the_viewport() {
+    let frame = render(
+        "html{height:5px;overflow:hidden}#a{height:30px;background:#f00}",
+        "<div id=a></div>",
+    );
+
+    assert_eq!(pixel(&frame, 0, 29), RED);
 }
 
 /// The link regions of the page.

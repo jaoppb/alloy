@@ -122,7 +122,7 @@ fn a_transparent_group_paints_nothing() {
 fn thousands_of_nested_groups_stay_within_the_budget() {
     let mut builder = DisplayListBuilder::new();
     for _ in 0..5_000 {
-        builder.push_opacity(0.999).unwrap();
+        builder.push_opacity(0.9).unwrap();
         fill(&mut builder, 0.0, 4.0, Color::BLACK);
     }
     for _ in 0..5_000 {
@@ -131,7 +131,28 @@ fn thousands_of_nested_groups_stay_within_the_budget() {
 
     let frame = render_within(LayerBudget::from_bytes(64), &builder.build().unwrap());
 
-    assert_eq!(frame.pixel(0, 0), Some(Color::BLACK));
+    // Four layers fit; every other group fades its draw, and the pile is black
+    // apart from the little white the four let through.
+    let darkness = frame.pixel(0, 0).unwrap();
+    assert_ne!(darkness, Color::BLACK, "no layer was opened");
+}
+
+#[test]
+fn a_closed_group_gives_its_bytes_back_to_the_budget() {
+    let mut builder = DisplayListBuilder::new();
+    for _ in 0..2 {
+        builder.push_opacity(0.2).unwrap();
+        fill(&mut builder, 0.0, 4.0, GREEN);
+        fill(&mut builder, 0.0, 2.0, Color::BLACK);
+        builder.pop_opacity().unwrap();
+    }
+    let list = builder.build().unwrap();
+
+    // One group's backdrop at a time.
+    assert_eq!(
+        render_within(LayerBudget::from_bytes(16), &list),
+        render(&list)
+    );
 }
 
 #[test]

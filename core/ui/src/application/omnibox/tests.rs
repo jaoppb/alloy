@@ -536,3 +536,58 @@ fn ending_the_edit_drops_the_rejected_mark_and_shows_the_page_url() {
     assert!(!controller.state().is_invalid());
     assert!(!controller.is_focused());
 }
+
+fn url(text: &str) -> Url {
+    Url::parse(text).expect("valid url")
+}
+
+#[test]
+fn a_late_load_leaves_an_edited_focused_address_alone() {
+    let mut state = OmniboxState::with_url(url("http://example.com/old"));
+    state.focus();
+    state.insert_text("x");
+    state.mark_invalid();
+    let typed = state.text().into_owned();
+    let cursor = state.cursor_position();
+
+    state.show_loaded_url(&url("http://example.com/new"));
+
+    assert_eq!(state.text(), typed);
+    assert_eq!(state.cursor_position(), cursor);
+    assert!(state.is_focused() && state.is_invalid());
+    state.cancel_editing();
+    assert_eq!(state.text(), "http://example.com/new");
+}
+
+#[test]
+fn a_late_load_keeps_an_address_the_user_emptied() {
+    let mut state = OmniboxState::with_url(url("http://example.com/old"));
+    state.focus();
+    state.select_all();
+    state.delete();
+
+    state.show_loaded_url(&url("http://example.com/new"));
+
+    assert_eq!(state.text(), "");
+}
+
+#[test]
+fn a_late_load_updates_an_untouched_focused_address_and_keeps_it_selected() {
+    let mut state = OmniboxState::with_url(url("http://example.com/old"));
+    state.focus();
+
+    state.show_loaded_url(&url("http://example.com/new"));
+
+    assert_eq!(state.text(), "http://example.com/new");
+    assert!(state.is_focused() && state.is_all_selected());
+}
+
+#[test]
+fn a_load_resets_an_unfocused_address() {
+    let mut state = OmniboxState::with_url(url("http://example.com/old"));
+
+    state.show_loaded_url(&url("http://example.com/new"));
+
+    assert_eq!(state.text(), "http://example.com/new");
+    assert!(!state.is_focused() && !state.is_all_selected());
+}

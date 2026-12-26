@@ -31,10 +31,41 @@ impl ClipStack {
         })
     }
 
+    /// Whether no clip edge crosses the pixels of `columns` × `rows`. The clip
+    /// is one rectangle, so covering two opposite corners covers all between.
+    pub(super) fn leaves_whole(&self, columns: (u32, u32), rows: (u32, u32)) -> bool {
+        let first = self.coverage(columns.0, rows.0);
+        let last = self.coverage(columns.1.saturating_sub(1), rows.1.saturating_sub(1));
+        first == raster::FULL_COVERAGE && last == raster::FULL_COVERAGE
+    }
+
     /// `rect` narrowed by every clip in force, or `None` when nothing survives.
     pub(super) fn clipped(&self, rect: Rect) -> Option<Rect> {
         self.0.last().map_or(Some(rect), |current| {
             current.and_then(|clip| rect.intersection(clip))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ClipStack;
+    use crate::domain::geometry::{Point, Rect, Size};
+    use crate::domain::unit::Au;
+
+    fn au(pixels: i32) -> Au {
+        Au::from_whole_px(pixels).expect("in range")
+    }
+
+    #[test]
+    fn a_clip_leaves_whole_only_what_it_covers_at_both_corners() {
+        let mut clips = ClipStack::default();
+        let size = Size::new(au(10), au(10)).expect("positive");
+        clips.push(Rect::new(Point::new(au(2), au(2)), size));
+
+        assert!(clips.leaves_whole((2, 12), (2, 12)));
+        assert!(!clips.leaves_whole((1, 12), (2, 12)), "cut on the left");
+        assert!(!clips.leaves_whole((2, 13), (2, 12)), "cut on the right");
+        assert!(!clips.leaves_whole((2, 12), (2, 13)), "cut at the bottom");
     }
 }

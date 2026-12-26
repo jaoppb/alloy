@@ -1,15 +1,16 @@
 //! Applying a finished fetch to the context.
 
 use css::MediaQuery;
-use graphics::{Framebuffer, ImageId};
+use graphics::ImageId;
 
 use super::BrowsingContext;
 use crate::application::{
     SubresourceDiscoverer, document_base_url, document_title, error_page, parse_author_stylesheet,
 };
 use crate::domain::{
-    Accepted, BrowserEffect, Document, DocumentTitle, Effects, FetchFailure, FetchPayload,
-    FetchRequest, FetchResult, LoadedDocument, NavigationId, ScrollPosition, Subresources,
+    Accepted, BrowserEffect, DecodedPicture, Document, DocumentTitle, Effects, FetchFailure,
+    FetchPayload, FetchRequest, FetchResult, LoadedDocument, NavigationId, ScrollPosition,
+    Subresources,
 };
 
 impl<D: SubresourceDiscoverer> BrowsingContext<D> {
@@ -30,7 +31,7 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
             }
             FetchPayload::Stylesheet(media, Ok(text)) => self.absorb_stylesheet(&text, &media),
             FetchPayload::Stylesheet(_, Err(failure)) => log_failed("stylesheet", &failure),
-            FetchPayload::Image(id, Ok(frame)) => self.accept_image(id, frame),
+            FetchPayload::Image(id, Ok(picture)) => self.accept_image(id, picture),
             FetchPayload::Image(id, Err(failure)) => self.reject_image(id, &failure),
         }
     }
@@ -106,11 +107,11 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
         Effects::from_iter([self.content_damaged()])
     }
 
-    fn accept_image(&mut self, id: ImageId, frame: Framebuffer) -> Effects {
+    fn accept_image(&mut self, id: ImageId, picture: DecodedPicture) -> Effects {
         let Some(document) = self.document_to_update("image") else {
             return Effects::none();
         };
-        if let Err(refused) = document.insert_image(id, frame) {
+        if let Err(refused) = document.insert_image(id, picture) {
             return self.reject_image(id, &FetchFailure::new(refused.to_string()));
         }
         self.stats.record(Accepted::Image);

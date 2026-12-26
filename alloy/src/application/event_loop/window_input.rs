@@ -17,8 +17,9 @@ pub enum OrderedInput {
     Scroll(Wheel),
 }
 
-/// The inputs of one cycle in arrival order. Only the resize coalesces: the
-/// last one wins, at its own place in the order.
+/// The inputs of one cycle in arrival order. Only resizes with nothing between
+/// them coalesce, so that every other input meets the viewport it happened in
+/// (#480).
 #[derive(Default)]
 pub struct WindowInput {
     ordered: Vec<OrderedInput>,
@@ -31,7 +32,7 @@ impl WindowInput {
 
     pub(super) fn resize(&mut self, viewport: SurfaceSize) {
         self.ordered
-            .retain(|input| !matches!(input, OrderedInput::Resized(_)));
+            .pop_if(|input| matches!(input, OrderedInput::Resized(_)));
         self.push(OrderedInput::Resized(viewport));
     }
 }
