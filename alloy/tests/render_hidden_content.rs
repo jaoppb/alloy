@@ -6,20 +6,17 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use alloy::{DEFAULT_FONT_SIZE, RenderOptions, render_dom_with_links, render_html_to_png};
+use alloy::{RenderOptions, render_dom_with_links, render_html_to_png};
 use browser::{
     ImageStore, LinkTargets, MarkupDiscoverer, SubresourceDiscoverer, SubresourceRequest,
 };
 use css::{StyleSheetSet, snapshot};
 use graphics::golden::assert_matches_golden;
 use graphics::{
-    Color, FontId, Framebuffer, SoftwareCpuBackend, SurfaceSize, SyntheticFontProvider, decode_png,
+    Color, Framebuffer, SoftwareCpuBackend, SurfaceSize, SyntheticFontProvider, decode_png,
 };
 
 const RED: Color = Color::rgb(0xFF, 0, 0);
-/// The font id the pipeline registers its face under.
-const DEFAULT_FONT: FontId = FontId::new(1);
-
 fn render(body: &str) -> Vec<u8> {
     let markup = format!("<!doctype html><html><body>{body}</body></html>");
     render_html_to_png(&markup, &RenderOptions::new(160, 120)).expect("render succeeds")
@@ -86,7 +83,7 @@ fn render_with_links(body: &str) -> (Framebuffer, LinkTargets) {
                 .unwrap();
         }
     }
-    let fonts = Arc::new(SyntheticFontProvider::new().with_size(DEFAULT_FONT, DEFAULT_FONT_SIZE));
+    let fonts = Arc::new(SyntheticFontProvider::new());
     let mut backend = SoftwareCpuBackend::with_font_provider(Arc::clone(&fonts));
     render_dom_with_links(
         &tree,

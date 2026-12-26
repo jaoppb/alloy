@@ -5,7 +5,7 @@
 //! none is gated by a feature — they compile under `--no-default-features` too,
 //! so the `no-script` build has a swappable adapter to point at.
 
-use graphics::{Au, FaceMetrics, FontId, GlyphId, Point, Rect, Size};
+use graphics::{Au, FaceMetrics, FontId, FontSize, GlyphId, Point, Rect, Size};
 
 use crate::application::ports::{CascadeResolver, LayoutEngine, TextMeasurer};
 use crate::domain::color::CssColor;
@@ -104,12 +104,13 @@ impl MockTextMeasurer {
 }
 
 impl TextMeasurer for MockTextMeasurer {
-    fn measure(&self, run: &TextRun, _style: &ComputedText) -> Result<ShapedText, CssError> {
+    fn measure(&self, run: &TextRun, style: &ComputedText) -> Result<ShapedText, CssError> {
         let glyph = (!run.is_empty())
             .then(|| ShapedGlyph::new(GlyphId::new(1), Self::ADVANCE, 0..run.as_str().len()));
         let metrics = FaceMetrics::new(Self::ASCENT, Au::ZERO, Au::ZERO);
         Ok(ShapedText::new(ShapedRun::new(
             FontId::new(1),
+            FontSize::new(style.font_size()),
             metrics,
             glyph,
         )))

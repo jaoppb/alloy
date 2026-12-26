@@ -5,8 +5,8 @@
 //! (ADR-0010) without third-party GUI dependencies.
 
 use graphics::{
-    Au, Color, DisplayListBuilder, FaceMetrics, FontId, FontProvider, GlyphId, GlyphInstance,
-    GlyphRun, GraphicsError, Point, Px, PxRect, Rect, Size,
+    AU_PER_PX, Au, Color, DisplayListBuilder, FaceMetrics, FontId, FontProvider, FontSize, GlyphId,
+    GlyphInstance, GlyphRun, GraphicsError, Point, Px, PxRect, Rect, Size,
 };
 
 use crate::domain::omnibox::OmniboxState;
@@ -17,6 +17,9 @@ use crate::domain::theme::{ChromeHeight, OmniboxTheme};
 /// The id the default face is registered under in the font provider; `alloy`'s
 /// page painter uses the same id (`DEFAULT_FONT`), pinned equal by a test there.
 pub const CHROME_FONT: FontId = FontId::new(1);
+
+/// The size the chrome text is set at: 16px.
+const CHROME_SIZE: FontSize = FontSize::new(Au::from_raw(16 * AU_PER_PX));
 
 /// What marks a rejected address besides the colour of its ring.
 const REJECTED_MARK: &str = "!";
@@ -159,7 +162,7 @@ impl<'a, F: FontProvider> OmniboxPainter<'a, F> {
         bounds: Rect,
         builder: &mut DisplayListBuilder,
     ) -> Result<(), GraphicsError> {
-        let metrics = self.font_provider.metrics(self.font)?;
+        let metrics = self.font_provider.metrics(self.font, CHROME_SIZE)?;
         let baseline_y = calculate_baseline_y(bounds, metrics);
         let start_x = bounds.min_x().saturating_add(self.theme.text_padding_x());
         self.paint_text(state, start_x, baseline_y, builder)?;
@@ -193,7 +196,12 @@ impl<'a, F: FontProvider> OmniboxPainter<'a, F> {
         if run.is_empty() {
             return Ok(());
         }
-        builder.draw_text(run, self.theme.invalid_border_color(), self.font)
+        builder.draw_text(
+            run,
+            self.theme.invalid_border_color(),
+            self.font,
+            CHROME_SIZE,
+        )
     }
 
     /// The part of the box, inside its ring, that the mark takes; `None` when
@@ -227,7 +235,7 @@ impl<'a, F: FontProvider> OmniboxPainter<'a, F> {
         if run.is_empty() {
             return Ok(());
         }
-        builder.draw_text(run, self.theme.text_color(), self.font)
+        builder.draw_text(run, self.theme.text_color(), self.font, CHROME_SIZE)
     }
 
     fn build_glyph_run(
@@ -255,7 +263,7 @@ impl<'a, F: FontProvider> OmniboxPainter<'a, F> {
         if glyph != GlyphId::NOTDEF {
             run.push(GlyphInstance::new(glyph, Point::new(pen_x, baseline_y)));
         }
-        let advance = self.font_provider.advance(self.font, glyph)?;
+        let advance = self.font_provider.advance(self.font, glyph, CHROME_SIZE)?;
         Ok(pen_x.saturating_add(advance))
     }
 
@@ -394,7 +402,7 @@ fn advance_for_char<F: FontProvider>(
     character: char,
 ) -> Result<Au, GraphicsError> {
     let glyph = font_provider.glyph_for_char(font, character)?;
-    font_provider.advance(font, glyph)
+    font_provider.advance(font, glyph, CHROME_SIZE)
 }
 
 const fn inset_rect(rect: Rect, inset: Au) -> Option<Rect> {

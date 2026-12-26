@@ -8,7 +8,7 @@
 
 use core::ops::Range;
 
-use graphics::{Au, FaceMetrics, FontId, GlyphId};
+use graphics::{Au, FaceMetrics, FontId, FontSize, GlyphId};
 
 use crate::domain::computed::font::FontFamilyList;
 use crate::domain::computed::text_advance::font_style::FontStyle;
@@ -148,10 +148,12 @@ impl ShapedGlyph {
     }
 }
 
-/// Consecutive glyphs of one face, with that face's vertical metrics.
+/// Consecutive glyphs of one face at one size, with that face's vertical
+/// metrics.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShapedRun {
     font: FontId,
+    size: FontSize,
     metrics: FaceMetrics,
     glyphs: Vec<ShapedGlyph>,
 }
@@ -160,11 +162,13 @@ impl ShapedRun {
     #[must_use]
     pub fn new(
         font: FontId,
+        size: FontSize,
         metrics: FaceMetrics,
         glyphs: impl IntoIterator<Item = ShapedGlyph>,
     ) -> Self {
         Self {
             font,
+            size,
             metrics,
             glyphs: glyphs.into_iter().collect(),
         }
@@ -173,6 +177,12 @@ impl ShapedRun {
     #[must_use]
     pub const fn font(&self) -> FontId {
         self.font
+    }
+
+    /// The size the run was measured at, which it is painted at.
+    #[must_use]
+    pub const fn size(&self) -> FontSize {
+        self.size
     }
 
     #[must_use]

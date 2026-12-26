@@ -8,9 +8,8 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
-use alloy::application::paint::DEFAULT_FONT;
 use alloy::infrastructure::{SleepPause, ThreadFetchExecutor};
-use alloy::{BrowserApp, BrowserServices, DEFAULT_FONT_SIZE, software_compositor};
+use alloy::{BrowserApp, BrowserServices, software_compositor};
 use graphics::SyntheticFontProvider;
 use network::{AllowAllPolicy, MockTransport, Url};
 use tracing::span::Attributes;
@@ -38,7 +37,7 @@ fn a_loaded_page_reports_a_span_for_every_phase() {
     let phases = PhaseNames::default();
     tracing::subscriber::set_global_default(tracing_subscriber::registry().with(phases.clone()))
         .unwrap();
-    let fonts = Arc::new(SyntheticFontProvider::new().with_size(DEFAULT_FONT, DEFAULT_FONT_SIZE));
+    let fonts = Arc::new(SyntheticFontProvider::new());
     let compositor = software_compositor(&fonts);
     // The mock answers nothing: the error page is still a document to lay out and paint.
     let (executor, inbox) =

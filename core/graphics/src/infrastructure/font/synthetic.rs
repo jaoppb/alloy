@@ -2,17 +2,15 @@
 //! and conformance test uses.
 //!
 //! No filesystem, no real glyph shapes: every glyph a registered font can
-//! produce is the same fixed-size filled block, sized as an exact integer
-//! fraction of the registered size — the same technique
+//! produce is the same filled block, sized as an exact integer
+//! fraction of the size asked for — the same technique
 //! [`crate::MonospaceMetrics`]'s `core/css` counterpart uses, so both halves of
 //! a golden agree on what "deterministic" means. Bit-identical on every OS,
 //! which is the entire point (`ADR-0016`).
 
-use std::collections::BTreeMap;
-
 use crate::application::FontProvider;
 use crate::domain::error::GraphicsError;
-use crate::domain::font::{FaceMetrics, FontId, GlyphBitmap, GlyphId};
+use crate::domain::font::{FaceMetrics, FontId, FontSize, GlyphBitmap, GlyphId};
 use crate::domain::geometry::{Point, Rect, Size};
 use crate::domain::unit::{AU_PER_PX, Au};
 
@@ -30,36 +28,36 @@ const ASCENT_DENOMINATOR: i32 = 5;
 const DESCENT_NUMERATOR: i32 = 1;
 const DESCENT_DENOMINATOR: i32 = 5;
 
-/// A deterministic, filesystem-free [`FontProvider`].
-#[derive(Clone, Debug, Default)]
-pub struct SyntheticFontProvider {
-    sizes: BTreeMap<FontId, Au>,
-}
+/// The one face [`SyntheticFontProvider`] has.
+const FACE: FontId = FontId::new(1);
+
+/// A deterministic, filesystem-free [`FontProvider`]: one face, at any size.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SyntheticFontProvider;
 
 impl SyntheticFontProvider {
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub const fn new() -> Self {
+        Self
     }
 
-    /// Registers `id` to render at `size`.
-    #[must_use]
-    pub fn with_size(mut self, id: FontId, size: Au) -> Self {
-        self.sizes.insert(id, size);
-        self
-    }
-
-    fn size_of(&self, font: FontId) -> Result<Au, GraphicsError> {
-        self.sizes
-            .get(&font)
-            .copied()
-            .ok_or(GraphicsError::FontUnavailable { font })
+    fn known(font: FontId) -> Result<(), GraphicsError> {
+        if font == FACE {
+            return Ok(());
+        }
+        Err(GraphicsError::FontUnavailable { font })
     }
 }
 
 impl FontProvider for SyntheticFontProvider {
-    fn rasterize(&self, font: FontId, glyph: GlyphId) -> Result<GlyphBitmap, GraphicsError> {
-        let Some(block) = block(self.size_of(font)?, glyph) else {
+    fn rasterize(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+    ) -> Result<GlyphBitmap, GraphicsError> {
+        Self::known(font)?;
+        let Some(block) = block(size.au(), glyph) else {
             return Ok(GlyphBitmap::empty());
         };
         let cell_count = usize::try_from(block.width)
@@ -72,19 +70,25 @@ impl FontProvider for SyntheticFontProvider {
             .ok_or(GraphicsError::FontUnavailable { font })
     }
 
-    fn glyph_bounds(&self, font: FontId, glyph: GlyphId) -> Result<Option<Rect>, GraphicsError> {
-        Ok(block(self.size_of(font)?, glyph).and_then(Block::bounds))
+    fn glyph_bounds(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+    ) -> Result<Option<Rect>, GraphicsError> {
+        Self::known(font)?;
+        Ok(block(size.au(), glyph).and_then(Block::bounds))
     }
 
-    fn metrics(&self, font: FontId) -> Result<FaceMetrics, GraphicsError> {
-        let size = self.size_of(font)?;
-        let ascent = fraction_au(size, ASCENT_NUMERATOR, ASCENT_DENOMINATOR);
-        let descent = fraction_au(size, DESCENT_NUMERATOR, DESCENT_DENOMINATOR);
+    fn metrics(&self, font: FontId, size: FontSize) -> Result<FaceMetrics, GraphicsError> {
+        Self::known(font)?;
+        let ascent = fraction_au(size.au(), ASCENT_NUMERATOR, ASCENT_DENOMINATOR);
+        let descent = fraction_au(size.au(), DESCENT_NUMERATOR, DESCENT_DENOMINATOR);
         Ok(FaceMetrics::new(ascent, descent, Au::ZERO))
     }
 
     fn glyph_for_char(&self, font: FontId, character: char) -> Result<GlyphId, GraphicsError> {
-        self.size_of(font)?;
+        Self::known(font)?;
         if character.is_whitespace() {
             return Ok(GlyphId::NOTDEF);
         }
@@ -94,10 +98,10 @@ impl FontProvider for SyntheticFontProvider {
     /// Every glyph — including the whitespace stand-in [`GlyphId::NOTDEF`] —
     /// advances by the same fixed block width. Monospaced by construction,
     /// which is exactly what makes this provider deterministic.
-    fn advance(&self, font: FontId, _glyph: GlyphId) -> Result<Au, GraphicsError> {
-        let size = self.size_of(font)?;
+    fn advance(&self, font: FontId, _glyph: GlyphId, size: FontSize) -> Result<Au, GraphicsError> {
+        Self::known(font)?;
         Ok(fraction_au(
-            size,
+            size.au(),
             BLOCK_WIDTH_NUMERATOR,
             BLOCK_WIDTH_DENOMINATOR,
         ))

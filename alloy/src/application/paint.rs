@@ -386,7 +386,7 @@ fn paint_text(
     let content = laid_out.content();
     for run in text.runs() {
         let glyphs = run.glyphs().translated(content.min_x(), content.min_y());
-        builder.draw_text(glyphs, color, run.font())?;
+        builder.draw_text(glyphs, color, run.font(), run.size())?;
     }
     Ok(())
 }

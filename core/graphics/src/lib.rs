@@ -73,7 +73,7 @@ pub use domain::{
     command_kind::CommandKind,
     display_list::DisplayList,
     error::{CommandRejection, FrameOperation, FrameState, GraphicsError},
-    font::{FaceMetrics, FontId, GlyphBitmap, GlyphId, GlyphInstance, GlyphRun},
+    font::{FaceMetrics, FontId, FontSize, GlyphBitmap, GlyphId, GlyphInstance, GlyphRun},
     framebuffer::{BYTES_PER_PIXEL, Framebuffer},
     geometry::{Point, Rect, Size, SurfaceSize},
     image::ImageId,

@@ -1,7 +1,7 @@
 //! [`Spacing`] — `letter-spacing` and `word-spacing` added to the natural
 //! advances of shaped text, giving each glyph its place in its piece.
 
-use graphics::{Au, FontId, GlyphId};
+use graphics::{Au, FontId, FontSize, GlyphId};
 
 use super::cluster::extends_cluster;
 use super::piece::PieceGlyph;
@@ -44,16 +44,19 @@ impl Spacing {
         };
         let mut glyphs = shaped
             .runs()
-            .flat_map(|run| run.glyphs().map(move |glyph| (run.font(), glyph)))
+            .flat_map(|run| {
+                let face = (run.font(), run.size());
+                run.glyphs().map(move |glyph| (face, glyph))
+            })
             .peekable();
         let mut base = None;
-        while let Some((font, glyph)) = glyphs.next() {
+        while let Some((face, glyph)) = glyphs.next() {
             let character = first_character(text, glyph);
             if base.is_none() {
                 base = Some(character);
                 spaced.width = spaced.width.saturating_add(before);
             }
-            spaced.push(font, glyph);
+            spaced.push(face, glyph);
             let continues = glyphs
                 .peek()
                 .is_some_and(|(_, next)| extends_cluster(character, first_character(text, next)));
@@ -78,9 +81,9 @@ impl Spacing {
 }
 
 impl Spaced {
-    fn push(&mut self, font: FontId, glyph: &ShapedGlyph) {
+    fn push(&mut self, face: (FontId, FontSize), glyph: &ShapedGlyph) {
         if glyph.glyph() != GlyphId::NOTDEF {
-            let placed = PieceGlyph::new(font, glyph.glyph(), self.width, self.no_break_spaces);
+            let placed = PieceGlyph::new(face, glyph.glyph(), self.width, self.no_break_spaces);
             self.glyphs.push(placed);
         }
         self.width = self.width.saturating_add(glyph.advance());

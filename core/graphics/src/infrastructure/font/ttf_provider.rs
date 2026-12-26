@@ -30,7 +30,7 @@ use ttf_parser::{Face, GlyphId as TtfGlyphId, OutlineBuilder};
 
 use crate::application::FontProvider;
 use crate::domain::error::GraphicsError;
-use crate::domain::font::{FaceMetrics, FontId, GlyphBitmap, GlyphId};
+use crate::domain::font::{FaceMetrics, FontId, FontSize, GlyphBitmap, GlyphId};
 use crate::domain::geometry::{Point, Rect, Size};
 use crate::domain::unit::Au;
 use crate::infrastructure::font::glyph_cache::GlyphCache;
@@ -69,16 +69,10 @@ const fn f32_to_pixels(value: f32) -> u32 {
     value as u32
 }
 
-/// One registered face, parsed, and the size it was registered at.
-struct RegisteredFace {
-    face: OwnedFace,
-    size: Au,
-}
-
 /// A [`FontProvider`] over real, `ttf-parser`-parsed font files.
 #[derive(Default)]
 pub struct TtfParserProvider {
-    faces: BTreeMap<FontId, RegisteredFace>,
+    faces: BTreeMap<FontId, OwnedFace>,
     glyphs: Mutex<GlyphCache>,
 }
 
@@ -97,13 +91,12 @@ impl TtfParserProvider {
         Self::default()
     }
 
-    /// Registers `data` (a whole font-file's bytes) under `id`, to be
-    /// rasterized at `size`. Refuses `data` `ttf-parser` cannot parse, rather
+    /// Registers `data` (a whole font-file's bytes) under `id`. Refuses `data` `ttf-parser` cannot parse, rather
     /// than deferring the failure to the first `rasterize` call.
-    pub fn with_face(mut self, id: FontId, data: Vec<u8>, size: Au) -> Result<Self, GraphicsError> {
+    pub fn with_face(mut self, id: FontId, data: Vec<u8>) -> Result<Self, GraphicsError> {
         let face = OwnedFace::from_vec(data, 0)
             .map_err(|_parse_error| GraphicsError::FontUnavailable { font: id })?;
-        self.faces.insert(id, RegisteredFace { face, size });
+        self.faces.insert(id, face);
         // `id` may have named another face, whose bitmaps must not survive it.
         self.cache().clear();
         Ok(self)
@@ -116,12 +109,11 @@ impl TtfParserProvider {
         self.cache().rasterized()
     }
 
-    fn face_for(&self, id: FontId) -> Result<(&Face<'_>, Au), GraphicsError> {
-        let registered = self
-            .faces
+    fn face_for(&self, id: FontId) -> Result<&Face<'_>, GraphicsError> {
+        self.faces
             .get(&id)
-            .ok_or(GraphicsError::FontUnavailable { font: id })?;
-        Ok((registered.face.as_face_ref(), registered.size))
+            .map(AsFaceRef::as_face_ref)
+            .ok_or(GraphicsError::FontUnavailable { font: id })
     }
 
     /// The glyph cache. A panic elsewhere cannot leave it wrong enough to
@@ -132,40 +124,50 @@ impl TtfParserProvider {
 }
 
 impl FontProvider for TtfParserProvider {
-    fn rasterize(&self, font: FontId, glyph: GlyphId) -> Result<GlyphBitmap, GraphicsError> {
-        let cached = self.cache().get(font, glyph);
+    fn rasterize(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+    ) -> Result<GlyphBitmap, GraphicsError> {
+        let key = (font, size, glyph);
+        let cached = self.cache().get(key);
         if let Some(bitmap) = cached {
             return Ok(bitmap);
         }
-        let (face, size) = self.face_for(font)?;
-        let bitmap = rasterize_glyph(face, glyph, size);
-        self.cache().insert(font, glyph, &bitmap);
+        let face = self.face_for(font)?;
+        let bitmap = rasterize_glyph(face, glyph, size.au());
+        self.cache().insert(key, &bitmap);
         Ok(bitmap)
     }
 
-    fn glyph_bounds(&self, font: FontId, glyph: GlyphId) -> Result<Option<Rect>, GraphicsError> {
-        let (face, size) = self.face_for(font)?;
-        Ok(self.cache().bounds_or_measure(font, glyph, || {
-            glyph_placement(face, glyph, size).and_then(Placement::bounds)
+    fn glyph_bounds(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+    ) -> Result<Option<Rect>, GraphicsError> {
+        let face = self.face_for(font)?;
+        Ok(self.cache().bounds_or_measure((font, size, glyph), || {
+            glyph_placement(face, glyph, size.au()).and_then(Placement::bounds)
         }))
     }
 
-    fn metrics(&self, font: FontId) -> Result<FaceMetrics, GraphicsError> {
-        let (face, size) = self.face_for(font)?;
-        Ok(face_metrics(face, size))
+    fn metrics(&self, font: FontId, size: FontSize) -> Result<FaceMetrics, GraphicsError> {
+        Ok(face_metrics(self.face_for(font)?, size.au()))
     }
 
     fn glyph_for_char(&self, font: FontId, character: char) -> Result<GlyphId, GraphicsError> {
-        let (face, _size) = self.face_for(font)?;
-        let mapped = face
+        let mapped = self
+            .face_for(font)?
             .glyph_index(character)
             .map_or(GlyphId::NOTDEF, |ttf_id| GlyphId::new(ttf_id.0));
         Ok(mapped)
     }
 
-    fn advance(&self, font: FontId, glyph: GlyphId) -> Result<Au, GraphicsError> {
-        let (face, size) = self.face_for(font)?;
-        let Some(scale) = units_per_em_scale(face, size) else {
+    fn advance(&self, font: FontId, glyph: GlyphId, size: FontSize) -> Result<Au, GraphicsError> {
+        let face = self.face_for(font)?;
+        let Some(scale) = units_per_em_scale(face, size.au()) else {
             return Ok(Au::ZERO);
         };
         let ttf_id = TtfGlyphId(glyph.get());
@@ -205,6 +207,9 @@ fn rasterize_glyph(face: &Face<'_>, glyph: GlyphId, size: Au) -> GlyphBitmap {
         return GlyphBitmap::empty();
     };
     let mut collector = OutlineCollector::new();
+    if size.is_zero() {
+        return GlyphBitmap::empty();
+    }
     let ttf_id = TtfGlyphId(glyph.get());
     let Some(bbox) = face.outline_glyph(ttf_id, &mut collector) else {
         return GlyphBitmap::empty();

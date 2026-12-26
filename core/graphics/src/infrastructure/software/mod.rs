@@ -47,7 +47,7 @@ use crate::domain::color::{Color, Opacity};
 use crate::domain::command::DisplayCommand;
 use crate::domain::display_list::DisplayList;
 use crate::domain::error::{FrameOperation, FrameState, GraphicsError};
-use crate::domain::font::{FontId, GlyphBitmap, GlyphId, GlyphRun};
+use crate::domain::font::{FontId, FontSize, GlyphBitmap, GlyphRun};
 use crate::domain::framebuffer::Framebuffer;
 use crate::domain::geometry::{Point, Rect, Size, SurfaceSize};
 use crate::domain::image::ImageId;
@@ -161,7 +161,8 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
                 glyphs,
                 color,
                 font,
-            } => self.draw_text(glyphs, *color, *font),
+                size,
+            } => self.draw_text(glyphs, *color, (*font, *size)),
             DisplayCommand::DrawImage {
                 image,
                 source,
@@ -229,13 +230,16 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
         &mut self,
         glyphs: &GlyphRun,
         color: Color,
-        font: FontId,
+        (font, size): (FontId, FontSize),
     ) -> Result<(), GraphicsError> {
         for instance in glyphs {
-            if !self.is_visible(font, instance.glyph(), instance.position())? {
+            let Some(bounds) = self.fonts.glyph_bounds(font, instance.glyph(), size)? else {
+                continue;
+            };
+            if !self.is_visible(bounds, instance.position()) {
                 continue;
             }
-            let bitmap = self.fonts.rasterize(font, instance.glyph())?;
+            let bitmap = self.fonts.rasterize(font, instance.glyph(), size)?;
             if bitmap.is_empty() {
                 continue;
             }
@@ -248,15 +252,11 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
     /// clips — answered from its bounds, so a hidden glyph is never rasterized
     /// (#436). The same intersection [`Self::blit_glyph`] applies, so skipping
     /// changes no pixel.
-    fn is_visible(&self, font: FontId, glyph: GlyphId, pen: Point) -> Result<bool, GraphicsError> {
-        let Some(bounds) = self.fonts.glyph_bounds(font, glyph)? else {
-            return Ok(false);
-        };
+    fn is_visible(&self, bounds: Rect, pen: Point) -> bool {
         let origin = pen.translated(bounds.min_x(), bounds.min_y());
-        Ok(self
-            .clips
+        self.clips
             .clipped(Rect::new(origin, bounds.size()))
-            .is_some())
+            .is_some()
     }
 
     /// Blits one already-rasterized glyph at `pen` (its baseline position),

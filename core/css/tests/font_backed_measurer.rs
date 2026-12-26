@@ -10,17 +10,17 @@ use std::sync::Arc;
 use css::{ComputedText, FontBackedMeasurer, TextMeasurer, TextRun};
 use graphics::{Au, FontId, SyntheticFontProvider};
 
-const FONT: FontId = FontId::new(7);
+const FONT: FontId = FontId::new(1);
 
-fn measurer(size: Au) -> FontBackedMeasurer {
-    let provider = Arc::new(SyntheticFontProvider::new().with_size(FONT, size));
+fn measurer() -> FontBackedMeasurer {
+    let provider = Arc::new(SyntheticFontProvider::new());
     FontBackedMeasurer::new(provider, FONT)
 }
 
 #[test]
 fn a_longer_run_measures_wider() {
     let size = Au::from_whole_px(16).expect("valid font size");
-    let measurer = measurer(size);
+    let measurer = measurer();
     let style = ComputedText::new(size);
 
     let short = measurer
@@ -36,7 +36,7 @@ fn a_longer_run_measures_wider() {
 #[test]
 fn an_empty_run_has_zero_width() {
     let size = Au::from_whole_px(16).expect("valid font size");
-    let measurer = measurer(size);
+    let measurer = measurer();
     let style = ComputedText::new(size);
 
     let metrics = measurer

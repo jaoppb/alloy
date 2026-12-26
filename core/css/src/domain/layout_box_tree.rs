@@ -6,7 +6,7 @@
 //! [`crate::ViewportConstraints`] produce a byte-identical tree on every
 //! platform (`PRD-007:79-80`, `:100`).
 
-use graphics::{Au, FontId, GlyphRun, Point, Rect, Size};
+use graphics::{Au, FontId, FontSize, GlyphRun, Point, Rect, Size};
 
 use crate::domain::computed::intrinsic::IntrinsicSize;
 use crate::domain::dom_snapshot::{ChildIds, SnapshotId};
@@ -78,18 +78,25 @@ impl EdgeSizes {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PlacedRun {
     font: FontId,
+    size: FontSize,
     glyphs: GlyphRun,
 }
 
 impl PlacedRun {
     #[must_use]
-    pub const fn new(font: FontId, glyphs: GlyphRun) -> Self {
-        Self { font, glyphs }
+    pub const fn new(font: FontId, size: FontSize, glyphs: GlyphRun) -> Self {
+        Self { font, size, glyphs }
     }
 
     #[must_use]
     pub const fn font(&self) -> FontId {
         self.font
+    }
+
+    /// The size the glyphs were measured at.
+    #[must_use]
+    pub const fn size(&self) -> FontSize {
+        self.size
     }
 
     #[must_use]
@@ -107,6 +114,7 @@ impl PlacedRun {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct FragmentText {
     text: String,
+    baseline: Au,
     runs: Vec<PlacedRun>,
 }
 
@@ -116,6 +124,7 @@ impl FragmentText {
     pub const fn new(text: String) -> Self {
         Self {
             text,
+            baseline: Au::ZERO,
             runs: Vec::new(),
         }
     }
@@ -127,6 +136,19 @@ impl FragmentText {
             runs: runs.into_iter().collect(),
             ..self
         }
+    }
+
+    /// This text with its baseline `baseline` below the fragment's content
+    /// top — which a fragment of spaces has no glyph to tell.
+    #[must_use]
+    pub fn with_baseline(self, baseline: Au) -> Self {
+        Self { baseline, ..self }
+    }
+
+    /// How far below the fragment's content top the baseline is.
+    #[must_use]
+    pub const fn baseline(&self) -> Au {
+        self.baseline
     }
 
     #[must_use]

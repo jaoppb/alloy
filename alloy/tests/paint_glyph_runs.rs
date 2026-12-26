@@ -9,7 +9,7 @@ use css::{
     ShapedText, TextMeasurer, TextRun, UaCascade, ViewportConstraints, collect_style_sheets,
     snapshot,
 };
-use graphics::{Au, DisplayCommand, DisplayListBuilder, FaceMetrics, FontId, GlyphId};
+use graphics::{Au, DisplayCommand, DisplayListBuilder, FaceMetrics, FontId, FontSize, GlyphId};
 
 const fn au(pixels: i32) -> Au {
     match Au::from_whole_px(pixels) {
@@ -22,15 +22,17 @@ const fn au(pixels: i32) -> Au {
 struct TwoFaces;
 
 impl TextMeasurer for TwoFaces {
-    fn measure(&self, run: &TextRun, _style: &ComputedText) -> Result<ShapedText, CssError> {
+    fn measure(&self, run: &TextRun, style: &ComputedText) -> Result<ShapedText, CssError> {
         let metrics = FaceMetrics::new(au(12), au(4), Au::ZERO);
         let glyph = |start: usize| {
             ShapedGlyph::new(GlyphId::new(1), au(10), start..start.saturating_add(1))
         };
+        let size = FontSize::new(style.font_size());
         let split = run.as_str().len().min(1);
-        let first = ShapedRun::new(FontId::new(1), metrics, (0..split).map(glyph));
+        let first = ShapedRun::new(FontId::new(1), size, metrics, (0..split).map(glyph));
         let rest = ShapedRun::new(
             FontId::new(2),
+            size,
             metrics,
             (split..run.as_str().len()).map(glyph),
         );

@@ -19,8 +19,6 @@ use crate::application::browser_services::BrowserServices;
 use crate::application::compositor::Compositor;
 use crate::application::event_loop::pump_once;
 use crate::application::fetch_channel::{FetchOutbox, fetch_channel};
-use crate::application::paint::DEFAULT_FONT;
-use crate::application::pipeline::DEFAULT_FONT_SIZE;
 use crate::application::ports::{FetchExecutor, IdlePause};
 use crate::composition::initial_window_attributes;
 
@@ -129,8 +127,7 @@ pub fn app_with_backends<B: RenderBackend>(
     viewport: SurfaceSize,
     mut wrap: impl FnMut(SoftwareBackend) -> B,
 ) -> TestApp<B> {
-    let font_provider =
-        Arc::new(SyntheticFontProvider::new().with_size(DEFAULT_FONT, DEFAULT_FONT_SIZE));
+    let font_provider = Arc::new(SyntheticFontProvider::new());
     let chrome = wrap(SoftwareCpuBackend::with_font_provider(Arc::clone(
         &font_provider,
     )));

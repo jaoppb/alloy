@@ -29,9 +29,6 @@ use crate::application::phase::PHASE;
 use crate::application::runtime_font::RuntimeFontProvider;
 use crate::error::AlloyError;
 
-/// The font size used for font registration in rendering (16px).
-pub const DEFAULT_FONT_SIZE: Au = Au::from_raw(16 * graphics::AU_PER_PX);
-
 /// Sizing and layout configuration for headless HTML rendering.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RenderOptions {
@@ -145,8 +142,7 @@ pub fn render_dom(
     images: &ImageStore,
     surface_size: SurfaceSize,
 ) -> Result<Framebuffer, AlloyError> {
-    let font_provider =
-        Arc::new(SyntheticFontProvider::new().with_size(DEFAULT_FONT, DEFAULT_FONT_SIZE));
+    let font_provider = Arc::new(SyntheticFontProvider::new());
     let mut backend = SoftwareCpuBackend::with_font_provider(Arc::clone(&font_provider));
     let (framebuffer, _) = render_document(
         dom_tree,

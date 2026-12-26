@@ -20,7 +20,7 @@
 //! [`SyntheticFontProvider`]: crate::infrastructure::font::SyntheticFontProvider
 
 use crate::domain::error::GraphicsError;
-use crate::domain::font::{FaceMetrics, FontId, GlyphBitmap, GlyphId};
+use crate::domain::font::{FaceMetrics, FontId, FontSize, GlyphBitmap, GlyphId};
 use crate::domain::geometry::Rect;
 use crate::domain::unit::Au;
 
@@ -28,13 +28,17 @@ use crate::domain::unit::Au;
 /// for `core/css`'s real `TextMeasurer` adapter (v0.5 B3) — glyph lookup and
 /// advance width.
 pub trait FontProvider: Send + Sync {
-    /// The coverage mask for `glyph` in `font`, at the size `font` was
-    /// registered at.
+    /// The coverage mask for `glyph` in `font` at `size`.
     ///
     /// An unmapped glyph (e.g. whitespace) is [`GlyphBitmap::empty`] — `Ok`,
     /// not an error. Only an unregistered `font` is
     /// [`GraphicsError::FontUnavailable`].
-    fn rasterize(&self, font: FontId, glyph: GlyphId) -> Result<GlyphBitmap, GraphicsError>;
+    fn rasterize(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+    ) -> Result<GlyphBitmap, GraphicsError>;
 
     /// The rectangle the bitmap [`Self::rasterize`] returns for `glyph` would
     /// cover, relative to the pen: its origin is the bitmap's bearing, its size
@@ -45,10 +49,15 @@ pub trait FontProvider: Send + Sync {
     /// or the clip (#436), so the answer must never be smaller than the bitmap,
     /// and must cost less than rasterizing it. An unregistered `font` is
     /// [`GraphicsError::FontUnavailable`].
-    fn glyph_bounds(&self, font: FontId, glyph: GlyphId) -> Result<Option<Rect>, GraphicsError>;
+    fn glyph_bounds(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+    ) -> Result<Option<Rect>, GraphicsError>;
 
-    /// The vertical metrics of `font` at its registered size.
-    fn metrics(&self, font: FontId) -> Result<FaceMetrics, GraphicsError>;
+    /// The vertical metrics of `font` at `size`.
+    fn metrics(&self, font: FontId, size: FontSize) -> Result<FaceMetrics, GraphicsError>;
 
     /// The glyph `font`'s `cmap` maps `character` to.
     ///
@@ -57,7 +66,6 @@ pub trait FontProvider: Send + Sync {
     /// unregistered `font` is [`GraphicsError::FontUnavailable`].
     fn glyph_for_char(&self, font: FontId, character: char) -> Result<GlyphId, GraphicsError>;
 
-    /// How far the pen advances after painting `glyph`, at `font`'s
-    /// registered size.
-    fn advance(&self, font: FontId, glyph: GlyphId) -> Result<Au, GraphicsError>;
+    /// How far the pen advances after painting `glyph` at `size`.
+    fn advance(&self, font: FontId, glyph: GlyphId, size: FontSize) -> Result<Au, GraphicsError>;
 }
