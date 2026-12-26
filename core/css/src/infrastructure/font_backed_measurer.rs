@@ -13,7 +13,7 @@ use core::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use graphics::{
-    FaceSlant, FaceWeight, FontId, FontProvider, FontRequest, FontSize, GenericFamily, GlyphId,
+    Au, FaceSlant, FaceWeight, FontId, FontProvider, FontRequest, FontSize, GenericFamily, GlyphId,
     RequestedFamily,
 };
 
@@ -88,12 +88,17 @@ impl FontBackedMeasurer {
         Ok(ShapedRun::new(face, size, metrics, glyphs))
     }
 
+    /// `glyph` with its advance. A default-ignorable character the face lacks
+    /// takes no room: nothing is drawn for it.
     fn shape(
         &self,
         (face, glyph): (FontId, GlyphId),
         size: FontSize,
-        source: Range<usize>,
+        (character, source): (char, Range<usize>),
     ) -> Result<ShapedGlyph, CssError> {
+        if glyph == GlyphId::NOTDEF && is_default_ignorable(character) {
+            return Ok(ShapedGlyph::new(glyph, Au::ZERO, source));
+        }
         let advance = self
             .provider
             .advance(face, glyph, size)
@@ -114,7 +119,7 @@ impl TextMeasurer for FontBackedMeasurer {
         for (start, character) in run.as_str().char_indices() {
             let end = start.saturating_add(character.len_utf8());
             let (face, glyph) = self.glyph_for(&request, primary, character)?;
-            let shaped = self.shape((face, glyph), size, start..end)?;
+            let shaped = self.shape((face, glyph), size, (character, start..end))?;
             append(&mut stretches, face, shaped);
         }
         let mut stretches = stretches.into_iter();
