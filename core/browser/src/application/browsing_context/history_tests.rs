@@ -1,6 +1,6 @@
 //! Back and forward, driven by commands and results alone.
 
-use graphics::{Au, Size};
+use graphics::{Au, Point, Size};
 use network::Url;
 
 use super::BrowsingContext;
@@ -90,11 +90,22 @@ fn au(pixels: i32) -> Au {
 
 /// Lays the page out `height` tall in a 100 px viewport.
 fn lay_out(context: &mut TestContext, height: i32) {
+    lay_out_as(context, height, SectionTargets::default());
+}
+
+/// A 1000 px page whose section `x` starts `top` px down.
+fn lay_out_with_section(context: &mut TestContext, top: i32) {
+    let mut targets = SectionTargets::default();
+    targets.add_id("x", Some(Point::new(Au::ZERO, au(top))));
+    lay_out_as(context, 1000, targets);
+}
+
+fn lay_out_as(context: &mut TestContext, height: i32, targets: SectionTargets) {
     let layout = PageLayout::new(
         Size::new(au(100), au(height)).unwrap(),
         Size::new(au(100), au(100)).unwrap(),
         ScrollLocks::default(),
-        SectionTargets::default(),
+        targets,
     );
     context.layout_completed(LayoutReport::new(LinkTargets::default(), layout));
 }
@@ -335,6 +346,21 @@ fn the_error_card_does_not_overwrite_a_saved_offset() {
     let again = context.go_back();
     land(&mut context, &again);
     lay_out(&mut context, 1000);
+
+    assert_eq!(scrolled_to(&context), down(500));
+}
+
+#[test]
+fn the_saved_offset_wins_over_the_fragment_of_the_address() {
+    let mut context = visiting(&["a#x"]);
+    lay_out_with_section(&mut context, 300);
+    assert_eq!(scrolled_to(&context), down(300));
+    context.scroll_by(Au::ZERO, au(200));
+    visit(&mut context, "b");
+
+    let back = context.go_back();
+    land(&mut context, &back);
+    lay_out_with_section(&mut context, 300);
 
     assert_eq!(scrolled_to(&context), down(500));
 }
