@@ -100,7 +100,10 @@ pub mod infrastructure;
 /// `6 -> 7`: `WindowEvent::PointerButton` carries the `modifiers` held, so a
 /// mouse button can be bound with them, and `LogicalKey` names the
 /// `BrowserBack` and `BrowserForward` media keys, which were `Other` (issue #372).
-pub const PORT_SCHEMA_VERSION: u32 = 7;
+///
+/// `7 -> 8`: `LogicalKey` names the `BrowserRefresh` media key, which was
+/// `Other` (issue #373).
+pub const PORT_SCHEMA_VERSION: u32 = 8;
 
 pub use application::conformance;
 pub use application::{Presenter, PumpStatus, WindowSystem};

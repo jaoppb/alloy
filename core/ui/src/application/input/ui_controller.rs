@@ -85,6 +85,7 @@ impl UiController {
         match input {
             Some(UiInput::Command(BrowserCommand::GoBack)) => UiEffect::GoBack.into(),
             Some(UiInput::Command(BrowserCommand::GoForward)) => UiEffect::GoForward.into(),
+            Some(UiInput::Command(BrowserCommand::Reload)) => UiEffect::Reload.into(),
             Some(UiInput::Command(command)) if command.needs_page_focus() => {
                 command_scroll(command, page_height(tree)).into()
             }

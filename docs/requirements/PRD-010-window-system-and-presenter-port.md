@@ -154,6 +154,7 @@ golden e2e test run against instead of a real display.
 | **5**   | `WindowEvent::Scroll` carries `ScrollDelta::Lines \| Pixels` with finite values, and the sign is reversed (#183). | Migration note below. |
 | **6**   | `WindowEvent::Scroll` carries the held `Modifiers`, and `ScrollOffset` is renamed `ScrollMovement` (#371). | Migration note below. |
 | **7** | `WindowEvent::PointerButton` carries the held `Modifiers`; `LogicalKey` names the browser media keys (#372). | Migration note below. |
+| **8**   | `LogicalKey` names the browser refresh media key (#373). | Migration note below. |
 
 **`3 → 4` migration note** (no `ControlKey` alias; full detail in `docs/architecture/window-system-port-contract.md`
 §4):
@@ -186,3 +187,7 @@ golden e2e test run against instead of a real display.
 - `PointerButton { button, pressed }` gains `modifiers`. A backend stamps the modifiers it holds at that moment; a
   consumer that only wants the click ignores it with `..`.
 - `LogicalKey::BrowserBack` and `LogicalKey::BrowserForward` are reported where `Other` was.
+
+**`7 -> 8` migration note.**
+
+- `LogicalKey::BrowserRefresh` is reported where `Other` was.

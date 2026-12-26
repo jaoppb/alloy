@@ -2,7 +2,7 @@
 
 use core::str::FromStr;
 
-use window::{InputText, KeyCode, KeyEvent, LogicalKey, Modifiers, PointerButton};
+use window::{FunctionKey, InputText, KeyCode, KeyEvent, LogicalKey, Modifiers, PointerButton};
 
 use super::keymap_binding::{ChordText, ChordWord};
 use super::keymap_error::KeymapError;
@@ -168,8 +168,15 @@ fn named_key(word: &str) -> Option<LogicalKey> {
         "pagedown" => LogicalKey::PageDown,
         "browserback" => LogicalKey::BrowserBack,
         "browserforward" => LogicalKey::BrowserForward,
-        _ => return None,
+        "browserrefresh" => LogicalKey::BrowserRefresh,
+        _ => return function_key(word),
     })
+}
+
+/// `"f1"` to `"f12"`.
+fn function_key(word: &str) -> Option<LogicalKey> {
+    let number = word.strip_prefix('f')?.parse().ok()?;
+    FunctionKey::new(number).map(LogicalKey::Function)
 }
 
 const LETTER_KEYS: [KeyCode; 26] = [

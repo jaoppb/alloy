@@ -400,3 +400,88 @@ fn going_back_without_a_layout_still_restores_the_saved_offset() {
 
     assert_eq!(scrolled_to(&context), down(500));
 }
+
+#[test]
+fn reload_fetches_the_page_shown_again_and_adds_no_entry() {
+    let mut context = visiting(&["a", "b"]);
+    let back = context.go_back();
+    land(&mut context, &back);
+
+    let reload = context.reload();
+
+    assert_eq!(fetch(&reload).unwrap().0, page("a"));
+    land(&mut context, &reload);
+    assert_eq!(entries(&context), (pages(&["a", "b"]), Some(0)));
+    assert_eq!(context.stats().navigations(), 4);
+}
+
+#[test]
+fn reload_during_a_load_fetches_the_page_on_screen_and_supersedes_it() {
+    let mut context = visiting(&["a"]);
+    let slow = context.navigate(page("b"));
+
+    let reload = context.reload();
+
+    assert_eq!(fetch(&reload).unwrap().0, page("a"));
+    assert!(reload.as_slice().iter().any(
+        |effect| matches!(effect, BrowserEffect::NavigationStarted(_, url) if *url == page("a"))
+    ));
+    land(&mut context, &slow);
+    land(&mut context, &reload);
+    assert_eq!(entries(&context), (pages(&["a"]), Some(0)));
+}
+
+#[test]
+fn reload_without_an_entry_leaves_the_first_load_alone() {
+    let mut context = context();
+    assert!(context.reload().as_slice().is_empty());
+    let first = context.navigate(page("a"));
+
+    assert!(context.reload().as_slice().is_empty());
+
+    land(&mut context, &first);
+    assert_eq!(entries(&context), (pages(&["a"]), Some(0)));
+}
+
+#[test]
+fn reload_retries_an_error_page() {
+    let mut context = context();
+    let failed = context.navigate(page("down"));
+    fail(&mut context, &failed);
+
+    let reload = context.reload();
+
+    assert_eq!(fetch(&reload).unwrap().0, page("down"));
+    land(&mut context, &reload);
+    assert_eq!(entries(&context), (pages(&["down"]), Some(0)));
+}
+
+#[test]
+fn a_reloaded_page_comes_back_where_it_was_scrolled() {
+    let mut context = visiting(&["a"]);
+    lay_out(&mut context, 1000);
+    context.scroll_by(Au::ZERO, au(300));
+
+    let reload = context.reload();
+    land(&mut context, &reload);
+    lay_out(&mut context, 1000);
+
+    assert_eq!(scrolled_to(&context), down(300));
+}
+
+#[test]
+fn a_failed_reload_keeps_the_entry_and_the_offset_for_the_next_one() {
+    let mut context = visiting(&["a"]);
+    lay_out(&mut context, 1000);
+    context.scroll_by(Au::ZERO, au(300));
+
+    let failed = context.reload();
+    fail(&mut context, &failed);
+    lay_out(&mut context, 100);
+    assert_eq!(entries(&context), (pages(&["a"]), Some(0)));
+    let again = context.reload();
+    land(&mut context, &again);
+    lay_out(&mut context, 1000);
+
+    assert_eq!(scrolled_to(&context), down(300));
+}

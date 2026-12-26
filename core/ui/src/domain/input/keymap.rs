@@ -10,7 +10,7 @@ use super::{BrowserCommand, KeyChord, KeymapBinding, KeymapError};
 /// What Alloy binds out of the box on every host, in the same text a script
 /// supplies: by logical key, and by position for layouts whose logical key is
 /// not Latin. No Ctrl+Alt chord, so Windows' left Ctrl+Alt (`AltGr`) still types.
-const SHARED_BINDINGS: [(&str, &str); 20] = [
+const SHARED_BINDINGS: [(&str, &str); 23] = [
     ("ctrl+l", "focus_omnibox"),
     ("super+l", "focus_omnibox"),
     ("alt+d", "focus_omnibox"),
@@ -31,16 +31,34 @@ const SHARED_BINDINGS: [(&str, &str); 20] = [
     ("browserforward", "go_forward"),
     ("mouse:back", "go_back"),
     ("mouse:forward", "go_forward"),
+    ("f5", "reload"),
+    ("browserrefresh", "reload"),
+    // A browser's "reload ignoring the cache". There is no cache to ignore, so
+    // it is a plain reload until #510 adds one and a hard reload with it.
+    ("ctrl+f5", "reload"),
 ];
 
-const MACOS_BINDINGS: [(&str, &str); 4] = [
+const MACOS_BINDINGS: [(&str, &str); 8] = [
     ("cmd+[", "go_back"),
     ("cmd+]", "go_forward"),
     ("cmd+code:[", "go_back"),
     ("cmd+code:]", "go_forward"),
+    ("cmd+r", "reload"),
+    ("cmd+code:r", "reload"),
+    // Plain reload until #510, as Ctrl+F5 above.
+    ("cmd+shift+r", "reload"),
+    ("cmd+shift+code:r", "reload"),
 ];
 
-const OTHER_BINDINGS: [(&str, &str); 2] = [("alt+left", "go_back"), ("alt+right", "go_forward")];
+const OTHER_BINDINGS: [(&str, &str); 6] = [
+    ("alt+left", "go_back"),
+    ("alt+right", "go_forward"),
+    ("ctrl+r", "reload"),
+    ("ctrl+code:r", "reload"),
+    // Plain reload until #510, as Ctrl+F5 above.
+    ("ctrl+shift+r", "reload"),
+    ("ctrl+shift+code:r", "reload"),
+];
 
 /// Chord → [`BrowserCommand`]. Resolved in Rust on every key press; a script
 /// only ever supplies the bindings once, at init or reload (`ADR-0027`).
@@ -71,13 +89,13 @@ impl Keymap {
     /// The default bindings on `host`.
     #[must_use]
     pub fn for_host(host: HostOs) -> Self {
-        let history: &[(&str, &str)] = match host {
+        let host_bindings: &[(&str, &str)] = match host {
             HostOs::MacOs => &MACOS_BINDINGS,
             _ => &OTHER_BINDINGS,
         };
         let defaults = SHARED_BINDINGS
             .iter()
-            .chain(history)
+            .chain(host_bindings)
             .map(|(chord, action)| KeymapBinding::new(chord, action));
         Self::parse_all(defaults).0
     }
