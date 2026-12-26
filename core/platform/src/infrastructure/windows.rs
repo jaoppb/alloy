@@ -16,14 +16,11 @@ pub(super) fn font_directories() -> FontDirectories {
     directories
 }
 
-pub(super) const fn generic_family_paths(family: GenericFamily) -> &'static [&'static str] {
+pub(super) const fn generic_family_names(family: GenericFamily) -> &'static [&'static str] {
     match family {
-        GenericFamily::SansSerif => &[
-            "C:\\Windows\\Fonts\\segoeui.ttf",
-            "C:\\Windows\\Fonts\\arial.ttf",
-        ],
-        GenericFamily::Serif => &["C:\\Windows\\Fonts\\times.ttf"],
-        GenericFamily::Monospace => &["C:\\Windows\\Fonts\\consola.ttf"],
+        GenericFamily::SansSerif => &["Segoe UI", "Arial"],
+        GenericFamily::Serif => &["Times New Roman"],
+        GenericFamily::Monospace => &["Consolas", "Courier New"],
     }
 }
 

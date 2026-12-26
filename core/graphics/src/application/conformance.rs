@@ -37,7 +37,7 @@ use crate::application::ports::RenderBackend;
 use crate::domain::color::Color;
 use crate::domain::display_list::DisplayList;
 use crate::domain::error::GraphicsError;
-use crate::domain::font::{FontId, GlyphBitmap, GlyphId};
+use crate::domain::font::{FontId, FontSize, GlyphBitmap, GlyphId};
 use crate::domain::framebuffer::Framebuffer;
 use crate::domain::geometry::{Rect, Size, SurfaceSize};
 use crate::domain::image::ImageId;
@@ -177,21 +177,30 @@ fn check_a_second_begin_frame_is_refused(backend: &mut dyn RenderBackend) {
 ///
 /// On the first violation, and when no glyph in `glyphs` has ink, since that run
 /// would have checked nothing.
-pub fn run_glyph_bounds_check(fonts: &dyn FontProvider, font: FontId, glyphs: &[GlyphId]) {
+pub fn run_glyph_bounds_check(
+    fonts: &dyn FontProvider,
+    font: FontId,
+    size: FontSize,
+    glyphs: &[GlyphId],
+) {
     let mut inked = false;
     for &glyph in glyphs {
-        inked |= check_bounds_cover_the_bitmap(fonts, font, glyph);
+        inked |= check_bounds_cover_the_bitmap(fonts, (font, size), glyph);
     }
     assert!(inked, "no glyph of {glyphs:?} has ink: nothing was checked");
 }
 
 /// Returns whether `glyph` had ink to cover.
-fn check_bounds_cover_the_bitmap(fonts: &dyn FontProvider, font: FontId, glyph: GlyphId) -> bool {
+fn check_bounds_cover_the_bitmap(
+    fonts: &dyn FontProvider,
+    (font, size): (FontId, FontSize),
+    glyph: GlyphId,
+) -> bool {
     let bitmap = fonts
-        .rasterize(font, glyph)
+        .rasterize(font, glyph, size)
         .unwrap_or_else(|error| panic!("rasterize {glyph:?} must succeed: {error}"));
     let bounds = fonts
-        .glyph_bounds(font, glyph)
+        .glyph_bounds(font, glyph, size)
         .unwrap_or_else(|error| panic!("glyph_bounds {glyph:?} must succeed: {error}"));
     if bitmap.is_empty() {
         return false;

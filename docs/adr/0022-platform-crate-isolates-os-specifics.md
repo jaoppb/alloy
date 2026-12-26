@@ -58,3 +58,12 @@ Chosen option: **Option 2.**
   stay OS-agnostic.
 - **Negative**: one more workspace member, and `graphics` gains a (dependency-free) edge.
 - **Neutral**: behaviour is unchanged — the paths and environment lookups moved verbatim.
+
+---
+
+## Amendment (2026-12-26, issue #57)
+
+`FontLocator::generic_family_candidates` answers ranked family **names**, not file paths, so the bold and italic of a
+generic come from the same family (`ADR-0032`). `FontCandidates` holds names, `FontCatalog::candidate_paths` became
+`candidate_names`, and the directories are unchanged. `alloy`'s `RuntimeFontProvider` now wraps the indexed
+`SystemFontProvider`.

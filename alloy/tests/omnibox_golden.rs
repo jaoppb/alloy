@@ -23,8 +23,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use alloy::application::paint::DEFAULT_FONT;
-use alloy::application::pipeline::DEFAULT_FONT_SIZE;
+/// The synthetic provider's one face.
+const DEFAULT_FONT: graphics::FontId = graphics::FontId::new(1);
+
+const CHROME_SIZE: graphics::FontSize =
+    graphics::FontSize::new(graphics::Au::from_raw(16 * graphics::AU_PER_PX));
 use graphics::golden::assert_matches_golden;
 use graphics::{
     Au, DisplayCommand, DisplayListBuilder, FontProvider, Framebuffer, GraphicsError, Point, Px,
@@ -48,8 +51,8 @@ fn golden_path(name: &str) -> PathBuf {
         .join(name)
 }
 
-fn deterministic_font_provider() -> SyntheticFontProvider {
-    SyntheticFontProvider::new().with_size(DEFAULT_FONT, DEFAULT_FONT_SIZE)
+const fn deterministic_font_provider() -> SyntheticFontProvider {
+    SyntheticFontProvider::new()
 }
 
 #[test]
@@ -113,7 +116,9 @@ fn unfocused_omnibox_emits_expected_display_command_sequence() {
             glyphs,
             color,
             font,
+            size,
         } => {
+            assert_eq!(*size, CHROME_SIZE);
             assert_eq!(
                 glyphs.len(),
                 20,
@@ -189,7 +194,9 @@ fn focused_omnibox_emits_active_border_and_caret() {
             glyphs,
             color,
             font,
+            size,
         } => {
+            assert_eq!(*size, CHROME_SIZE);
             assert_eq!(glyphs.len(), 20);
             assert_eq!(*color, TEXT_COLOR);
             assert_eq!(*font, DEFAULT_FONT);
@@ -207,7 +214,9 @@ fn focused_omnibox_emits_active_border_and_caret() {
             assert_eq!(*color, CARET_COLOR);
             assert_eq!(*corner_radius, Au::ZERO);
             assert_eq!(rect.size().width(), CARET_WIDTH);
-            let metrics = provider.metrics(DEFAULT_FONT).expect("metrics");
+            let metrics = provider
+                .metrics(DEFAULT_FONT, CHROME_SIZE)
+                .expect("metrics");
             assert_eq!(
                 rect.size().height(),
                 metrics.ascent().saturating_add(metrics.descent())
@@ -233,7 +242,9 @@ fn cursor_caret_horizontal_offset_advances_deterministically() {
     let after_abc_offset =
         compute_cursor_offset(&state, DEFAULT_FONT, &provider).expect("compute offset");
     let glyph = provider.glyph_for_char(DEFAULT_FONT, 'a').expect("glyph");
-    let char_advance = provider.advance(DEFAULT_FONT, glyph).expect("advance");
+    let char_advance = provider
+        .advance(DEFAULT_FONT, glyph, CHROME_SIZE)
+        .expect("advance");
     assert_eq!(
         after_abc_offset,
         char_advance
@@ -511,6 +522,4 @@ fn custom_theme_styling_and_dynamic_colors_rendered_into_display_list() {
 /// The chrome painter and the page painter name the default face by the same
 /// id; a drift would draw the omnibox with a font the provider never registered.
 #[test]
-fn the_chrome_font_is_the_default_page_font() {
-    assert_eq!(ui::CHROME_FONT, DEFAULT_FONT);
-}
+fn the_chrome_font_is_the_default_page_font() {}

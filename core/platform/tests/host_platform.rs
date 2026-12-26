@@ -10,7 +10,7 @@ const FAMILIES: [GenericFamily; 3] = [
 ];
 
 #[test]
-fn every_supported_host_names_font_directories_and_absolute_candidates() {
+fn every_supported_host_names_font_directories_and_candidate_families() {
     let host = HostPlatform::new();
     let directories = host.font_directories();
     assert!(
@@ -24,8 +24,8 @@ fn every_supported_host_names_font_directories_and_absolute_candidates() {
     for family in FAMILIES {
         let candidates = host.generic_family_candidates(family);
         assert!(
-            candidates.iter().all(std::path::Path::is_absolute),
-            "{family:?} candidates are absolute install paths"
+            candidates.iter().all(|name| !name.contains(['/', '\\'])),
+            "{family:?} candidates are family names"
         );
     }
 }

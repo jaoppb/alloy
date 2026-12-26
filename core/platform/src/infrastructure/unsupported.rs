@@ -9,7 +9,7 @@ pub(super) const fn font_directories() -> FontDirectories {
     FontDirectories::new()
 }
 
-pub(super) const fn generic_family_paths(family: GenericFamily) -> &'static [&'static str] {
+pub(super) const fn generic_family_names(family: GenericFamily) -> &'static [&'static str] {
     let _ = family;
     &[]
 }

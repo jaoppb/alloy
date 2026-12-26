@@ -13,7 +13,7 @@ use css::{
     LayoutBox, LayoutEngine, ShapedRun, ShapedText, TextMeasurer, TextRun, UaCascade,
     ViewportConstraints, collect_style_sheets, snapshot,
 };
-use graphics::{Au, FaceMetrics, FontId, SyntheticFontProvider};
+use graphics::{Au, FaceMetrics, FontId, FontSize, SyntheticFontProvider};
 
 /// `0.8 * 16px`, `0.4 * 16px` and their sum, in `Au` raw units.
 const ASCENT: i32 = 819;
@@ -51,10 +51,8 @@ impl Laid {
     }
 
     fn synthetic(body: &str) -> Self {
-        let font = FontId::new(1);
-        let size = Au::from_whole_px(16).unwrap();
-        let provider = Arc::new(SyntheticFontProvider::new().with_size(font, size));
-        Self::with(FontBackedMeasurer::new(provider, font), body)
+        let provider = Arc::new(SyntheticFontProvider::new());
+        Self::with(FontBackedMeasurer::new(provider), body)
     }
 
     fn fragments(&self, id: &str) -> Vec<&LayoutBox> {
@@ -120,13 +118,18 @@ fn a_small_line_height_overlaps_lines() {
 struct Gapped;
 
 impl TextMeasurer for Gapped {
-    fn measure(&self, _run: &TextRun, _style: &ComputedText) -> Result<ShapedText, CssError> {
+    fn measure(&self, _run: &TextRun, style: &ComputedText) -> Result<ShapedText, CssError> {
         let metrics = FaceMetrics::new(
             Au::from_raw(px(10)),
             Au::from_raw(px(2)),
             Au::from_raw(px(4)),
         );
-        Ok(ShapedText::new(ShapedRun::new(FontId::new(1), metrics, [])))
+        Ok(ShapedText::new(ShapedRun::new(
+            FontId::new(1),
+            FontSize::new(style.font_size()),
+            metrics,
+            [],
+        )))
     }
 }
 

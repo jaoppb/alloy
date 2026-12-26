@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use graphics::{FontId, GlyphInstance, GlyphRun, Point, Rect};
+use graphics::{Au, FontId, FontSize, GlyphInstance, GlyphRun, Point, Rect};
 
 use super::split::push_reversed;
 use super::{Atoms, Placed, Placements};
@@ -153,15 +153,21 @@ impl<'run, 'tree, M: TextMeasurer> Emitter<'run, 'tree, M> {
         styled.text()?;
         let mut text = String::new();
         let mut runs = PlacedRuns::from_origin(origin);
+        let mut baseline = Au::ZERO;
         for placed in self
             .pieces
             .on(styled.node())
             .filter(|placed| placed.line == line)
         {
             text.extend(placed.text.as_deref());
+            baseline = placed.baseline.saturating_sub(origin.vertical());
             runs.add(placed);
         }
-        Some(FragmentText::new(text).with_runs(runs.finish()))
+        Some(
+            FragmentText::new(text)
+                .with_baseline(baseline)
+                .with_runs(runs.finish()),
+        )
     }
 
     /// The atom's piece occupies its margin box; its fragments are relative to
@@ -188,7 +194,7 @@ impl<'run, 'tree, M: TextMeasurer> Emitter<'run, 'tree, M> {
 /// The glyphs of one fragment, gathered into one run per stretch of a face.
 struct PlacedRuns {
     origin: Point,
-    runs: Vec<(FontId, GlyphRun)>,
+    runs: Vec<((FontId, FontSize), GlyphRun)>,
 }
 
 impl PlacedRuns {
@@ -204,22 +210,22 @@ impl PlacedRuns {
         let baseline = placed.baseline.saturating_sub(self.origin.vertical());
         for glyph in placed.glyphs.iter() {
             let position = Point::new(left.saturating_add(glyph.offset()), baseline);
-            self.push(glyph.font(), GlyphInstance::new(glyph.glyph(), position));
+            self.push(glyph.face(), GlyphInstance::new(glyph.glyph(), position));
         }
     }
 
-    fn push(&mut self, font: FontId, glyph: GlyphInstance) {
-        if let Some((_, run)) = self.runs.last_mut().filter(|(last, _)| *last == font) {
+    fn push(&mut self, face: (FontId, FontSize), glyph: GlyphInstance) {
+        if let Some((_, run)) = self.runs.last_mut().filter(|(last, _)| *last == face) {
             run.push(glyph);
             return;
         }
-        self.runs.push((font, GlyphRun::from_glyphs([glyph])));
+        self.runs.push((face, GlyphRun::from_glyphs([glyph])));
     }
 
     fn finish(self) -> impl Iterator<Item = PlacedRun> {
         self.runs
             .into_iter()
-            .map(|(font, glyphs)| PlacedRun::new(font, glyphs))
+            .map(|((font, size), glyphs)| PlacedRun::new(font, size, glyphs))
     }
 }
 

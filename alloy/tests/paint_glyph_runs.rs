@@ -9,7 +9,7 @@ use css::{
     ShapedText, TextMeasurer, TextRun, UaCascade, ViewportConstraints, collect_style_sheets,
     snapshot,
 };
-use graphics::{Au, DisplayCommand, DisplayListBuilder, FaceMetrics, FontId, GlyphId};
+use graphics::{Au, DisplayCommand, DisplayListBuilder, FaceMetrics, FontId, FontSize, GlyphId};
 
 const fn au(pixels: i32) -> Au {
     match Au::from_whole_px(pixels) {
@@ -22,15 +22,17 @@ const fn au(pixels: i32) -> Au {
 struct TwoFaces;
 
 impl TextMeasurer for TwoFaces {
-    fn measure(&self, run: &TextRun, _style: &ComputedText) -> Result<ShapedText, CssError> {
+    fn measure(&self, run: &TextRun, style: &ComputedText) -> Result<ShapedText, CssError> {
         let metrics = FaceMetrics::new(au(12), au(4), Au::ZERO);
         let glyph = |start: usize| {
             ShapedGlyph::new(GlyphId::new(1), au(10), start..start.saturating_add(1))
         };
+        let size = FontSize::new(style.font_size());
         let split = run.as_str().len().min(1);
-        let first = ShapedRun::new(FontId::new(1), metrics, (0..split).map(glyph));
+        let first = ShapedRun::new(FontId::new(1), size, metrics, (0..split).map(glyph));
         let rest = ShapedRun::new(
             FontId::new(2),
+            size,
             metrics,
             (split..run.as_str().len()).map(glyph),
         );
@@ -108,4 +110,39 @@ fn a_justified_line_is_drawn_to_the_content_edge() {
         .count();
 
     assert_eq!(at_the_edge, 1, "{commands:?}");
+}
+
+#[test]
+fn every_draw_text_has_the_size_its_run_was_measured_at() {
+    let markup =
+        "<body><h1>x</h1><p style='font-size:40px'>y</p><p style='font-size:100000px'>z</p>";
+    let tree = dom::parse(markup).unwrap().into_tree();
+    let dom = snapshot(&tree, tree.document());
+    let styled = UaCascade::new()
+        .resolve(&dom, &collect_style_sheets(&dom))
+        .unwrap();
+    let boxes = BlockLayout::new(TwoFaces)
+        .layout(&styled, &ViewportConstraints::new(au(200), au(100)))
+        .unwrap();
+    let mut builder = DisplayListBuilder::new();
+    paint_box_tree(&boxes, &styled, &mut builder).unwrap();
+
+    let sizes: Vec<FontSize> = builder
+        .build()
+        .unwrap()
+        .iter()
+        .filter_map(|command| match command {
+            &DisplayCommand::DrawText { size, .. } => Some(size),
+            _ => None,
+        })
+        .collect();
+
+    assert_eq!(
+        sizes,
+        [
+            FontSize::new(au(32)),
+            FontSize::new(au(40)),
+            FontSize::MAXIMUM
+        ]
+    );
 }

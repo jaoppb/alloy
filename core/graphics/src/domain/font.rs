@@ -9,7 +9,7 @@
 use core::fmt;
 
 use crate::domain::geometry::Point;
-use crate::domain::unit::Au;
+use crate::domain::unit::{AU_PER_PX, Au};
 
 /// A face already resolved and registered with the host's font store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -30,6 +30,38 @@ impl FontId {
 impl fmt::Display for FontId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "font #{}", self.0)
+    }
+}
+
+/// The size text is measured and painted at, in [`Au`]: never negative, never
+/// above [`Self::MAXIMUM`].
+///
+/// A page chooses its `font-size`; taking this type caps measuring and painting
+/// alike, so neither can disagree with the other (issue #57).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FontSize(Au);
+
+impl FontSize {
+    /// Text of this size has zero metrics and draws nothing.
+    pub const ZERO: Self = Self(Au::ZERO);
+    /// The largest size text is set at: 10,000px.
+    pub const MAXIMUM: Self = Self(Au::from_raw(10_000 * AU_PER_PX));
+
+    /// `size` held within [`Self::ZERO`] and [`Self::MAXIMUM`].
+    #[must_use]
+    pub const fn new(size: Au) -> Self {
+        if size.raw() <= 0 {
+            return Self::ZERO;
+        }
+        if size.raw() >= Self::MAXIMUM.0.raw() {
+            return Self::MAXIMUM;
+        }
+        Self(size)
+    }
+
+    #[must_use]
+    pub const fn au(self) -> Au {
+        self.0
     }
 }
 

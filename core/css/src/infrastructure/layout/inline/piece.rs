@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use graphics::{Au, FontId, GlyphId};
+use graphics::{Au, FontId, FontSize, GlyphId};
 
 use super::extent::Extent;
 use super::spacing::{NO_BREAK_SPACE, Spacing};
@@ -69,16 +69,21 @@ impl Metrics {
 /// edge, and how many of the piece's no-break spaces come before it.
 #[derive(Clone, Copy)]
 pub(super) struct PieceGlyph {
-    font: FontId,
+    face: (FontId, FontSize),
     glyph: GlyphId,
     offset: Au,
     gaps_before: i32,
 }
 
 impl PieceGlyph {
-    pub(super) const fn new(font: FontId, glyph: GlyphId, offset: Au, gaps_before: i32) -> Self {
+    pub(super) const fn new(
+        face: (FontId, FontSize),
+        glyph: GlyphId,
+        offset: Au,
+        gaps_before: i32,
+    ) -> Self {
         Self {
-            font,
+            face,
             glyph,
             offset,
             gaps_before,
@@ -93,8 +98,9 @@ impl PieceGlyph {
         }
     }
 
-    pub(super) const fn font(self) -> FontId {
-        self.font
+    /// The face and size it is drawn in.
+    pub(super) const fn face(self) -> (FontId, FontSize) {
+        self.face
     }
 
     pub(super) const fn glyph(self) -> GlyphId {

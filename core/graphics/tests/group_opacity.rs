@@ -5,9 +5,9 @@
 use std::sync::Arc;
 
 use graphics::{
-    Au, Color, DisplayList, DisplayListBuilder, FontId, FontProvider, Framebuffer, GlyphInstance,
-    GlyphRun, LayerBudget, Point, PxRect, RenderBackend, SoftwareCpuBackend, SurfaceSize,
-    SyntheticFontProvider,
+    Au, Color, DisplayList, DisplayListBuilder, FontId, FontProvider, FontSize, Framebuffer,
+    GlyphInstance, GlyphRun, LayerBudget, Point, PxRect, RenderBackend, SoftwareCpuBackend,
+    SurfaceSize, SyntheticFontProvider,
 };
 
 const GREEN: Color = Color::rgb(0, 255, 0);
@@ -162,14 +162,17 @@ fn text_stops_at_the_clip_edge() {
         .push_clip(PxRect::from_px(0.0, 0.0, 40.0, 5.0))
         .unwrap();
     let mut glyphs = GlyphRun::new();
-    let fonts = Arc::new(
-        SyntheticFontProvider::new().with_size(FontId::new(1), Au::from_whole_px(10).unwrap()),
-    );
+    let fonts = Arc::new(SyntheticFontProvider::new());
     let glyph = fonts.glyph_for_char(FontId::new(1), 'M').unwrap();
     let pen = Point::new(Au::ZERO, Au::from_whole_px(10).unwrap());
     glyphs.push(GlyphInstance::new(glyph, pen));
     builder
-        .draw_text(glyphs, Color::BLACK, FontId::new(1))
+        .draw_text(
+            glyphs,
+            Color::BLACK,
+            FontId::new(1),
+            FontSize::new(Au::from_raw(16 * graphics::AU_PER_PX)),
+        )
         .unwrap();
     builder.pop_clip().unwrap();
 

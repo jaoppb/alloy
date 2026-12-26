@@ -19,11 +19,12 @@ use std::sync::Arc;
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use graphics::{
-    Au, Color, DisplayList, DisplayListBuilder, FontId, FontProvider, GlyphInstance, GlyphRun,
-    Point, RenderBackend, SoftwareCpuBackend, SurfaceSize, TtfParserProvider,
+    Au, Color, DisplayList, DisplayListBuilder, FontId, FontProvider, FontSize, GlyphInstance,
+    GlyphRun, Point, RenderBackend, SoftwareCpuBackend, SurfaceSize, TtfParserProvider,
 };
 
 const FONT: FontId = FontId::new(1);
+const SIZE: FontSize = FontSize::new(Au::from_raw(16 * graphics::AU_PER_PX));
 const SENTENCE: &str = "The quick brown fox jumps over the lazy dog; PACK MY BOX: 0123456789! ";
 const LINES: i32 = 48;
 const COLUMNS: usize = 80;
@@ -42,10 +43,9 @@ fn font_bytes() -> Option<Vec<u8>> {
 }
 
 fn provider(data: &[u8]) -> Arc<TtfParserProvider> {
-    let size = Au::from_whole_px(16).unwrap();
     Arc::new(
         TtfParserProvider::new()
-            .with_face(FONT, data.to_vec(), size)
+            .with_face(FONT, data.to_vec())
             .expect("the committed font parses"),
     )
 }
@@ -61,9 +61,9 @@ fn page(fonts: &TtfParserProvider, lines: i32) -> DisplayList {
         for character in characters.by_ref().take(COLUMNS) {
             let glyph = fonts.glyph_for_char(FONT, character).unwrap();
             run.push(GlyphInstance::new(glyph, Point::new(pen, baseline)));
-            pen = pen.saturating_add(fonts.advance(FONT, glyph).unwrap());
+            pen = pen.saturating_add(fonts.advance(FONT, glyph, SIZE).unwrap());
         }
-        builder.draw_text(run, Color::BLACK, FONT).unwrap();
+        builder.draw_text(run, Color::BLACK, FONT, SIZE).unwrap();
     }
     builder.build().unwrap()
 }

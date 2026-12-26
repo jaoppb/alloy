@@ -599,26 +599,40 @@ fn the_initial_keyword_clears_an_inherited_font_family() {
 }
 
 #[test]
-fn a_chain_past_the_capacity_keeps_the_first_three_families() {
-    let style = paragraph_style("p { font-family: a, b, c, d, sans-serif }", None);
-    assert_eq!(
-        style.font_family().to_string(),
-        "a, b, c",
-        "only FontFamilyList::CAPACITY families are kept; the generic tail is dropped"
-    );
-}
-
-#[test]
-fn a_family_name_past_the_byte_capacity_is_truncated_on_a_boundary() {
+fn a_list_keeps_every_family_of_a_real_chain() {
     let style = paragraph_style(
-        "p { font-family: \"AbcdefghijklmnopqrstuvwxyzABCDEFGHIJ\" }",
+        "p { font-family: Georgia, \"Times New Roman\", Times, serif }",
         None,
     );
     assert_eq!(
         style.font_family().to_string(),
-        "Abcdefghijklmnopqrstuvw",
-        "23 bytes kept, the rest dropped at a UTF-8 boundary"
+        "Georgia, Times New Roman, Times, serif"
     );
+}
+
+#[test]
+fn a_chain_past_the_capacity_keeps_its_generic_as_the_last_family() {
+    let names: Vec<String> = (1..40).map(|index| format!("f{index}")).collect();
+    let sheet = format!("p {{ font-family: {}, monospace }}", names.join(", "));
+    let style = paragraph_style(&sheet, None);
+    let kept: Vec<String> = style
+        .font_family()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(kept.len(), 32);
+    assert_eq!(kept.first().map(String::as_str), Some("f1"));
+    assert_eq!(kept.get(30).map(String::as_str), Some("f31"));
+    assert_eq!(kept.last().map(String::as_str), Some("monospace"));
+}
+
+#[test]
+fn a_family_name_is_kept_whole_up_to_256_bytes_and_skipped_past_them() {
+    let long = "a".repeat(256);
+    let too_long = "b".repeat(257);
+    let sheet = format!("p {{ font-family: \"{too_long}\", \"{long}\", serif }}");
+    let style = paragraph_style(&sheet, None);
+    assert_eq!(style.font_family().to_string(), format!("{long}, serif"));
 }
 
 #[test]

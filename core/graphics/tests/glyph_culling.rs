@@ -16,9 +16,10 @@ use std::sync::{Arc, Mutex};
 
 use graphics::conformance::run_glyph_bounds_check;
 use graphics::{
-    Au, Color, DisplayListBuilder, FaceMetrics, FontId, FontProvider, Framebuffer, GlyphBitmap,
-    GlyphId, GlyphInstance, GlyphRun, GraphicsError, Point, Px, PxRect, Rect, RenderBackend, Size,
-    SoftwareCpuBackend, SurfaceSize, SyntheticFontProvider, TtfParserProvider,
+    Au, Color, DisplayListBuilder, FaceMetrics, FontId, FontProvider, FontRequest, FontSize,
+    Framebuffer, GlyphBitmap, GlyphId, GlyphInstance, GlyphRun, GraphicsError, Point, Px, PxRect,
+    Rect, RenderBackend, Size, SoftwareCpuBackend, SurfaceSize, SyntheticFontProvider,
+    TtfParserProvider,
 };
 
 const FONT: FontId = FontId::new(1);
@@ -42,7 +43,7 @@ struct Counting {
 impl Counting {
     fn new() -> Arc<Self> {
         Arc::new(Self {
-            inner: SyntheticFontProvider::new().with_size(FONT, au(20)),
+            inner: SyntheticFontProvider::new(),
             rasterized: Mutex::default(),
         })
     }
@@ -53,26 +54,62 @@ impl Counting {
 }
 
 impl FontProvider for Counting {
-    fn rasterize(&self, font: FontId, glyph: GlyphId) -> Result<GlyphBitmap, GraphicsError> {
+    fn face(&self, request: &FontRequest) -> Result<FontId, GraphicsError> {
+        self.inner.face(request)
+    }
+
+    fn face_for_char(
+        &self,
+        request: &FontRequest,
+        character: char,
+    ) -> Result<FontId, GraphicsError> {
+        self.inner.face_for_char(request, character)
+    }
+
+    fn rasterize_within(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+        area: Rect,
+    ) -> Result<GlyphBitmap, GraphicsError> {
+        self.inner.rasterize_within(font, glyph, size, area)
+    }
+
+    fn rasterize(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+    ) -> Result<GlyphBitmap, GraphicsError> {
         self.rasterized.lock().unwrap().push(glyph);
-        self.inner.rasterize(font, glyph)
+        self.inner.rasterize(font, glyph, size)
     }
 
-    fn glyph_bounds(&self, font: FontId, glyph: GlyphId) -> Result<Option<Rect>, GraphicsError> {
-        self.inner.glyph_bounds(font, glyph)
+    fn glyph_bounds(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+    ) -> Result<Option<Rect>, GraphicsError> {
+        self.inner.glyph_bounds(font, glyph, size)
     }
 
-    fn metrics(&self, font: FontId) -> Result<FaceMetrics, GraphicsError> {
-        self.inner.metrics(font)
+    fn metrics(&self, font: FontId, size: FontSize) -> Result<FaceMetrics, GraphicsError> {
+        self.inner.metrics(font, size)
     }
 
     fn glyph_for_char(&self, font: FontId, character: char) -> Result<GlyphId, GraphicsError> {
         self.inner.glyph_for_char(font, character)
     }
 
-    fn advance(&self, font: FontId, glyph: GlyphId) -> Result<Au, GraphicsError> {
-        self.inner.advance(font, glyph)
+    fn advance(&self, font: FontId, glyph: GlyphId, size: FontSize) -> Result<Au, GraphicsError> {
+        self.inner.advance(font, glyph, size)
     }
+}
+
+const fn px(pixels: i32) -> FontSize {
+    FontSize::new(Au::from_whole_px(pixels).unwrap())
 }
 
 /// Draws one glyph whose mask has its top-left corner at each of `corners`.
@@ -88,7 +125,7 @@ fn draw(fonts: &Arc<Counting>, clip: Option<PxRect>, corners: &[(i32, i32)]) -> 
     if let Some(region) = clip {
         builder.push_clip(region).unwrap();
     }
-    builder.draw_text(run, Color::BLACK, FONT).unwrap();
+    builder.draw_text(run, Color::BLACK, FONT, px(20)).unwrap();
     if clip.is_some() {
         builder.pop_clip().unwrap();
     }
@@ -168,27 +205,31 @@ fn only_the_glyphs_reaching_the_clip_are_rasterized() {
 }
 
 /// Every provider's bounds are exactly the rectangle of the bitmap it returns.
-fn assert_bounds_match(fonts: &dyn FontProvider, glyph: GlyphId) {
-    let bitmap = fonts.rasterize(FONT, glyph).unwrap();
+fn assert_bounds_match(fonts: &dyn FontProvider, size: FontSize, glyph: GlyphId) {
+    let bitmap = fonts.rasterize(FONT, glyph, size).unwrap();
     let expected = (!bitmap.is_empty()).then(|| {
         let width = Au::from_surface_length(bitmap.width()).unwrap();
         let height = Au::from_surface_length(bitmap.height()).unwrap();
         Rect::new(bitmap.bearing(), Size::new(width, height).unwrap())
     });
 
-    assert_eq!(fonts.glyph_bounds(FONT, glyph), Ok(expected), "{glyph:?}");
+    assert_eq!(
+        fonts.glyph_bounds(FONT, glyph, size),
+        Ok(expected),
+        "{glyph:?}"
+    );
 }
 
 #[test]
 fn bounds_match_the_rasterized_bitmap() {
     for pixels in [1, 9, 16, 33] {
-        let synthetic = SyntheticFontProvider::new().with_size(FONT, au(pixels));
+        let synthetic = SyntheticFontProvider::new();
         let outlines = TtfParserProvider::new()
-            .with_face(FONT, support::face(&[1, 300, 599]), au(pixels))
+            .with_face(FONT, support::face(&[1, 300, 599]))
             .unwrap();
         for index in 0..=4 {
-            assert_bounds_match(&synthetic, GlyphId::new(index));
-            assert_bounds_match(&outlines, GlyphId::new(index));
+            assert_bounds_match(&synthetic, px(pixels), GlyphId::new(index));
+            assert_bounds_match(&outlines, px(pixels), GlyphId::new(index));
         }
     }
 }
@@ -196,26 +237,27 @@ fn bounds_match_the_rasterized_bitmap() {
 #[test]
 fn every_provider_passes_the_bounds_check() {
     let glyphs: Vec<GlyphId> = (0..=4).map(GlyphId::new).collect();
-    let synthetic = SyntheticFontProvider::new().with_size(FONT, au(16));
+    let synthetic = SyntheticFontProvider::new();
     let outlines = TtfParserProvider::new()
-        .with_face(FONT, support::face(&[1, 300, 599]), au(16))
+        .with_face(FONT, support::face(&[1, 300, 599]))
         .unwrap();
 
-    run_glyph_bounds_check(&synthetic, FONT, &glyphs);
-    run_glyph_bounds_check(&outlines, FONT, &glyphs);
-    run_glyph_bounds_check(Counting::new().as_ref(), FONT, &glyphs);
+    run_glyph_bounds_check(&synthetic, FONT, px(16), &glyphs);
+    run_glyph_bounds_check(&outlines, FONT, px(16), &glyphs);
+    run_glyph_bounds_check(Counting::new().as_ref(), FONT, px(16), &glyphs);
 }
 
 #[test]
 fn bounds_of_an_unregistered_font_are_refused() {
     let unavailable = Err(GraphicsError::FontUnavailable { font: FONT });
     assert_eq!(
-        TtfParserProvider::new().glyph_bounds(FONT, GLYPH),
+        TtfParserProvider::new().glyph_bounds(FONT, GLYPH, px(16)),
         unavailable
     );
+    let other = FontId::new(99);
     assert_eq!(
-        SyntheticFontProvider::new().glyph_bounds(FONT, GLYPH),
-        unavailable
+        SyntheticFontProvider::new().glyph_bounds(other, GLYPH, px(16)),
+        Err(GraphicsError::FontUnavailable { font: other })
     );
 }
 
@@ -223,36 +265,71 @@ fn bounds_of_an_unregistered_font_are_refused() {
 struct WrongBounds(Option<Rect>);
 
 impl FontProvider for WrongBounds {
-    fn rasterize(&self, font: FontId, glyph: GlyphId) -> Result<GlyphBitmap, GraphicsError> {
-        Counting::new().inner.rasterize(font, glyph)
+    fn face(&self, request: &FontRequest) -> Result<FontId, GraphicsError> {
+        SyntheticFontProvider::new().face(request)
     }
 
-    fn glyph_bounds(&self, _: FontId, _: GlyphId) -> Result<Option<Rect>, GraphicsError> {
+    fn face_for_char(
+        &self,
+        request: &FontRequest,
+        character: char,
+    ) -> Result<FontId, GraphicsError> {
+        SyntheticFontProvider::new().face_for_char(request, character)
+    }
+
+    fn rasterize_within(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+        area: Rect,
+    ) -> Result<GlyphBitmap, GraphicsError> {
+        SyntheticFontProvider::new().rasterize_within(font, glyph, size, area)
+    }
+
+    fn rasterize(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+    ) -> Result<GlyphBitmap, GraphicsError> {
+        SyntheticFontProvider::new().rasterize(font, glyph, size)
+    }
+
+    fn glyph_bounds(
+        &self,
+        _: FontId,
+        _: GlyphId,
+        _: FontSize,
+    ) -> Result<Option<Rect>, GraphicsError> {
         Ok(self.0)
     }
 
-    fn metrics(&self, font: FontId) -> Result<FaceMetrics, GraphicsError> {
-        Counting::new().inner.metrics(font)
+    fn metrics(&self, font: FontId, size: FontSize) -> Result<FaceMetrics, GraphicsError> {
+        SyntheticFontProvider::new().metrics(font, size)
     }
 
     fn glyph_for_char(&self, font: FontId, character: char) -> Result<GlyphId, GraphicsError> {
-        Counting::new().inner.glyph_for_char(font, character)
+        SyntheticFontProvider::new().glyph_for_char(font, character)
     }
 
-    fn advance(&self, font: FontId, glyph: GlyphId) -> Result<Au, GraphicsError> {
-        Counting::new().inner.advance(font, glyph)
+    fn advance(&self, font: FontId, glyph: GlyphId, size: FontSize) -> Result<Au, GraphicsError> {
+        SyntheticFontProvider::new().advance(font, glyph, size)
     }
 }
 
 #[test]
 #[should_panic(expected = "is None but its bitmap covers")]
 fn the_bounds_check_refuses_missing_bounds() {
-    run_glyph_bounds_check(&WrongBounds(None), FONT, &[GLYPH]);
+    run_glyph_bounds_check(&WrongBounds(None), FONT, px(20), &[GLYPH]);
 }
 
 #[test]
 fn the_bounds_check_refuses_bounds_short_on_any_edge() {
-    let exact = Counting::new().glyph_bounds(FONT, GLYPH).unwrap().unwrap();
+    let exact = Counting::new()
+        .glyph_bounds(FONT, GLYPH, px(20))
+        .unwrap()
+        .unwrap();
     let origin = exact.origin();
     let shifted = |dx: i32, dy: i32| {
         let moved = Point::new(
@@ -268,7 +345,7 @@ fn the_bounds_check_refuses_bounds_short_on_any_edge() {
 
     for short in [shifted(1, 0), shifted(0, 1), size(1, 0), size(0, 1)] {
         let outcome = std::panic::catch_unwind(|| {
-            run_glyph_bounds_check(&WrongBounds(Some(short)), FONT, &[GLYPH]);
+            run_glyph_bounds_check(&WrongBounds(Some(short)), FONT, px(20), &[GLYPH]);
         });
         assert!(outcome.is_err(), "{short} was accepted");
     }
@@ -276,18 +353,26 @@ fn the_bounds_check_refuses_bounds_short_on_any_edge() {
 
 #[test]
 fn the_bounds_check_accepts_larger_bounds() {
-    let exact = Counting::new().glyph_bounds(FONT, GLYPH).unwrap().unwrap();
+    let exact = Counting::new()
+        .glyph_bounds(FONT, GLYPH, px(20))
+        .unwrap()
+        .unwrap();
     let origin = Point::new(
         exact.min_x().saturating_sub(au(1)),
         exact.min_y().saturating_sub(au(1)),
     );
     let size = Size::new(au(GLYPH_WIDTH + 2), au(GLYPH_HEIGHT + 2)).unwrap();
 
-    run_glyph_bounds_check(&WrongBounds(Some(Rect::new(origin, size))), FONT, &[GLYPH]);
+    run_glyph_bounds_check(
+        &WrongBounds(Some(Rect::new(origin, size))),
+        FONT,
+        px(20),
+        &[GLYPH],
+    );
 }
 
 #[test]
 #[should_panic(expected = "nothing was checked")]
 fn the_bounds_check_refuses_a_run_without_ink() {
-    run_glyph_bounds_check(&WrongBounds(None), FONT, &[]);
+    run_glyph_bounds_check(&WrongBounds(None), FONT, px(20), &[]);
 }

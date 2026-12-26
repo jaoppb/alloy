@@ -30,7 +30,6 @@ use self::present_failures::PresentFailures;
 pub use self::present_failures::Retry;
 pub use self::scene::{ChromeScene, ContentScene, Scene};
 use self::shift::RetainedPage;
-use crate::application::paint::DEFAULT_FONT;
 use crate::application::phase::PHASE;
 use crate::application::pipeline::{
     draw_page, raster_frame, render_dom_with_links, surface_length_to_au,
@@ -338,7 +337,6 @@ impl<B: RenderBackend> Compositor<B> {
         let mut builder = DisplayListBuilder::new();
         OmniboxPainter::new(scene.fonts().as_ref())
             .with_theme(*chrome.theme())
-            .with_font(DEFAULT_FONT)
             .paint(
                 chrome.omnibox(),
                 surface_length_to_au(chrome.size().width())?.to_px(),

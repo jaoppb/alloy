@@ -209,7 +209,7 @@ struct Recording(Arc<Mutex<Vec<ComputedText>>>);
 impl TextMeasurer for Recording {
     fn measure(&self, run: &TextRun, style: &ComputedText) -> Result<ShapedText, CssError> {
         if run.as_str() == "a" {
-            self.0.lock().unwrap().push(*style);
+            self.0.lock().unwrap().push(style.clone());
         }
         MonospaceMetrics::new().measure(run, style)
     }
@@ -225,11 +225,12 @@ fn the_measurer_is_asked_for_the_computed_family_weight_style_and_size() {
          font-family:Georgia, serif'>a</div>",
     );
 
-    let style = *recording
+    let style = recording
         .0
         .lock()
         .unwrap()
         .first()
+        .cloned()
         .expect("the text was measured");
     assert_eq!(style.font_size(), Au::from_whole_px(20).unwrap());
     assert_eq!(style.font_weight().to_string(), "bold");
