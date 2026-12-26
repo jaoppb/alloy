@@ -11,6 +11,7 @@ use core::ops::Range;
 use graphics::{Au, FaceMetrics, FontId, FontSize, GlyphId};
 
 use crate::domain::computed::font::FontFamilyList;
+use crate::domain::computed::style::ComputedStyle;
 use crate::domain::computed::text_advance::font_style::FontStyle;
 use crate::domain::computed::text_advance::font_weight::FontWeight;
 
@@ -66,6 +67,17 @@ impl ComputedText {
             weight: FontWeight::NORMAL,
             style: FontStyle::Normal,
         }
+    }
+
+    /// What a measurer and a painter need of `style` to choose its face, at
+    /// the computed `font_size` — so both choose the same one.
+    #[must_use]
+    pub fn of(style: &ComputedStyle, font_size: Au) -> Self {
+        let advance = style.text_advance();
+        Self::new(font_size)
+            .with_font_family(style.font_family().clone())
+            .with_font_weight(advance.font_weight())
+            .with_font_style(advance.font_style())
     }
 
     #[must_use]

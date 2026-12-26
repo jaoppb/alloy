@@ -45,7 +45,7 @@ impl FontBackedMeasurer {
         if let Some((_, request)) = known {
             return request.clone();
         }
-        let request = request_for(style);
+        let request = font_request(style);
         *last = Some((style.clone(), request.clone()));
         request
     }
@@ -137,7 +137,11 @@ fn append(stretches: &mut Vec<(FontId, Vec<ShapedGlyph>)>, face: FontId, glyph: 
     stretches.push((face, vec![glyph]));
 }
 
-fn request_for(style: &ComputedText) -> FontRequest {
+/// The faces `style` asks a `graphics::FontProvider` for. A painter that needs
+/// the metrics of a face, not only its glyphs, asks with the same request the
+/// measurer did.
+#[must_use]
+pub fn font_request(style: &ComputedText) -> FontRequest {
     let families = style.font_family().iter().map(|family| match family {
         FontFamily::Named(name) => RequestedFamily::Named(Arc::clone(name.shared())),
         FontFamily::Generic(generic) => RequestedFamily::Generic(host_generic(*generic)),

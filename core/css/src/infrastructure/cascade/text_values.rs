@@ -5,15 +5,16 @@
 //! `text-decoration-style`, `text-decoration` (shorthand), `text-transform`,
 //! `text-overflow`, `overflow-wrap` (and `word-wrap`), `word-break`.
 
-use crate::domain::color::CssColor;
+use crate::domain::color::ColorOrCurrent;
 use crate::domain::computed::text_advance::{
     FontStyle, FontWeight, LetterSpacing, LineHeight, LineHeightFactor, LineHeightPercentage,
     OverflowWrap, TextAdvanceStyle, TextDecoration, TextDecorationLine, TextDecorationStyle,
     TextOverflow, TextTransform, WordBreak, WordSpacing,
 };
 use crate::domain::length::Length;
+use crate::infrastructure::cascade::visual_values::parse_border_color;
 use crate::infrastructure::parser::token::Token;
-use crate::infrastructure::parser::values::{component_values, parse_color, parse_length};
+use crate::infrastructure::parser::values::{component_values, parse_length};
 
 /// Parses `font-weight` keywords and numeric weights.
 #[must_use]
@@ -144,10 +145,10 @@ pub fn parse_text_decoration_style(tokens: &[Token]) -> Option<TextDecorationSty
     }
 }
 
-/// Parses `text-decoration-color`.
+/// Parses `text-decoration-color`: a colour or `currentcolor`.
 #[must_use]
-pub fn parse_text_decoration_color(tokens: &[Token]) -> Option<CssColor> {
-    parse_color(tokens)
+pub fn parse_text_decoration_color(tokens: &[Token]) -> Option<ColorOrCurrent> {
+    parse_border_color(tokens)
 }
 
 /// The one line a component names, if it is a line keyword.
@@ -169,7 +170,7 @@ fn decoration_line_of(component: &[Token]) -> Option<TextDecorationLine> {
 struct DecorationParts {
     line: TextDecorationLine,
     style: Option<TextDecorationStyle>,
-    color: Option<CssColor>,
+    color: Option<ColorOrCurrent>,
 }
 
 impl DecorationParts {
@@ -187,7 +188,7 @@ impl DecorationParts {
         if self.color.is_some() {
             return None;
         }
-        self.color = Some(parse_color(component)?);
+        self.color = Some(parse_text_decoration_color(component)?);
         Some(self)
     }
 
@@ -195,7 +196,7 @@ impl DecorationParts {
         TextDecoration::initial()
             .with_line(self.line)
             .with_style(self.style.unwrap_or(TextDecorationStyle::Solid))
-            .with_color(self.color.unwrap_or(CssColor::BLACK))
+            .with_color(self.color.unwrap_or_default())
     }
 }
 

@@ -1,34 +1,9 @@
 //! Border color types (`border-color`, `border-top-color`, etc.).
 
-use crate::domain::color::CssColor;
+use crate::domain::color::{ColorOrCurrent, CssColor};
 
 /// The color of a box border (CSS Backgrounds & Borders L3 §4.1).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum BorderColor {
-    /// Resolved against the element's `color` property at paint time (CSS `initial` value).
-    #[default]
-    CurrentColor,
-    /// An explicit colour.
-    Color(CssColor),
-}
-
-impl BorderColor {
-    /// Resolved colour for this border side given the element's text colour.
-    #[must_use]
-    pub const fn resolve(self, current_color: CssColor) -> CssColor {
-        match self {
-            Self::CurrentColor => current_color,
-            Self::Color(color) => color,
-        }
-    }
-}
-
-impl From<CssColor> for BorderColor {
-    fn from(color: CssColor) -> Self {
-        Self::Color(color)
-    }
-}
+pub type BorderColor = ColorOrCurrent;
 
 /// A quartet of border colours for the four sides of a box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
