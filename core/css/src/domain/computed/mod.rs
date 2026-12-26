@@ -17,6 +17,7 @@ pub mod sizing;
 pub mod sizing_constraints;
 pub mod style;
 pub mod text_advance;
+pub(crate) mod token_boundary;
 pub(crate) mod var_openings;
 pub(crate) mod var_template;
 pub mod variables;

@@ -10,6 +10,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use crate::domain::computed::token_boundary::separator_between;
 use crate::domain::computed::var_template::{Segment, UnclosedCall, VarCall};
 use crate::domain::computed::variables::{CustomPropertiesMap, VariableError, VariableName};
 use crate::infrastructure::cascade::variable_cycles::CyclicVariables;
@@ -226,14 +227,17 @@ impl<'map> Substitution<'map> {
     }
 }
 
-/// Appends `text` to `output` unless that would push it past
-/// [`MAX_SUBSTITUTED_BYTES`].
+/// Appends `text` to `output`, kept apart from what it would merge with,
+/// unless that would push it past [`MAX_SUBSTITUTED_BYTES`].
 fn append_bounded(output: &mut String, text: &str) -> Result<(), VariableError> {
-    if output.len().saturating_add(text.len()) > MAX_SUBSTITUTED_BYTES {
+    let separator = separator_between(output, text);
+    let appended = separator.len().saturating_add(text.len());
+    if output.len().saturating_add(appended) > MAX_SUBSTITUTED_BYTES {
         return Err(VariableError::ExpansionLimit {
             limit_bytes: MAX_SUBSTITUTED_BYTES,
         });
     }
+    output.push_str(separator);
     output.push_str(text);
     Ok(())
 }

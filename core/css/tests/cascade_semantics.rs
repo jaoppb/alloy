@@ -1119,3 +1119,64 @@ fn root_wins_over_the_html_type_selector_in_either_order() {
         assert_eq!(style_of(sheet, "html").color(), RED, "{sheet}");
     }
 }
+
+// ---- substituted values stay apart (CSS Variables L1 §3) -------------------
+
+const GLUE_VARIABLES: &str = "html { --a: 10px; --b: 40px; --c: solid; --n: 10 }";
+
+#[test]
+fn values_written_without_a_space_stay_two_values() {
+    for margin in [
+        "var(--a)var(--b)",
+        "var(--a)/**/var(--b)",
+        "var(--no, 10px)var(--no, 40px)",
+    ] {
+        let sheet = format!("{GLUE_VARIABLES} p {{ margin: {margin} }}");
+        let paragraph = style_of(&sheet, "p");
+        assert_eq!(
+            paragraph.margin().top(),
+            Sizing::Fixed(Length::Pixels(10.0)),
+            "{margin}"
+        );
+        assert_eq!(
+            paragraph.margin().right(),
+            Sizing::Fixed(Length::Pixels(40.0)),
+            "{margin}"
+        );
+    }
+}
+
+#[test]
+fn a_keyword_and_a_colour_after_a_var_stay_apart() {
+    let sheet = format!("{GLUE_VARIABLES} p {{ border: 4px var(--c)/**/blue }}");
+    let paragraph = style_of(&sheet, "p");
+    assert_eq!(
+        sides_of(&paragraph),
+        [(
+            Length::Pixels(4.0),
+            BorderStyle::Solid,
+            BorderColor::Color(BLUE)
+        ); 4]
+    );
+}
+
+#[test]
+fn a_custom_property_built_from_two_calls_keeps_two_values() {
+    let sheet =
+        format!("{GLUE_VARIABLES} div {{ --m: var(--a)var(--b) }} p {{ margin: var(--m) }}");
+    let paragraph = style_of(&sheet, "p");
+    assert_eq!(
+        paragraph.margin().right(),
+        Sizing::Fixed(Length::Pixels(40.0))
+    );
+}
+
+#[test]
+fn a_number_and_a_unit_never_become_one_dimension() {
+    let sheet = format!("{GLUE_VARIABLES} p {{ margin: 3px; margin: var(--n)px }}");
+    // Invalid at computed-value time: `unset`, not the earlier declaration.
+    assert_eq!(
+        style_of(&sheet, "p").margin().top(),
+        Sizing::Fixed(Length::ZERO)
+    );
+}
