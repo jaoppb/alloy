@@ -589,3 +589,23 @@ fn reload_works_with_the_address_bar_focused_and_a_held_key_reloads_once() {
     let held = named(f5, Modifiers::NONE, KeyState::Repeated);
     assert!(effects_of(controller.handle_key(&tree, &held)).is_empty());
 }
+
+#[test]
+fn a_held_clipboard_chord_fires_once() {
+    let router = router(HostOs::Other);
+    for letter in ["v", "c", "x", "a"] {
+        let event = key(
+            LogicalKey::Character(text(letter)),
+            KeyCode::UNIDENTIFIED,
+            Some(letter),
+            CTRL,
+            KeyState::Repeated,
+        );
+
+        assert_eq!(
+            router.route_key(&event, FocusTarget::Omnibox),
+            None,
+            "{letter}"
+        );
+    }
+}

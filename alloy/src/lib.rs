@@ -20,7 +20,10 @@ pub use application::pipeline::{
     render_dom_with_links, render_html_to_png, render_html_with_font_provider, run_render,
 };
 pub use application::runtime_font::RuntimeFontProvider;
-pub use application::{BrowserApp, Compositor, Damage, KeymapSource, LoopStats, resolve_keymap};
+pub use application::{
+    BrowserApp, ClipboardAccess, Compositor, Damage, KeymapSource, LoopStats, NoClipboard,
+    PasteReply, resolve_keymap,
+};
 pub use composition::initial_window_attributes;
 pub use error::AlloyError;
 pub use infrastructure::software_compositor;

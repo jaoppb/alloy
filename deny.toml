@@ -59,6 +59,8 @@ allow = [
 	# Community Data License Agreement – Permissive 2.0 — `webpki-roots` ships the
 	# Mozilla CA set under this data licence.
 	"CDLA-Permissive-2.0",
+	# `clipboard-win` and `error-code`, Windows only, through `arboard` (#498).
+	"BSL-1.0",
 ]
 confidence-threshold = 0.9
 
@@ -105,6 +107,8 @@ skip = [
 	# of this workspace and the rest of `winit`'s own tree are on `thiserror` 2.
 	{ name = "thiserror" },
 	{ name = "thiserror-impl" },
+	# macOS: `arboard` is on `objc2-app-kit` 0.3 and `winit` on 0.2.
+	{ name = "objc2-app-kit" },
 ]
 deny = []
 

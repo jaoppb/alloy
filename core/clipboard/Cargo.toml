@@ -1,0 +1,25 @@
+[package]
+name = "clipboard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "The replaceable Clipboard port, its headless reference and the system adapters (PRD-011, ADR-0033)."
+
+# `ADR-0011` item 6: `--no-default-features` is the `no-clipboard` build, with the
+# domain, the port, the conformance suite and `MemoryClipboard` and no system
+# library at all.
+[features]
+default = ["system"]
+system = ["dep:arboard", "dep:raw-window-handle", "dep:wayland-clipboard"]
+
+[dependencies]
+thiserror = { workspace = true }
+arboard = { workspace = true, optional = true }
+raw-window-handle = { workspace = true, optional = true }
+wayland-clipboard = { path = "../wayland-clipboard", optional = true }
+
+[lints]
+workspace = true

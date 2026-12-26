@@ -79,6 +79,13 @@ impl WinitSystem {
     pub fn window_handle(&self) -> Option<Arc<Window>> {
         self.handler.window.clone()
     }
+
+    /// The connection to the display server, which stays open as long as the
+    /// handle lives. The clipboard adopts it (`ADR-0033`).
+    #[must_use]
+    pub fn display_handle(&self) -> Arc<winit::event_loop::OwnedDisplayHandle> {
+        Arc::new(self.event_loop.owned_display_handle())
+    }
 }
 
 impl WindowSystem for WinitSystem {

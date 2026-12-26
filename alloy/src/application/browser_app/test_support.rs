@@ -16,6 +16,7 @@ use window::{HeadlessWindowSystem, RecordingPresenter, SurfaceSize, WindowSystem
 
 use crate::application::browser_app::BrowserApp;
 use crate::application::browser_services::BrowserServices;
+use crate::application::clipboard_access::ClipboardAccess;
 use crate::application::compositor::Compositor;
 use crate::application::event_loop::pump_once;
 use crate::application::fetch_channel::{FetchOutbox, fetch_channel};
@@ -100,6 +101,13 @@ type TestBrowser<B> = BrowserApp<SyntheticFontProvider, InlineFetchExecutor, NoP
 pub struct TestApp<B = SoftwareBackend> {
     app: TestBrowser<B>,
     outbox: FetchOutbox,
+}
+
+impl<B: RenderBackend> TestApp<B> {
+    pub fn with_clipboard(mut self, clipboard: Box<dyn ClipboardAccess>) -> Self {
+        self.app = self.app.with_clipboard(clipboard);
+        self
+    }
 }
 
 impl<B> Deref for TestApp<B> {

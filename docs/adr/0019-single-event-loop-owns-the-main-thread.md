@@ -261,3 +261,9 @@ fetch. A press of a mouse button other than the left one crosses the loop whole,
 
 Reload (#373) is a traversal to the entry shown: it supersedes a load in flight, adds no entry and restores the offset.
 With no entry it does nothing, so it never cancels the first load.
+
+## Amendment — 2026-12-26: the clipboard is read off the loop (#498)
+
+A clipboard read waits for another program. `alloy`'s `ThreadClipboard` reads and writes on two threads of its own; a
+paste is asked for on one pump and its answer is folded in on a later one. A late answer is dropped if the user has
+touched the address bar, or a navigation started, since the key.

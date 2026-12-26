@@ -146,7 +146,7 @@ fn a_batch_with_no_events_did_no_work_and_a_fetch_alone_is_work() {
     let mut events = PumpEvents::default();
     assert!(!events.did_work());
 
-    events.observe_fetch();
+    events.observe_reply();
 
     assert!(events.did_work());
 }

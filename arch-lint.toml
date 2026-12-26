@@ -30,6 +30,8 @@ exclude = [
     # The html5lib replay is the same: it panics on a malformed fixture and reports every
     # diverging case at once (#31).
     "core/html/tests/html5lib_entities.rs",
+    # The clipboard conformance suite is the same assertion-code carve-out (ADR-0011 item 6).
+    "core/clipboard/src/application/conformance.rs",
 ]
 respect_gitignore = true
 
@@ -204,6 +206,26 @@ paths = ["core/ui/**"]
 [[scopes]]
 name = "region"
 paths = ["core/region/**"]
+
+[[scopes]]
+name = "clipboard"
+paths = ["core/clipboard/**"]
+
+# Everything in `clipboard` but the one file that names a system library (ADR-0033).
+[[scopes]]
+name = "clipboard-system-free"
+paths = [
+    "core/clipboard/src/domain/**",
+    "core/clipboard/src/application/**",
+    "core/clipboard/src/lib.rs",
+    "core/clipboard/src/infrastructure/mod.rs",
+    "core/clipboard/src/infrastructure/memory.rs",
+]
+
+# The one crate with `unsafe` of its own (ADR-0033).
+[[scopes]]
+name = "wayland-clipboard"
+paths = ["core/wayland-clipboard/**"]
 
 [[scopes]]
 name = "platform-domain"
@@ -539,6 +561,26 @@ deny = [
     "crate::application::effects::**",
 ]
 message = "alloy's infrastructure adapters implement application ports; they must not call the event loop, BrowserApp or the EffectExecutor (#115, ADR-0010)."
+
+# core/clipboard is a leaf port over system libraries, and core/wayland-clipboard holds one
+# `unsafe` call and nothing else (ADR-0033).
+[[restrict-use]]
+name = "clipboard-isolated"
+scope = "clipboard"
+deny = ["alloy::**", "browser::**", "ui::**", "window::**", "dom::**", "css::**", "network::**", "engine::**", "rhai::**", "winit::**"]
+message = "core/clipboard is a leaf port: it takes a raw-window-handle display, not another subsystem (PRD-011, ADR-0033)."
+
+[[restrict-use]]
+name = "clipboard-system-confined"
+scope = "clipboard-system-free"
+deny = ["arboard::**", "wayland_clipboard::**", "raw_window_handle::**"]
+message = "system clipboard libraries stay in core/clipboard/src/infrastructure/system.rs (ADR-0011 item 6)."
+
+[[restrict-use]]
+name = "wayland-clipboard-isolated"
+scope = "wayland-clipboard"
+deny = ["alloy::**", "clipboard::**", "ui::**", "window::**", "winit::**", "std::thread::**"]
+message = "core/wayland-clipboard holds the one unsafe call and its safety argument, nothing else (ADR-0033, ADR-0018)."
 
 # core/region is a leaf: the one vocabulary `ui` and `browser` share. It carries a `Rect` and nothing else (ADR-0026).
 [[restrict-use]]

@@ -13,6 +13,8 @@ description = "The browser chrome as a widget domain: UI render tree, hit testin
 # opaque `region::ContentRegion`s. It names no `css`, `dom`, `engine` or thread —
 # enforced by `arch-lint.toml`.
 [dependencies]
+# `ClipboardText` only; no system clipboard.
+clipboard = { path = "../clipboard", default-features = false }
 # Domain types and the display-list builder only; the rasterizer stays off.
 graphics = { path = "../graphics", default-features = false }
 # `Url`, `NetworkError`; the sockets and TLS stay off.
@@ -20,6 +22,7 @@ network = { path = "../network", default-features = false }
 platform = { path = "../platform" }
 region = { path = "../region" }
 thiserror = { workspace = true }
+tracing = { workspace = true }
 # Event vocabulary only (`SurfaceSize`, `PhysicalPosition`, `LogicalKey`, `InputText`); no winit.
 window = { path = "../window", default-features = false }
 

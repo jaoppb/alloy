@@ -155,6 +155,7 @@ golden e2e test run against instead of a real display.
 | **6**   | `WindowEvent::Scroll` carries the held `Modifiers`, and `ScrollOffset` is renamed `ScrollMovement` (#371). | Migration note below. |
 | **7** | `WindowEvent::PointerButton` carries the held `Modifiers`; `LogicalKey` names the browser media keys (#372). | Migration note below. |
 | **8**   | `LogicalKey` names the browser refresh media key (#373). | Migration note below. |
+| **9**   | The `winit` adapter hands out its display handle (#498). | Migration note below. |
 
 **`3 → 4` migration note** (no `ControlKey` alias; full detail in `docs/architecture/window-system-port-contract.md`
 §4):
@@ -191,3 +192,7 @@ golden e2e test run against instead of a real display.
 **`7 -> 8` migration note.**
 
 - `LogicalKey::BrowserRefresh` is reported where `Other` was.
+
+**`8 -> 9` migration note.**
+
+- `WinitSystem::display_handle` is new, for the clipboard (`ADR-0033`). The two port traits do not change.

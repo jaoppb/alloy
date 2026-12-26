@@ -103,7 +103,10 @@ pub mod infrastructure;
 ///
 /// `7 -> 8`: `LogicalKey` names the `BrowserRefresh` media key, which was
 /// `Other` (issue #373).
-pub const PORT_SCHEMA_VERSION: u32 = 8;
+///
+/// `8 -> 9`: the `winit` adapter hands out its display handle
+/// (`WinitSystem::display_handle`), which the clipboard adopts (#498).
+pub const PORT_SCHEMA_VERSION: u32 = 9;
 
 pub use application::conformance;
 pub use application::{Presenter, PumpStatus, WindowSystem};

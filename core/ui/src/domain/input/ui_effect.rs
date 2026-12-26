@@ -1,8 +1,11 @@
 //! [`UiEffect`] — what handling input asks the executor to do.
 
+use clipboard::ClipboardText;
 use graphics::Au;
 use network::{NetworkError, Url};
 use region::RegionId;
+
+use crate::domain::omnibox::PasteTicket;
 
 /// The effect of one input on the chrome. `core/ui` mutates nothing outside
 /// itself: `alloy`'s executor carries these out (`ADR-0026`).
@@ -31,4 +34,12 @@ pub enum UiEffect {
     GoForward,
     /// Fetch the page shown again.
     Reload,
+    /// Read the clipboard; the answer comes back through `UiController::paste`
+    /// with this ticket.
+    RequestPaste(PasteTicket),
+    /// Put the text on the clipboard.
+    Copy(ClipboardText),
+    /// Put the text on the clipboard and, only if it was taken, remove it
+    /// (`UiController::finish_cut`).
+    Cut(ClipboardText),
 }

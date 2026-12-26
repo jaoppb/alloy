@@ -37,6 +37,21 @@ command -v jq >/dev/null || {
 echo "== forbid(unsafe_code) sweep =="
 cargo geiger --manifest-path "$manifest_path" --forbid-only --output-format Ascii
 
+# `forbid-only` above only reports. One crate may hold `unsafe` of our own
+# (ADR-0018, ADR-0033); every other library and binary root must forbid it.
+unforbidden="$(
+	cd "$repo_root"
+	grep -L '^#!\[forbid(unsafe_code)\]' \
+		alloy/src/lib.rs alloy/src/main.rs core/*/src/lib.rs core/runtime/*/src/lib.rs \
+		devtools/src/lib.rs extension/src/lib.rs || true
+)"
+if [ "$unforbidden" != "core/wayland-clipboard/src/lib.rs" ]; then
+	echo "unsafe-audit FAILED: only core/wayland-clipboard may lack #![forbid(unsafe_code)]; got:"
+	echo "$unforbidden"
+	exit 1
+fi
+echo "✓ every other crate root forbids unsafe_code"
+
 test -s "$allowlist" && grep -q '\[\[allow\]\]' "$allowlist"
 echo "✓ unsafe-allowlist.toml present and non-empty"
 
@@ -60,7 +75,7 @@ while IFS= read -r dep; do
 	# in the geiger report under this name if they are not on crates.io, and
 	# they are `#![forbid(unsafe_code)]` by construction (arch-lint / CI).
 	is_workspace_member=false
-	for member in engine dom css html graphics network platform window rhai-runtime rhai-bindings devtools extension js alloy; do
+	for member in browser clipboard css dom engine graphics html js network platform region ui wayland-clipboard window rhai-runtime rhai-bindings devtools extension alloy; do
 		[ "$dep" = "$member" ] && is_workspace_member=true && break
 	done
 	$is_workspace_member && continue

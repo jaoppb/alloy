@@ -1,0 +1,18 @@
+[package]
+name = "wayland-clipboard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "A safe wrapper over smithay-clipboard: the one crate with an `unsafe` block of its own (ADR-0033, ADR-0018)."
+
+# Keep this crate as small as its one `unsafe` call needs: nothing else belongs here.
+# `target.cfg` rather than a feature, so no consumer needs a `target_os` branch.
+[target.'cfg(target_os = "linux")'.dependencies]
+raw-window-handle = { workspace = true }
+smithay-clipboard = { workspace = true }
+
+[lints]
+workspace = true

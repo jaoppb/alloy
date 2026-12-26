@@ -205,3 +205,9 @@ The same version bump adds `WindowSystem::set_title(WindowTitle)` and `WindowSys
 
 Among the named editing keys, `Enter` is produced by the press only, never by an auto-repeat: it submits, and a rejected
 address keeps the focus (#193), so each repeat would submit it again.
+
+## Amendment — 2026-12-26: commands that need the address bar (#498)
+
+A command now states the focus it works with (`BrowserCommand::works_with`): the page's, the address bar's or either.
+`paste`, `copy`, `cut` and `select_all` work only in the address bar and fire once per press; elsewhere their keys do
+what they did unbound. Defaults: Ctrl with V, C, X, A (Cmd on macOS), and Shift+Insert and Ctrl+Insert off macOS.

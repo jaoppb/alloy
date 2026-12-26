@@ -108,3 +108,12 @@ It is accepted as a second row-1 exception, next to `ring`, recorded in `unsafe-
 Loading web fonts (`@font-face`) puts attacker-chosen bytes on this path, so the exception must be revisited before that
 lands. Rejected: leaking the bytes with `Box::leak` (safe, but font memory could never be freed), and caching derived
 values while still re-parsing on each miss.
+
+## Amendment — 2026-12-26: one crate with `unsafe` of our own (#498, `ADR-0033`)
+
+`smithay-clipboard` adopts the window system's `wl_display` through a raw pointer, so its constructor is `unsafe`.
+`core/wayland-clipboard` exists to make that one call behind a safe function, with the safety argument beside it. It
+denies `unsafe_code` and allows it in that one module;
+**every other hand-written crate keeps `#![forbid(unsafe_code)]`**, and `ci/unsafe_audit.sh` fails if any other crate
+root drops it. Nothing else may be added to the crate. `smithay-clipboard`, `arboard` and `raw-window-handle` are row-3
+(platform FFI) allowlist entries.

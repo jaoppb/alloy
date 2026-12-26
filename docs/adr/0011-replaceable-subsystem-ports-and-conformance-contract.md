@@ -122,6 +122,7 @@ specified; a CI gate is incomplete until items 6 and 7 are enforced.
 | `ContentScriptEngine` / `HostBindings` | `core/js`       | Mechanism          | `PRD-006`                             | `I3`         |
 | `CascadeResolver` / `LayoutEngine`     | `core/css`      | Mechanism + policy | `PRD-007`                             | `I3`         |
 | `TokenSink` / `TreeSink`               | `core/html`     | Mechanism + policy | `PRD-008`                             | `I3`         |
+| `Clipboard`                            | `core/clipboard` | Mechanism         | `PRD-012`                             | `v0.7`       |
 
 `PRD-002` and `PRD-005` are retroactively instances of this contract and gain a `no-<adapter>` feature and a conformance
 target when their crates are implemented. The concrete selection of the first content-JS engine (`boa` versus

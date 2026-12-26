@@ -35,6 +35,7 @@ This directory contains the Architecture Decision Records (ADRs) for Alloy using
 | [ADR-0029](0029-nix-flake-as-the-required-development-environment.md) | A Nix Flake Is the Required Development Environment | Accepted | 2026-11-21 |
 | [ADR-0031](0031-layout-places-the-glyphs.md) | Layout Places the Glyphs, Paint Only Draws Them | Accepted | 2026-12-25 |
 | [ADR-0032](0032-a-fontid-is-a-face-and-the-provider-chooses-it.md) | A `FontId` Is a Face, and the Provider Chooses It | Accepted | 2026-12-26 |
+| [ADR-0033](0033-clipboard-port-and-adapters.md) | A Clipboard Port over `smithay-clipboard` and `arboard` | Accepted | 2026-12-26 |
 
 ---
 
