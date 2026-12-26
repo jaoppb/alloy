@@ -219,7 +219,16 @@ pub mod infrastructure;
 /// `30` changes behaviour (issue #371): an inline box with no content gets a
 /// zero-size [`LayoutBox`] where it sits on its line, so it has a position.
 /// Nothing else moves. `PRD-007` §6 carries the migration note.
-pub const PORT_SCHEMA_VERSION: u32 = 30;
+///
+/// `31` changes a port signature and behaviour (issue #56, ADR-0031):
+/// [`TextMeasurer::measure`] answers a [`ShapedText`] (runs of glyphs with
+/// their face and its metrics) instead of one width, `TextMetrics` is gone,
+/// [`ComputedText`] carries family, weight and style, and [`FragmentText`]
+/// carries the glyphs layout placed. Layout applies `line-height` with a strut
+/// on every line box, `letter-spacing` and `word-spacing`, and no longer
+/// collapses or breaks at a no-break space. `PRD-007` §6 carries the migration
+/// note.
+pub const PORT_SCHEMA_VERSION: u32 = 31;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///
@@ -446,7 +455,7 @@ pub use domain::error::{CssError, CssStage, SourceSpan};
 pub use domain::font_context::{ElementFontSize, FontContext, RootFontSize};
 pub use domain::identifier::Identifier;
 pub use domain::input_type::InputType;
-pub use domain::layout_box_tree::{EdgeSizes, FragmentText, LayoutBox, LayoutBoxTree};
+pub use domain::layout_box_tree::{EdgeSizes, FragmentText, LayoutBox, LayoutBoxTree, PlacedRun};
 pub use domain::length::Length;
 pub use domain::media::{MediaCondition, MediaFeature, MediaQuery};
 pub use domain::node_role::NodeRole;
@@ -460,7 +469,7 @@ pub use domain::selector::{
 pub use domain::specificity::Specificity;
 pub use domain::styled_tree::{StyledNode, StyledTree};
 pub use domain::stylesheet_set::{InlineStyles, Origin, StyleRule, StyleSheetSet};
-pub use domain::text::{ComputedText, TextMetrics, TextRun};
+pub use domain::text::{ComputedText, ShapedGlyph, ShapedRun, ShapedText, TextRun};
 pub use domain::viewport::ViewportConstraints;
 pub use infrastructure::cascade::UaCascade;
 pub use infrastructure::font_backed_measurer::FontBackedMeasurer;

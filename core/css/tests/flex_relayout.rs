@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use css::{
     BlockLayout, CascadeResolver, ComputedText, CssError, DomSnapshot, LayoutBox, LayoutBoxTree,
-    LayoutEngine, MonospaceMetrics, Origin, TextMeasurer, TextMetrics, TextRun, UaCascade,
+    LayoutEngine, MonospaceMetrics, Origin, ShapedText, TextMeasurer, TextRun, UaCascade,
     ViewportConstraints, parse_stylesheet, snapshot,
 };
 use graphics::Au;
@@ -26,7 +26,7 @@ struct CountingMetrics {
 }
 
 impl TextMeasurer for CountingMetrics {
-    fn measure(&self, run: &TextRun, style: &ComputedText) -> Result<TextMetrics, CssError> {
+    fn measure(&self, run: &TextRun, style: &ComputedText) -> Result<ShapedText, CssError> {
         self.calls.fetch_add(1, Ordering::Relaxed);
         MonospaceMetrics::new().measure(run, style)
     }

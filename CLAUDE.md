@@ -33,7 +33,7 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
 - **B4 — `core/css`**: a full layout engine over the B0–B3 port skeleton — box model (`BoxEdges`, margin collapse,
   `box-sizing`), a complete inline formatting context (word segmentation, whitespace collapse, `text-align` incl.
   `justify`, baseline alignment), and Flexbox (CSS Flexbox L1 §9, single-line; multi-line `flex-wrap` documented as a
-  cut in `core/css/tests/data/MANIFEST.md` for v0.7). `css::PORT_SCHEMA_VERSION = 30` (`3` at the `I3` freeze; `4`–`10`
+  cut in `core/css/tests/data/MANIFEST.md` for v0.7). `css::PORT_SCHEMA_VERSION = 31` (`3` at the `I3` freeze; `4`–`10`
   fonts, shorthands, positioning/constraints/overflow, visual/typography/grid/logical, the PR #19 review
   round, #63, #64; `11` per-line inline fragments #134, `12` body-of-root and scroll-container facts #135, `13` `inline`
   as the initial `display` #136, `14` `<br>` #82, `15` the `NaturalSizes` port and replaced-element sizing #83,
@@ -137,6 +137,10 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `overflow` locks of the viewport and the section a `#fragment` holds; `core/ui` turns keys and the wheel into
   distances; `Damage::Scroll` shifts the content layer and rasters only the exposed strips (`DisplayList::translated`),
   never a relayout. No scrollbar yet (#468).
+- **#56 — layout places the glyphs** (ADR-0031): `TextMeasurer::measure` answers `ShapedText`, `FragmentText` carries
+  `PlacedRun`s and paint only translates and draws them. Line boxes follow CSS 2.1 §10.8 (strut, half-leading),
+  `letter-spacing`, `word-spacing` and `justify` are in the glyph positions, and U+00A0 never collapses or breaks.
+  Unicode line breaking, `pre-wrap`/`pre-line`, `<wbr>`, soft hyphens, `text-transform` and `lang` are the second PR.
 - **I4 — `alloy <url>`, native window rendering**: on `main` since PR #16 (`split/07`); `alloy/tests/e2e_golden.rs` is
   the mock-driven golden (`MockTransport` + `HeadlessWindowSystem`/`RecordingPresenter`), the coalescing invariants are
   unit tests in `browser_app/coalescing_tests.rs`, and the loop itself has the #115 shape above.

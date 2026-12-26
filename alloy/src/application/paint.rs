@@ -15,8 +15,7 @@ use css::{
     RootFontSize, StyledNode, StyledTree,
 };
 use graphics::{
-    Au, Color, DisplayListBuilder, FontId, FontProvider, GlyphId, GlyphInstance, GlyphRun,
-    GraphicsError, Point, Px, PxRect, Rect, Size,
+    Au, Color, DisplayListBuilder, FontId, GraphicsError, Point, Px, PxRect, Rect, Size,
 };
 
 use crate::application::overflow_clip::OverflowClips;
@@ -26,10 +25,9 @@ use crate::application::paint_scopes::PaintScopes;
 pub const DEFAULT_FONT: FontId = FontId::new(1);
 
 /// Paints all boxes in document order to the display list builder.
-pub fn paint_box_tree<F: FontProvider>(
+pub fn paint_box_tree(
     box_tree: &LayoutBoxTree,
     styled_tree: &StyledTree,
-    font_provider: &F,
     builder: &mut DisplayListBuilder,
 ) -> Result<(), GraphicsError> {
     let clips = OverflowClips::new(box_tree, styled_tree);
@@ -40,13 +38,7 @@ pub fn paint_box_tree<F: FontProvider>(
             continue;
         };
         scopes.enter(styled_node, builder)?;
-        paint_single_box(
-            laid_out,
-            styled_node,
-            root_font_size,
-            font_provider,
-            builder,
-        )?;
+        paint_single_box(laid_out, styled_node, root_font_size, builder)?;
         // The box's decorations are behind it now; what follows is inside it.
         if let (None, Some(region)) = (laid_out.text(), clips.own(laid_out)) {
             scopes.clip(rect_to_px_rect(region), builder)?;
@@ -55,11 +47,10 @@ pub fn paint_box_tree<F: FontProvider>(
     scopes.close_all(builder)
 }
 
-fn paint_single_box<F: FontProvider>(
+fn paint_single_box(
     laid_out: &LayoutBox,
     styled_node: &StyledNode,
     root_font_size: RootFontSize,
-    font_provider: &F,
     builder: &mut DisplayListBuilder,
 ) -> Result<(), GraphicsError> {
     if !styled_node.style().visibility().is_visible() {
@@ -71,7 +62,7 @@ fn paint_single_box<F: FontProvider>(
     // own; painting background/outline here would double-paint inside the
     // owning box fragment.
     if laid_out.text().is_some() {
-        return paint_text(laid_out, styled_node, font_provider, builder);
+        return paint_text(laid_out, styled_node, builder);
     }
 
     paint_background(laid_out, styled_node, builder)?;
@@ -377,14 +368,11 @@ fn natural_rect(natural: NaturalSize) -> PxRect {
     )
 }
 
-/// Draws the text layout placed on this fragment's line, as one line from the
-/// fragment's origin (#134): layout already broke the lines, so paint never
-/// wraps again — which is what keeps a run that starts mid-line, or after a
-/// space, where layout put it.
-fn paint_text<F: FontProvider>(
+/// Draws the glyphs layout placed on this fragment's line (#134, ADR-0031):
+/// each run moved to the fragment's content origin, in the face it names.
+fn paint_text(
     laid_out: &LayoutBox,
     styled_node: &StyledNode,
-    font_provider: &F,
     builder: &mut DisplayListBuilder,
 ) -> Result<(), GraphicsError> {
     let Some(text) = laid_out.text() else {
@@ -396,39 +384,9 @@ fn paint_text<F: FontProvider>(
     }
 
     let content = laid_out.content();
-    let metrics = font_provider.metrics(DEFAULT_FONT)?;
-    let baseline = content.min_y().saturating_add(metrics.ascent());
-    let mut glyphs = GlyphRun::new();
-    append_line_glyphs(
-        text.as_str(),
-        Point::new(content.min_x(), baseline),
-        font_provider,
-        &mut glyphs,
-    )?;
-
-    if glyphs.is_empty() {
-        return Ok(());
-    }
-    builder.draw_text(glyphs, color, DEFAULT_FONT)
-}
-
-/// Appends one glyph per character of `line`, advancing the pen from `origin`
-/// (whose vertical coordinate is the baseline).
-fn append_line_glyphs<F: FontProvider>(
-    line: &str,
-    origin: Point,
-    font_provider: &F,
-    run: &mut GlyphRun,
-) -> Result<(), GraphicsError> {
-    let baseline = origin.vertical();
-    let mut pen_x = origin.horizontal();
-    for character in line.chars() {
-        let glyph = font_provider.glyph_for_char(DEFAULT_FONT, character)?;
-        if glyph != GlyphId::NOTDEF {
-            run.push(GlyphInstance::new(glyph, Point::new(pen_x, baseline)));
-        }
-        let advance = font_provider.advance(DEFAULT_FONT, glyph)?;
-        pen_x = pen_x.saturating_add(advance);
+    for run in text.runs() {
+        let glyphs = run.glyphs().translated(content.min_x(), content.min_y());
+        builder.draw_text(glyphs, color, run.font())?;
     }
     Ok(())
 }

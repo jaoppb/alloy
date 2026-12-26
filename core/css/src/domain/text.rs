@@ -1,11 +1,18 @@
 //! The value objects of [`crate::TextMeasurer`]: a run of text to measure, the
-//! computed text style it is measured under, and the metrics that come back.
+//! computed text style it is measured under, and the shaped text that comes
+//! back (ADR-0031).
 //!
 //! `TextMeasurer` is consumed by the layout engine's inline formatting context
 //! from B4; B0 defines the vocabulary and a monospace reference implementation
 //! so the port is born whole.
 
-use graphics::Au;
+use core::ops::Range;
+
+use graphics::{Au, FaceMetrics, FontId, GlyphId};
+
+use crate::domain::computed::font::FontFamilyList;
+use crate::domain::computed::text_advance::font_style::FontStyle;
+use crate::domain::computed::text_advance::font_weight::FontWeight;
 
 /// A run of text handed to a measurer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -37,78 +44,190 @@ impl TextRun {
     }
 }
 
-/// The subset of computed style a measurer needs.
+/// The subset of computed style a measurer needs to choose a face.
+///
+/// It carries no spacing: advances come back natural and layout adds
+/// `letter-spacing` and `word-spacing` itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ComputedText {
-    font_size: Au,
+    size: Au,
+    family: FontFamilyList,
+    weight: FontWeight,
+    style: FontStyle,
 }
 
 impl ComputedText {
+    /// Upright, normal-weight text of no particular family, `font_size` tall.
     #[must_use]
     pub const fn new(font_size: Au) -> Self {
-        Self { font_size }
+        Self {
+            size: font_size,
+            family: FontFamilyList::empty(),
+            weight: FontWeight::NORMAL,
+            style: FontStyle::Normal,
+        }
     }
 
     #[must_use]
-    pub const fn font_size(self) -> Au {
-        self.font_size
+    pub const fn with_font_family(self, font_family: FontFamilyList) -> Self {
+        Self {
+            family: font_family,
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub const fn with_font_weight(self, font_weight: FontWeight) -> Self {
+        Self {
+            weight: font_weight,
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub const fn with_font_style(self, font_style: FontStyle) -> Self {
+        Self {
+            style: font_style,
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub const fn font_size(&self) -> Au {
+        self.size
+    }
+
+    #[must_use]
+    pub const fn font_family(&self) -> &FontFamilyList {
+        &self.family
+    }
+
+    #[must_use]
+    pub const fn font_weight(&self) -> FontWeight {
+        self.weight
+    }
+
+    #[must_use]
+    pub const fn font_style(&self) -> FontStyle {
+        self.style
     }
 }
 
-/// The measured extent of a text run: one line box.
+/// One glyph of a measured run: which one, how far the pen moves after it at
+/// its natural width, and the bytes of the [`TextRun`] it stands for.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ShapedGlyph {
+    glyph: GlyphId,
+    advance: Au,
+    source: Range<usize>,
+}
+
+impl ShapedGlyph {
+    #[must_use]
+    pub const fn new(glyph: GlyphId, advance: Au, source: Range<usize>) -> Self {
+        Self {
+            glyph,
+            advance,
+            source,
+        }
+    }
+
+    #[must_use]
+    pub const fn glyph(&self) -> GlyphId {
+        self.glyph
+    }
+
+    #[must_use]
+    pub const fn advance(&self) -> Au {
+        self.advance
+    }
+
+    #[must_use]
+    pub fn source(&self) -> Range<usize> {
+        self.source.clone()
+    }
+}
+
+/// Consecutive glyphs of one face, with that face's vertical metrics.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShapedRun {
+    font: FontId,
+    metrics: FaceMetrics,
+    glyphs: Vec<ShapedGlyph>,
+}
+
+impl ShapedRun {
+    #[must_use]
+    pub fn new(
+        font: FontId,
+        metrics: FaceMetrics,
+        glyphs: impl IntoIterator<Item = ShapedGlyph>,
+    ) -> Self {
+        Self {
+            font,
+            metrics,
+            glyphs: glyphs.into_iter().collect(),
+        }
+    }
+
+    #[must_use]
+    pub const fn font(&self) -> FontId {
+        self.font
+    }
+
+    #[must_use]
+    pub const fn metrics(&self) -> FaceMetrics {
+        self.metrics
+    }
+
+    pub fn glyphs(&self) -> impl Iterator<Item = &ShapedGlyph> + '_ {
+        self.glyphs.iter()
+    }
+}
+
+/// What a measurer answers: the runs of a [`TextRun`], in text order.
 ///
-/// `baseline` is the distance from the top of the box down to the alphabetic
-/// baseline — what the inline formatting context of v0.5 B4 aligns items on. A
-/// measurer with no notion of ascent reports `baseline == height`, which makes
-/// [`TextMetrics::new`] the "align on the bottom edge" answer it was before the
-/// field existed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct TextMetrics {
-    width: Au,
-    height: Au,
-    baseline: Au,
+/// There is always at least the first run, whose face is the one a line box
+/// takes its height from: empty text answers one run with no glyphs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShapedText {
+    first: ShapedRun,
+    rest: Vec<ShapedRun>,
 }
 
-impl TextMetrics {
-    /// Metrics whose baseline sits on the bottom edge.
+impl ShapedText {
     #[must_use]
-    pub const fn new(width: Au, height: Au) -> Self {
+    pub const fn new(first: ShapedRun) -> Self {
         Self {
-            width,
-            height,
-            baseline: height,
+            first,
+            rest: Vec::new(),
         }
     }
 
-    /// Metrics with an explicit ascent.
+    /// This text followed by `run`, set in another face.
     #[must_use]
-    pub const fn with_baseline(width: Au, height: Au, baseline: Au) -> Self {
-        Self {
-            width,
-            height,
-            baseline,
-        }
+    pub fn followed_by(mut self, run: ShapedRun) -> Self {
+        self.rest.push(run);
+        self
     }
 
-    #[must_use]
-    pub const fn width(self) -> Au {
-        self.width
+    pub fn runs(&self) -> impl Iterator<Item = &ShapedRun> + '_ {
+        core::iter::once(&self.first).chain(&self.rest)
     }
 
+    /// The metrics of the first run's face.
     #[must_use]
-    pub const fn height(self) -> Au {
-        self.height
+    pub const fn metrics(&self) -> FaceMetrics {
+        self.first.metrics()
     }
 
-    /// The distance from the top of the box to the alphabetic baseline.
+    /// The natural width of every glyph, saturating.
     #[must_use]
-    pub const fn baseline(self) -> Au {
-        self.baseline
-    }
-
-    /// The distance from the baseline to the bottom of the box.
-    #[must_use]
-    pub const fn descent(self) -> Au {
-        self.height.saturating_sub(self.baseline)
+    pub fn width(&self) -> Au {
+        self.runs()
+            .flat_map(ShapedRun::glyphs)
+            .fold(Au::ZERO, |width, glyph| {
+                width.saturating_add(glyph.advance())
+            })
     }
 }

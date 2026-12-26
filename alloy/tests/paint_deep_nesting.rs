@@ -6,12 +6,12 @@
 
 use std::thread;
 
-use alloy::{DEFAULT_FONT_SIZE, paint_box_tree};
+use alloy::paint_box_tree;
 use css::{
     CascadeResolver, LayoutBoxTree, LayoutEngine, MockLayoutEngine, StyledTree, UaCascade,
     ViewportConstraints,
 };
-use graphics::{Au, DisplayCommand, DisplayListBuilder, FontId, SyntheticFontProvider};
+use graphics::{Au, DisplayCommand, DisplayListBuilder};
 
 const DEPTH: usize = 5_000;
 
@@ -45,9 +45,8 @@ fn clips_and_opacity_paint_at_any_depth_on_a_small_stack() {
     let (styled_tree, box_tree) = on_stack_of(256 * 1024 * 1024, nested_boxes);
 
     let (clips, groups) = on_stack_of(64 * 1024, move || {
-        let fonts = SyntheticFontProvider::new().with_size(FontId::new(1), DEFAULT_FONT_SIZE);
         let mut builder = DisplayListBuilder::new();
-        paint_box_tree(&box_tree, &styled_tree, &fonts, &mut builder).expect("paints");
+        paint_box_tree(&box_tree, &styled_tree, &mut builder).expect("paints");
         let list = builder.build().expect("balanced");
         let count = |wanted: fn(&DisplayCommand) -> bool| {
             list.into_iter().filter(|command| wanted(command)).count()

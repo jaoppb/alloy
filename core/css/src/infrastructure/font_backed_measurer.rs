@@ -9,13 +9,14 @@
 //!
 //! [`MonospaceMetrics`]: crate::infrastructure::text_metrics::MonospaceMetrics
 
+use core::ops::Range;
 use std::sync::Arc;
 
-use graphics::{Au, FontId, FontProvider};
+use graphics::{FontId, FontProvider};
 
 use crate::application::ports::TextMeasurer;
 use crate::domain::error::{CssError, CssStage};
-use crate::domain::text::{ComputedText, TextMetrics, TextRun};
+use crate::domain::text::{ComputedText, ShapedGlyph, ShapedRun, ShapedText, TextRun};
 
 /// A [`TextMeasurer`] backed by a real `graphics::FontProvider`.
 ///
@@ -35,34 +36,32 @@ impl FontBackedMeasurer {
 }
 
 impl TextMeasurer for FontBackedMeasurer {
-    fn measure(&self, run: &TextRun, style: &ComputedText) -> Result<TextMetrics, CssError> {
-        let _ = style; // the registered FontId already fixes the size this measurer answers for
-        let width = self.run_width(run)?;
+    fn measure(&self, run: &TextRun, style: &ComputedText) -> Result<ShapedText, CssError> {
+        let _ = style; // the registered FontId already fixes the face and size this measurer answers for
         let metrics = self
             .provider
             .metrics(self.font)
             .map_err(|error| font_error(&error))?;
-        Ok(TextMetrics::new(width, metrics.line_height()))
+        let mut glyphs = Vec::new();
+        for (start, character) in run.as_str().char_indices() {
+            let end = start.saturating_add(character.len_utf8());
+            glyphs.push(self.shape(character, start..end)?);
+        }
+        Ok(ShapedText::new(ShapedRun::new(self.font, metrics, glyphs)))
     }
 }
 
 impl FontBackedMeasurer {
-    fn run_width(&self, run: &TextRun) -> Result<Au, CssError> {
-        let mut width = Au::ZERO;
-        for character in run.as_str().chars() {
-            width = width.saturating_add(self.advance_for(character)?);
-        }
-        Ok(width)
-    }
-
-    fn advance_for(&self, character: char) -> Result<Au, CssError> {
+    fn shape(&self, character: char, source: Range<usize>) -> Result<ShapedGlyph, CssError> {
         let glyph = self
             .provider
             .glyph_for_char(self.font, character)
             .map_err(|error| font_error(&error))?;
-        self.provider
+        let advance = self
+            .provider
             .advance(self.font, glyph)
-            .map_err(|error| font_error(&error))
+            .map_err(|error| font_error(&error))?;
+        Ok(ShapedGlyph::new(glyph, advance, source))
     }
 }
 

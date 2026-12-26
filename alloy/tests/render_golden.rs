@@ -603,7 +603,7 @@ fn render_with_decoded_images(
     use browser::{ImageStore, MarkupDiscoverer, SubresourceDiscoverer, SubresourceRequest};
 
     let markup = format!(
-        "<!doctype html><html><head><style>body{{background:#fff;{body_style}}}</style></head>\
+        "<!doctype html><html><head><style>body{{background:#fff;{body_style}}}img{{display:block}}</style></head>\
          <body>{body}</body></html>"
     );
     let tree = dom::parse(&markup).unwrap().into_tree();

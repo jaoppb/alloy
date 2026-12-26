@@ -12,7 +12,7 @@ use css::{
     RootFontSize, SUPPORTED_PROPERTIES, SUPPORTED_SELECTORS, SelectorList, SelectorStep,
     SourceSpan, StyleRule, StyleSheetSet, TypeSelector, ViewportConstraints, Visibility,
 };
-use css::{ComputedText, TextMetrics, TextRun};
+use css::{ComputedText, TextRun};
 use graphics::{Au, Color};
 
 const fn au(pixels: i32) -> Au {
@@ -210,10 +210,6 @@ fn text_vocabulary_round_trips() {
 
     let style = ComputedText::new(au(12));
     assert_eq!(style.font_size(), au(12));
-
-    let metrics = TextMetrics::new(au(30), au(14));
-    assert_eq!(metrics.width(), au(30));
-    assert_eq!(metrics.height(), au(14));
 }
 
 // ---- Stylesheet scaffold ----
@@ -295,8 +291,8 @@ fn source_span_and_stage_print_readably() {
 #[test]
 fn the_port_schema_version_and_support_registries_are_pinned() {
     assert_eq!(
-        PORT_SCHEMA_VERSION, 30,
-        "version 30 gives empty inline boxes a position (issue #371, ADR-0011 item 3)"
+        PORT_SCHEMA_VERSION, 31,
+        "version 31 shapes text in the measurer and places glyphs in layout (issue #56)"
     );
     assert_eq!(SUPPORTED_PROPERTIES.len(), 150);
     assert!(SUPPORTED_PROPERTIES.contains(&"flex"));

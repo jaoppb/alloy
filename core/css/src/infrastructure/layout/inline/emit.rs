@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use graphics::{Point, Rect};
+use graphics::{FontId, GlyphInstance, GlyphRun, Point, Rect};
 
 use super::split::push_reversed;
 use super::{Atoms, Placed, Placements};
@@ -17,7 +17,7 @@ use crate::application::ports::TextMeasurer;
 use crate::domain::computed::intrinsic::IntrinsicSize;
 use crate::domain::dom_snapshot::{ChildIds, SnapshotId};
 use crate::domain::error::CssError;
-use crate::domain::layout_box_tree::{BoxEdges, FragmentText};
+use crate::domain::layout_box_tree::{BoxEdges, FragmentText, PlacedRun};
 use crate::domain::styled_tree::StyledNode;
 use crate::infrastructure::layout::context::LayoutContext;
 use crate::infrastructure::layout::fragment::{Fragment, Fragments, rect_at};
@@ -141,23 +141,27 @@ impl<'run, 'tree, M: TextMeasurer> Emitter<'run, 'tree, M> {
             IntrinsicSize::Resolved,
             ChildIds::from_ids(styled.children().iter()),
         );
-        let Some(text) = self.text_on(styled, line) else {
+        let Some(text) = self.text_on(styled, line, rect.origin()) else {
             return fragment;
         };
         fragment.with_text(text)
     }
 
-    /// The text a text node put on `line`, or `None` for an element.
-    fn text_on(&self, styled: &StyledNode, line: usize) -> Option<FragmentText> {
+    /// The text a text node put on `line` and its glyphs, placed from the
+    /// fragment's `origin`; `None` for an element.
+    fn text_on(&self, styled: &StyledNode, line: usize, origin: Point) -> Option<FragmentText> {
         styled.text()?;
-        let node_id = styled.node();
-        let text: String = self
+        let mut text = String::new();
+        let mut runs = PlacedRuns::from_origin(origin);
+        for placed in self
             .pieces
-            .on(node_id)
+            .on(styled.node())
             .filter(|placed| placed.line == line)
-            .filter_map(|placed| placed.text.as_deref())
-            .collect();
-        Some(FragmentText::new(text))
+        {
+            text.extend(placed.text.as_deref());
+            runs.add(placed);
+        }
+        Some(FragmentText::new(text).with_runs(runs.finish()))
     }
 
     /// The atom's piece occupies its margin box; its fragments are relative to
@@ -178,6 +182,44 @@ impl<'run, 'tree, M: TextMeasurer> Emitter<'run, 'tree, M> {
 
     pub(super) fn finish(self) -> Fragments {
         self.fragments
+    }
+}
+
+/// The glyphs of one fragment, gathered into one run per stretch of a face.
+struct PlacedRuns {
+    origin: Point,
+    runs: Vec<(FontId, GlyphRun)>,
+}
+
+impl PlacedRuns {
+    const fn from_origin(origin: Point) -> Self {
+        Self {
+            origin,
+            runs: Vec::new(),
+        }
+    }
+
+    fn add(&mut self, placed: &Placed) {
+        let left = placed.rect.min_x().saturating_sub(self.origin.horizontal());
+        let baseline = placed.baseline.saturating_sub(self.origin.vertical());
+        for glyph in placed.glyphs.iter() {
+            let position = Point::new(left.saturating_add(glyph.offset()), baseline);
+            self.push(glyph.font(), GlyphInstance::new(glyph.glyph(), position));
+        }
+    }
+
+    fn push(&mut self, font: FontId, glyph: GlyphInstance) {
+        if let Some((_, run)) = self.runs.last_mut().filter(|(last, _)| *last == font) {
+            run.push(glyph);
+            return;
+        }
+        self.runs.push((font, GlyphRun::from_glyphs([glyph])));
+    }
+
+    fn finish(self) -> impl Iterator<Item = PlacedRun> {
+        self.runs
+            .into_iter()
+            .map(|(font, glyphs)| PlacedRun::new(font, glyphs))
     }
 }
 
