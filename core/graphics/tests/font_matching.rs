@@ -107,6 +107,28 @@ fn weight_slant_and_width_choose_among_the_faces_of_a_family() {
 }
 
 #[test]
+fn a_family_without_the_wanted_slant_takes_the_other_slanted_face_first() {
+    let face = |advance, italic, oblique| {
+        Named {
+            italic,
+            oblique,
+            ..Named::new("Test", advance)
+        }
+        .font()
+    };
+    let upright = ("upright.ttf", face(100, false, false));
+    let italic = provider(
+        "no-oblique",
+        &[upright.clone(), ("z.ttf", face(200, true, false))],
+    );
+    let oblique = provider("no-italic", &[upright, ("z.ttf", face(300, false, true))]);
+    let asked = |slant| named("Test").with_slant(slant);
+
+    assert_eq!(chosen(&italic, &asked(FaceSlant::Oblique)), 200);
+    assert_eq!(chosen(&oblique, &asked(FaceSlant::Italic)), 300);
+}
+
+#[test]
 fn a_missing_weight_takes_the_next_one_in_css_order() {
     let files: Vec<(String, Vec<u8>)> = [300, 600]
         .into_iter()
