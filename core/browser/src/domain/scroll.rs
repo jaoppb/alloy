@@ -7,7 +7,9 @@
 
 use graphics::{Au, Point, Size};
 use network::Fragment;
+use region::{AxisScroll, ContentScroll, ScrollAxis};
 
+use crate::domain::scroll_bars::ScrollBars;
 use crate::domain::section_targets::SectionTargets;
 
 /// How far the viewport's top left corner is into the document. Kept in `Au`, so
@@ -57,6 +59,8 @@ const fn whole_pixels(value: Au) -> Au {
 pub enum AxisLock {
     #[default]
     Free,
+    /// As [`Self::Free`], and its scrollbar shows even for a page that fits.
+    Scroll,
     /// The user cannot scroll it; a section link still can.
     Hidden,
     /// Nothing scrolls it.
@@ -75,6 +79,14 @@ impl ScrollLocks {
     pub const fn new(x: AxisLock, y: AxisLock) -> Self {
         Self { x, y }
     }
+
+    #[must_use]
+    pub const fn axis(self, axis: ScrollAxis) -> AxisLock {
+        match axis {
+            ScrollAxis::Horizontal => self.x,
+            ScrollAxis::Vertical => self.y,
+        }
+    }
 }
 
 /// What scrolling needs to know about one layout.
@@ -84,6 +96,8 @@ pub struct PageLayout {
     viewport: Size,
     locks: ScrollLocks,
     targets: SectionTargets,
+    /// The scrollbars the viewport made room for.
+    bars: ScrollBars,
 }
 
 impl PageLayout {
@@ -99,7 +113,31 @@ impl PageLayout {
             viewport,
             locks,
             targets,
+            bars: ScrollBars::NONE,
         }
+    }
+
+    /// The same layout, shown with `bars` beside its viewport.
+    #[must_use]
+    pub const fn with_bars(mut self, bars: ScrollBars) -> Self {
+        self.bars = bars;
+        self
+    }
+
+    /// What the scrollbars show of this page at `offset`.
+    #[must_use]
+    pub fn content_scroll(&self, offset: ScrollOffset) -> ContentScroll {
+        let horizontal = AxisScroll::new(offset.x, self.viewport.width(), self.page.width());
+        let vertical = AxisScroll::new(offset.y, self.viewport.height(), self.page.height());
+        [
+            (ScrollAxis::Horizontal, horizontal),
+            (ScrollAxis::Vertical, vertical),
+        ]
+        .into_iter()
+        .filter(|(axis, _)| self.bars.contains(*axis))
+        .fold(ContentScroll::NONE, |shown, (axis, scroll)| {
+            shown.with(axis, scroll)
+        })
     }
 
     /// The size of the part of the page the viewport shows at once.
@@ -232,6 +270,15 @@ impl ScrollPosition {
         self.move_to(moved, end, page);
     }
 
+    /// The user put one axis at `offset`, as a scrollbar does.
+    pub fn move_along(&mut self, axis: ScrollAxis, offset: Au, page: &PageLayout) {
+        let wanted = match axis {
+            ScrollAxis::Horizontal => ScrollOffset::new(offset, self.offset.y),
+            ScrollAxis::Vertical => ScrollOffset::new(self.offset.x, offset),
+        };
+        self.move_to(wanted, page.end(), page);
+    }
+
     /// The user went to the top; `x` stays.
     pub fn move_to_top(&mut self, page: &PageLayout) {
         self.move_to(ScrollOffset::new(self.offset.x, Au::ZERO), page.end(), page);
@@ -256,14 +303,16 @@ impl ScrollPosition {
 const fn kept_inside(wanted: Au, end: Au, lock: AxisLock) -> Au {
     match lock {
         AxisLock::Clip => Au::ZERO,
-        AxisLock::Free | AxisLock::Hidden => wanted.larger(Au::ZERO).smaller(end),
+        AxisLock::Free | AxisLock::Scroll | AxisLock::Hidden => {
+            wanted.larger(Au::ZERO).smaller(end)
+        }
     }
 }
 
 /// Where the user's scroll leaves an axis at `current`.
 const fn user_axis(current: Au, wanted: Au, end: Au, lock: AxisLock) -> Au {
     match lock {
-        AxisLock::Free => kept_inside(wanted, end, lock),
+        AxisLock::Free | AxisLock::Scroll => kept_inside(wanted, end, lock),
         AxisLock::Hidden | AxisLock::Clip => current,
     }
 }

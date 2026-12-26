@@ -62,6 +62,7 @@ const fn lock(overflow: Overflow) -> AxisLock {
     match overflow {
         Overflow::Hidden => AxisLock::Hidden,
         Overflow::Clip => AxisLock::Clip,
+        Overflow::Scroll => AxisLock::Scroll,
         _ => AxisLock::Free,
     }
 }

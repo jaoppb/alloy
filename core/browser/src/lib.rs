@@ -32,8 +32,8 @@ pub use domain::{
     DocumentTitle, Effects, FetchFailure, FetchPayload, FetchRequest, FetchResult, HISTORY_LIMIT,
     HistoryEntry, ImageBudget, ImageBudgetExceeded, ImageRequest, ImageStore, LayoutReport,
     LinkTarget, LinkTargets, LoadedDocument, NavigationId, Navigations, PageLayout, RegionError,
-    ScrollLocks, ScrollOffset, ScrollPosition, SectionTargets, SessionHistory, StoreSnapshot,
-    StylesheetRequest, SubresourceRequest, Subresources, resolve_link,
+    ScrollBars, ScrollLocks, ScrollOffset, ScrollPosition, SectionTargets, SessionHistory,
+    StoreSnapshot, StylesheetRequest, SubresourceRequest, Subresources, resolve_link,
 };
 pub use domain::{
     CachePolicy, DefaultCachePolicy, KEPT_BYTES_LIMIT, KEPT_PAGES_LIMIT, ResponseHeaders,
