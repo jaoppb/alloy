@@ -26,6 +26,7 @@ use crate::domain::computed::display::Display;
 use crate::domain::computed::inline_style::TextAlign;
 use crate::domain::computed::intrinsic::IntrinsicSize;
 use crate::domain::computed::overflow::OverflowStyle;
+use crate::domain::computed::style::INITIAL_FONT_SIZE;
 use crate::domain::dom_snapshot::{ChildIds, SnapshotId};
 use crate::domain::error::CssError;
 use crate::domain::layout_box_tree::{LayoutBoxTree, LayoutBoxTreeBuilder};
@@ -33,7 +34,7 @@ use crate::domain::limits::{Limits, SizeLimits};
 use crate::domain::replaced::DeclaredSize;
 use crate::domain::styled_tree::{StyledNode, StyledTree};
 use crate::domain::viewport::ViewportConstraints;
-use crate::infrastructure::layout::box_model::{self, BoxMetrics, DEFAULT_FONT_SIZE};
+use crate::infrastructure::layout::box_model::{self, BoxMetrics};
 use crate::infrastructure::layout::context::{
     BlockInput, BlockResult, BorderBoxSize, ContainingBlock, ContentFlow, DeclaredHeight,
     LayoutContext,
@@ -120,7 +121,7 @@ impl<M: TextMeasurer + Send + Sync, N: NaturalSizes> LayoutEngine for BlockLayou
             return Ok(builder.finish(None));
         }
         let viewport = ContainingBlock::new(constraints.width(), Some(constraints.height()));
-        let input = BlockInput::new(viewport, DEFAULT_FONT_SIZE);
+        let input = BlockInput::new(viewport, INITIAL_FONT_SIZE);
         let result = driver::run(&context, Request::Box(root, input))?;
         let placed = place_root(result);
         builder.push_all(placed.to_boxes());

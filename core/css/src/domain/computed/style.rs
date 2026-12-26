@@ -40,15 +40,22 @@ use crate::domain::computed::visibility::Visibility;
 use crate::domain::computed::visual::VisualStyle;
 use crate::domain::length::Length;
 
-/// The CSS `initial` computed `font-size`: `16px`.
-const INITIAL_FONT_SIZE_PX: f32 = 16.0;
+/// The CSS `initial` computed `font-size`, in whole pixels: the one place the
+/// number is written.
+const INITIAL_FONT_SIZE_PIXELS: i16 = 16;
 
-/// [`INITIAL_FONT_SIZE_PX`] as an [`Au`] — the size the root element's `em`
+/// [`INITIAL_FONT_SIZE_PIXELS`] as an [`Au`] — the size the root element's `em`
 /// resolves against, since it has no parent.
-pub const INITIAL_FONT_SIZE: Au = match Au::from_whole_px(16) {
+#[allow(clippy::as_conversions)] // widening an `i16`; `From` is not `const`
+pub const INITIAL_FONT_SIZE: Au = match Au::from_whole_px(INITIAL_FONT_SIZE_PIXELS as i32) {
     Some(size) => size,
     None => Au::ZERO,
 };
+
+#[allow(clippy::as_conversions, clippy::cast_lossless)] // as above
+const fn initial_font_size_pixels() -> f32 {
+    INITIAL_FONT_SIZE_PIXELS as f32
+}
 
 /// The value [`ComputedStyle::grid`] answers while the grid group is at its
 /// `initial` value. A `static`, not a `const`, so every such answer borrows the
@@ -103,7 +110,7 @@ impl ComputedStyle {
             margin: LengthEdges::NO_MARGIN,
             border: LengthEdges::uniform(LineWidth::Medium.length()),
             padding: LengthEdges::ZERO,
-            font_size: Length::Pixels(INITIAL_FONT_SIZE_PX),
+            font_size: Length::Pixels(initial_font_size_pixels()),
             font_family: FontFamilyList::empty(),
             width: Sizing::Auto,
             height: Sizing::Auto,

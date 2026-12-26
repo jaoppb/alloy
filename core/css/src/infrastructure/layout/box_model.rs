@@ -11,18 +11,13 @@ use graphics::Au;
 use crate::domain::computed::edges::{LengthEdges, MarginEdges};
 use crate::domain::computed::sizing::{BoxSizing, Sizing};
 use crate::domain::computed::style::ComputedStyle;
+use crate::domain::computed::style::INITIAL_FONT_SIZE;
 use crate::domain::computed::visual::{BorderStyle, BorderStyleEdges};
 use crate::domain::error::{CssError, CssStage};
 use crate::domain::font_context::FontContext;
 use crate::domain::layout_box_tree::{BoxEdges, EdgeSizes};
 use crate::domain::length::Length;
 use crate::domain::limits::{Limits, SizeLimits};
-
-/// The CSS `initial` computed `font-size`, `16px`, as an [`Au`].
-pub const DEFAULT_FONT_SIZE: Au = match Au::from_whole_px(16) {
-    Some(size) => size,
-    None => Au::ZERO,
-};
 
 /// The resolved box of one node, before its position is known.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,7 +145,7 @@ impl BoxMetrics {
 /// The computed `font-size` of `style` in [`Au`], falling back to the initial
 /// `16px` when the author wrote a magnitude with no correct reading.
 pub fn font_size_of(style: &ComputedStyle, inherited: FontContext) -> Au {
-    style.font_size_au(inherited).unwrap_or(DEFAULT_FONT_SIZE)
+    style.font_size_au(inherited).unwrap_or(INITIAL_FONT_SIZE)
 }
 
 /// Resolves every box property of `style` against a containing block
