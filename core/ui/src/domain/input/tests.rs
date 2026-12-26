@@ -1,7 +1,9 @@
 #![allow(clippy::unwrap_used)]
 
 use platform::HostOs;
-use window::{InputText, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers, PointerButton};
+use window::{
+    FunctionKey, InputText, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers, PointerButton,
+};
 
 use super::{ActionName, BrowserCommand, ChordKey, KeyChord, Keymap, KeymapBinding, KeymapError};
 
@@ -230,10 +232,20 @@ fn the_default_keymap_is_built_from_valid_binding_text() {
         ("alt+left", "go_back"),
         ("alt+right", "go_forward"),
     ];
+    let reload = [
+        ("f5", "reload"),
+        ("browserrefresh", "reload"),
+        ("ctrl+f5", "reload"),
+        ("ctrl+r", "reload"),
+        ("ctrl+code:r", "reload"),
+        ("ctrl+shift+r", "reload"),
+        ("ctrl+shift+code:r", "reload"),
+    ];
     let defaults = focus
         .into_iter()
         .chain(scroll)
         .chain(history)
+        .chain(reload)
         .map(|(chord, action)| KeymapBinding::new(chord, action));
     let (keymap, rejected) = Keymap::from_bindings(HostOs::Other, defaults);
     assert!(rejected.is_empty());
@@ -323,4 +335,51 @@ fn the_left_button_cannot_be_bound() {
         rejected.as_slice(),
         [KeymapError::UnknownKey { .. }]
     ));
+}
+
+#[test]
+fn each_host_has_its_own_reload_keys() {
+    let ctrl = Modifiers::NONE.with_control();
+    let cmd = Modifiers::NONE.with_super_key();
+    let reload = Some(BrowserCommand::Reload);
+    let f5 = LogicalKey::Function(FunctionKey::new(5).unwrap());
+
+    for host in [HostOs::Other, HostOs::Windows, HostOs::MacOs] {
+        assert_eq!(resolved(host, f5.clone(), Modifiers::NONE), reload);
+        assert_eq!(resolved(host, f5.clone(), ctrl), reload);
+        assert_eq!(
+            resolved(host, LogicalKey::BrowserRefresh, Modifiers::NONE),
+            reload
+        );
+    }
+    for host in [HostOs::Other, HostOs::Windows] {
+        assert_eq!(resolved(host, character("r"), ctrl), reload);
+        assert_eq!(resolved(host, character("R"), ctrl.with_shift()), reload);
+        assert_eq!(resolved(host, character("r"), cmd), None);
+    }
+    assert_eq!(resolved(HostOs::MacOs, character("r"), cmd), reload);
+    assert_eq!(
+        resolved(HostOs::MacOs, character("R"), cmd.with_shift()),
+        reload
+    );
+    assert_eq!(resolved(HostOs::MacOs, character("r"), ctrl), None);
+}
+
+#[test]
+fn the_reload_letter_follows_position_on_a_non_latin_layout() {
+    let ctrl = Modifiers::NONE.with_control();
+    let event = press(character("к"), KeyCode::KEY_R, ctrl);
+
+    assert_eq!(
+        Keymap::for_host(HostOs::Other).resolve(&event),
+        Some(BrowserCommand::Reload)
+    );
+}
+
+#[test]
+fn only_f1_to_f12_name_function_keys() {
+    assert!("f1".parse::<KeyChord>().is_ok());
+    assert!("shift+F12".parse::<KeyChord>().is_ok());
+    assert!("f0".parse::<KeyChord>().is_err());
+    assert!("f13".parse::<KeyChord>().is_err());
 }

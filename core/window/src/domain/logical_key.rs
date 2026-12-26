@@ -50,6 +50,8 @@ pub enum LogicalKey {
     BrowserBack,
     /// The dedicated "browser forward" media key.
     BrowserForward,
+    /// The dedicated "browser refresh" media key.
+    BrowserRefresh,
     /// A dead key waiting for the next press to compose with.
     Dead,
     /// A named key this port has no variant for (other media keys, `Copy`,
@@ -92,6 +94,7 @@ impl fmt::Display for LogicalKey {
             Self::CapsLock => "CapsLock",
             Self::BrowserBack => "BrowserBack",
             Self::BrowserForward => "BrowserForward",
+            Self::BrowserRefresh => "BrowserRefresh",
             Self::Dead => "Dead",
             Self::Other => "Other",
             Self::Unidentified => "Unidentified",

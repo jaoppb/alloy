@@ -85,6 +85,23 @@ fn alt(logical: LogicalKey, physical: KeyCode) -> WindowEvent {
 }
 
 #[test]
+fn f5_reloads_the_page_shown() {
+    let mut browser = Browser::after_a_then_b();
+    let loaded = browser.app.stats().navigations();
+    let f5 = LogicalKey::Function(window::FunctionKey::new(5).unwrap());
+
+    browser.send(WindowEvent::Key(KeyEvent::new(
+        f5,
+        KeyCode::F5,
+        KeyState::Pressed,
+    )));
+
+    assert_eq!(browser.shown(), url("b"));
+    assert_eq!(browser.app.stats().navigations(), loaded + 1);
+    assert_eq!(browser.app.browsing.history().current_index(), Some(2));
+}
+
+#[test]
 fn mouse_buttons_go_back_and_forward_and_the_address_bar_follows() {
     let mut browser = Browser::after_a_then_b();
 
