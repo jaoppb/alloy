@@ -81,6 +81,19 @@ expect "an existing tag is not released by a push" 0 "release=false" decide push
 expect "dispatch of an existing tag takes its commit" 0 "commit=$bumped" \
     decide workflow_dispatch "" "$unrelated" v0.6.0
 
+expect "an unknown ref is refused" 1 "cannot resolve 'nowhere'" \
+    decide workflow_dispatch "" "$unrelated" v0.7.0 nowhere
+git switch --quiet -c side
+outside=$(commit 0.7.0)
+git push --quiet origin side
+git switch --quiet main
+expect "a ref outside main is refused" 1 "not an ancestor of origin/main" \
+    decide workflow_dispatch "" "$unrelated" v0.7.0 side
+git tag v0.7.0 "$outside"
+git push --quiet origin v0.7.0
+expect "a tag outside main is refused" 1 "not an ancestor of origin/main" \
+    decide workflow_dispatch "" "$unrelated" v0.7.0
+
 # --- publish -----------------------------------------------------------------
 if ! command -v tools >/dev/null; then
     echo "release_test: tools not on PATH, publish not tested"
