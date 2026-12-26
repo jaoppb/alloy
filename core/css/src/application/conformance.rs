@@ -77,14 +77,18 @@ fn fixture_snapshot() -> DomSnapshot {
 }
 
 fn append_element(tree: &mut dom::DomTree, parent: dom::NodeId, name: &str) -> dom::NodeId {
-    let element = tree.create_element(valid_tag(name));
+    let element = tree
+        .create_element(valid_tag(name))
+        .expect("a fixture tree is nowhere near the id space");
     tree.append_child(parent, element)
         .expect("appending a fresh element to a container cannot fail");
     element
 }
 
 fn append_text(tree: &mut dom::DomTree, parent: dom::NodeId, content: &str) {
-    let text = tree.create_text(dom::TextContent::new(content));
+    let text = tree
+        .create_text(dom::TextContent::new(content))
+        .expect("a fixture tree is nowhere near the id space");
     tree.append_child(parent, text)
         .expect("appending a fresh text node to a container cannot fail");
 }

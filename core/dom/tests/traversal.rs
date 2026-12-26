@@ -8,6 +8,7 @@ use html::TagName;
 
 fn element(tree: &mut DomTree, tag: &str) -> NodeId {
     tree.create_element(TagName::new(tag).expect("valid tag"))
+        .unwrap()
 }
 
 #[test]

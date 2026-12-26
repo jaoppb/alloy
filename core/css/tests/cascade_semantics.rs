@@ -139,7 +139,9 @@ fn decorate(tree: &mut dom::DomTree, node: dom::NodeId, id: &str, inline: Option
 }
 
 fn child(tree: &mut dom::DomTree, parent: dom::NodeId, name: &str) -> dom::NodeId {
-    let node = tree.create_element(html::TagName::new(name).unwrap());
+    let node = tree
+        .create_element(html::TagName::new(name).unwrap())
+        .unwrap();
     tree.append_child(parent, node).unwrap();
     node
 }
@@ -154,7 +156,7 @@ fn attribute_of(tree: &mut dom::DomTree, node: dom::NodeId, name: &str, value: &
 }
 
 fn text(tree: &mut dom::DomTree, parent: dom::NodeId, content: &str) {
-    let node = tree.create_text(dom::TextContent::new(content));
+    let node = tree.create_text(dom::TextContent::new(content)).unwrap();
     tree.append_child(parent, node).unwrap();
 }
 

@@ -27,9 +27,13 @@ fn resolve_referrers_of(name: &str) {
 
     let mut tree = dom::DomTree::new();
     let root = tree.document();
-    let style = tree.create_element(html::TagName::new("style").unwrap());
-    let text = tree.create_text(dom::TextContent::new(&sheet));
-    let paragraph = tree.create_element(html::TagName::new("p").unwrap());
+    let style = tree
+        .create_element(html::TagName::new("style").unwrap())
+        .unwrap();
+    let text = tree.create_text(dom::TextContent::new(&sheet)).unwrap();
+    let paragraph = tree
+        .create_element(html::TagName::new("p").unwrap())
+        .unwrap();
     tree.append_child(root, style).unwrap();
     tree.append_child(style, text).unwrap();
     tree.append_child(root, paragraph).unwrap();

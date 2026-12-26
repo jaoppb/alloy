@@ -58,7 +58,9 @@ fn fixture() -> DomSnapshot {
 }
 
 fn child(tree: &mut dom::DomTree, parent: dom::NodeId, name: &str) -> dom::NodeId {
-    let node = tree.create_element(html::TagName::new(name).unwrap());
+    let node = tree
+        .create_element(html::TagName::new(name).unwrap())
+        .unwrap();
     tree.append_child(parent, node).unwrap();
     node
 }
@@ -73,7 +75,7 @@ fn attribute(tree: &mut dom::DomTree, node: dom::NodeId, name: &str, value: &str
 }
 
 fn text(tree: &mut dom::DomTree, parent: dom::NodeId, content: &str) {
-    let node = tree.create_text(dom::TextContent::new(content));
+    let node = tree.create_text(dom::TextContent::new(content)).unwrap();
     tree.append_child(parent, node).unwrap();
 }
 

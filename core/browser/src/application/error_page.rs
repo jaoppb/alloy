@@ -36,7 +36,7 @@ pub enum ErrorPageError {
 pub fn error_page(message: &str) -> Result<DomTree, ErrorPageError> {
     let mut tree = dom::parse(TEMPLATE)?.into_tree();
     let slot = message_slot(&tree).ok_or(ErrorPageError::MissingMessageSlot)?;
-    let text = tree.create_text(dom::TextContent::new(message));
+    let text = tree.create_text(dom::TextContent::new(message))?;
     tree.append_child(slot, text)?;
     Ok(tree)
 }

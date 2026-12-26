@@ -199,7 +199,10 @@ impl NodeHandle {
     fn create_element(&self, tag: &str) -> Result<Self, Box<EvalAltResult>> {
         self.require(Capability::DOM_MUTATE)?;
         let tag_name = TagName::new(tag).map_err(|error| dom_error("create_element", &error))?;
-        let created = self.lock("create_element")?.create_element(tag_name);
+        let created = self
+            .lock("create_element")?
+            .create_element(tag_name)
+            .map_err(|error| dom_error("create_element", &error))?;
         Ok(self.sibling(created))
     }
 
@@ -207,7 +210,8 @@ impl NodeHandle {
         self.require(Capability::DOM_MUTATE)?;
         let created = self
             .lock("create_text")?
-            .create_text(TextContent::new(content));
+            .create_text(TextContent::new(content))
+            .map_err(|error| dom_error("create_text", &error))?;
         Ok(self.sibling(created))
     }
 

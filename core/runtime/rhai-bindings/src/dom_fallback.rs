@@ -99,10 +99,11 @@ fn unwrap_tree(tree: Arc<Mutex<DomTree>>) -> DomTree {
 pub fn minimal_document() -> DomTree {
     let mut tree = DomTree::new();
     if let (Ok(html_tag), Ok(body_tag)) = (TagName::new("html"), TagName::new("body")) {
-        let html = tree.create_element(html_tag);
-        let body = tree.create_element(body_tag);
-        let _ = tree.append_child(tree.document(), html);
-        let _ = tree.append_child(html, body);
+        let elements = (tree.create_element(html_tag), tree.create_element(body_tag));
+        if let (Ok(html), Ok(body)) = elements {
+            let _ = tree.append_child(tree.document(), html);
+            let _ = tree.append_child(html, body);
+        }
     }
     tree
 }

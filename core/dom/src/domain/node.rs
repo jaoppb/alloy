@@ -17,7 +17,9 @@ use crate::domain::text::{CommentContent, TextContent};
 /// `Copy`; the raw `u32` is the arena index (v0.2 report §2.2; `ADR-0010:131`
 /// and `CLAUDE.md` write this newtype verbatim). A `NodeId` into a removed node
 /// stays valid syntactically but resolves to [`crate::DomError::NodeNotFound`] —
-/// v0.2 keeps no generational tag (deferred to C-13).
+/// v0.2 keeps no generational tag and never reclaims a slot, so a long-lived
+/// tree only grows until [`crate::DomError::ArenaExhausted`]; reclamation
+/// (C-13) is tracked in <https://github.com/jaoppb/alloy/issues/492>.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NodeId(u32);
 
@@ -28,8 +30,13 @@ impl NodeId {
         Self(0)
     }
 
-    pub(crate) fn from_index(index: usize) -> Self {
-        Self(u32::try_from(index).unwrap_or(u32::MAX))
+    /// The id of the arena slot `index`, unless it lies past `last`: an id is
+    /// never saturated onto one already issued.
+    pub(crate) fn from_index(index: usize, last: u32) -> Option<Self> {
+        u32::try_from(index)
+            .ok()
+            .filter(|raw| *raw <= last)
+            .map(Self)
     }
 
     /// The arena index this id addresses.
