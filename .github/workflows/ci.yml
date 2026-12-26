@@ -164,6 +164,7 @@ jobs:
       - run: cargo test -p html --no-default-features
       - run: cargo test -p network --no-default-features
       - run: cargo test -p window --no-default-features
+      - run: cargo test -p clipboard --no-default-features
       - run: ci/verify_mold.sh
       # PRD-007 / PRD-008 / PRD-009 / PRD-010 / v0.5 report §2.12 (R): the
       # engine/script-runtime/subsystem import boundaries of core/css, core/network,

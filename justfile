@@ -170,6 +170,11 @@ layering:
     else \
         echo "✓ core/window --no-default-features (no-window) links neither winit nor softbuffer"; \
     fi
+    @if {{cargo}} tree -p clipboard --no-default-features --edges normal --prefix none | grep -Eiq '^(arboard|smithay-clipboard|wayland-clipboard) '; then \
+        echo "✗ core/clipboard --no-default-features still links a system clipboard"; exit 1; \
+    else \
+        echo "✓ core/clipboard --no-default-features (no-clipboard) links no system clipboard"; \
+    fi
 
 # Alias for `layering` (pre-v0.5-Phase-P name).
 no-engine: layering

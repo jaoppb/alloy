@@ -97,6 +97,35 @@ hand-rolled blit. No hostile bytes on this surface either: it copies a buffer
 this workspace already produced into OS-owned shared memory.
 """
 
+# --- clipboard (#498, ADR-0033) ----------------------------------------------
+[[allow]]
+crate = "smithay-clipboard"
+row = 3
+reason = """
+`smithay-clipboard =0.7.2` speaks the Wayland clipboard on the window system's
+own connection: it adopts a raw `wl_display` (hence the one `unsafe` call in
+`core/wayland-clipboard`) and reads the pipe the owning program writes. Platform
+FFI; what arrives is another local program's text, decoded as UTF-8 and nothing
+else.
+"""
+
+[[allow]]
+crate = "arboard"
+row = 3
+reason = """
+`arboard =3.7.0` is the X11, Windows and macOS clipboard: Win32 and AppKit calls
+are `unsafe` by construction. Built without default features, so it decodes text
+and no image bytes.
+"""
+
+[[allow]]
+crate = "raw-window-handle"
+row = 3
+reason = """
+`raw-window-handle =0.6.2` carries the window system's display pointer from
+`winit` to the clipboard; its `unsafe` is the borrowing of that pointer.
+"""
+
 # --- ADR-0014 diagnostics stack (found by the Phase P direct-dependency scan) -
 # NOTE for whoever next revises ADR-0018: neither entry below is platform FFI —
 # "row 3" is a stretch, recorded honestly as one here rather than silently
