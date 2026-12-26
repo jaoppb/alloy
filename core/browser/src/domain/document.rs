@@ -7,7 +7,8 @@ use graphics::ImageId;
 use network::Url;
 
 use crate::domain::{
-    DecodedPicture, ImageBudgetExceeded, ImageStore, SubresourceRequest, Subresources,
+    DecodedPicture, ImageBudgetExceeded, ImageRequest, ImageState, ImageStore, Retention,
+    StylesheetRequest, StylesheetSlots, SubresourceRequest, Subresources,
 };
 
 /// A DOM tree, the base URL its relative references resolve against, and the
@@ -18,8 +19,15 @@ pub struct Document {
     tree: DomTree,
     url: Option<Url>,
     base_url: Option<Url>,
+    /// The sheets that arrived, composed from `stylesheets`.
     sheets: StyleSheetSet,
+    stylesheets: StylesheetSlots,
     images: ImageStore,
+    requested_images: Vec<ImageRequest>,
+    /// Images not to be kept once the page is left.
+    unkept_images: Vec<ImageId>,
+    markup_bytes: usize,
+    retention: Retention,
 }
 
 impl Document {
@@ -42,7 +50,12 @@ impl Document {
             url,
             base_url,
             sheets: StyleSheetSet::new(),
+            stylesheets: StylesheetSlots::default(),
             images: ImageStore::new(),
+            requested_images: Vec::new(),
+            unkept_images: Vec::new(),
+            markup_bytes: 0,
+            retention: Retention::Keep,
         }
     }
 
@@ -82,12 +95,35 @@ impl Document {
         &self.images
     }
 
-    /// Marks every image `found` references as loading until its pixels
-    /// arrive, so layout waits for it instead of showing its `alt` text (see
-    /// [`ImageStore::mark_loading`]).
-    pub fn mark_images_loading(&mut self, found: &Subresources) {
+    /// The size of the markup this was parsed from, and whether the page may
+    /// be kept at all.
+    #[must_use]
+    pub const fn answered_with(mut self, markup_bytes: usize, retention: Retention) -> Self {
+        self.markup_bytes = markup_bytes;
+        self.retention = retention;
+        self
+    }
+
+    /// Whether the page may be kept: a generated one never is.
+    #[must_use]
+    pub fn is_keepable(&self) -> bool {
+        self.url.is_some() && self.retention == Retention::Keep
+    }
+
+    /// Notes what `found` references, and marks every image as loading until
+    /// its pixels arrive, so layout waits for it instead of showing its `alt`
+    /// text (see [`ImageStore::mark_loading`]).
+    pub fn await_subresources(&mut self, found: &Subresources) {
         for request in found {
-            mark_request_loading(&mut self.images, request);
+            match request {
+                SubresourceRequest::Stylesheet(sheet) => {
+                    self.stylesheets.await_answer(sheet.clone());
+                }
+                SubresourceRequest::Image(image) => {
+                    self.images.mark_loading(image.id());
+                    self.requested_images.push(image.clone());
+                }
+            }
         }
     }
 
@@ -100,8 +136,13 @@ impl Document {
         &mut self,
         id: ImageId,
         picture: DecodedPicture,
+        retention: Retention,
     ) -> Result<(), ImageBudgetExceeded> {
-        self.images.insert(id, picture)
+        self.images.insert(id, picture)?;
+        if retention == Retention::Discard {
+            self.unkept_images.push(id);
+        }
+        Ok(())
     }
 
     /// Records that `id` will never be decoded (issue #83): its `<img>` may
@@ -110,14 +151,50 @@ impl Document {
         self.images.mark_failed(id);
     }
 
-    /// Adds an already parsed author `sheet` to the cascade.
-    pub fn add_sheet(&mut self, sheet: StyleSheetSet) {
-        self.sheets.absorb(sheet);
+    /// Adds the parsed author `sheet`, `bytes` of source, that answered
+    /// `request`.
+    pub fn add_sheet(
+        &mut self,
+        request: &StylesheetRequest,
+        sheet: StyleSheetSet,
+        bytes: usize,
+        retention: Retention,
+    ) {
+        self.stylesheets.answer(request, sheet, bytes, retention);
+        self.sheets = self.stylesheets.composed();
     }
-}
 
-fn mark_request_loading(images: &mut ImageStore, request: &SubresourceRequest) {
-    if let SubresourceRequest::Image(image) = request {
-        images.mark_loading(image.id());
+    /// The bytes of HTML and CSS source behind the page.
+    #[must_use]
+    pub fn source_bytes(&self) -> usize {
+        self.markup_bytes
+            .saturating_add(self.stylesheets.source_bytes())
+    }
+
+    /// Lets go of what is not to be kept, as the page is left.
+    pub fn discard_unkept(&mut self) {
+        self.stylesheets.discard_unkept();
+        self.sheets = self.stylesheets.composed();
+        for id in self.unkept_images.drain(..) {
+            self.images.forget(id);
+        }
+    }
+
+    /// What a kept page still lacks: sheets and images that are unanswered,
+    /// failed or were discarded. Its images are marked loading again.
+    pub fn request_missing(&mut self) -> Subresources {
+        let mut missing = Subresources::default();
+        for sheet in self.stylesheets.unanswered() {
+            missing.push(SubresourceRequest::Stylesheet(sheet.clone()));
+        }
+        for image in &self.requested_images {
+            if matches!(self.images.state(image.id()), Some(ImageState::Decoded(_))) {
+                continue;
+            }
+            self.images.forget(image.id());
+            self.images.mark_loading(image.id());
+            missing.push(SubresourceRequest::Image(image.clone()));
+        }
+        missing
     }
 }

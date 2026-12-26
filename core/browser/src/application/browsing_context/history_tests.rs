@@ -5,16 +5,34 @@ use network::Url;
 
 use super::BrowsingContext;
 use crate::domain::{
-    BrowserEffect, Effects, FetchFailure, FetchPayload, FetchRequest, FetchResult, LayoutReport,
-    LinkTargets, LoadedDocument, NavigationId, PageLayout, ScrollLocks, ScrollOffset,
-    SectionTargets,
+    BrowserEffect, CachePolicy, Effects, FetchFailure, FetchPayload, FetchRequest, FetchResult,
+    LayoutReport, LinkTargets, LoadedDocument, NavigationId, PageLayout, ResponseHeaders,
+    Retention, Return, ScrollLocks, ScrollOffset, SectionTargets,
 };
 use crate::infrastructure::MarkupDiscoverer;
 
 type TestContext = BrowsingContext<MarkupDiscoverer>;
 
+/// These tests are about pages that are not kept, which history fetches again;
+/// kept ones are `kept_pages_tests`.
+struct KeepsNothing;
+
+impl CachePolicy for KeepsNothing {
+    fn document(&self, _response: &ResponseHeaders) -> Retention {
+        Retention::Discard
+    }
+
+    fn subresource(&self, _response: &ResponseHeaders) -> Retention {
+        Retention::Discard
+    }
+
+    fn on_return(&self, _away: std::time::Duration) -> Return {
+        Return::Fetch
+    }
+}
+
 fn context() -> TestContext {
-    BrowsingContext::new(MarkupDiscoverer)
+    BrowsingContext::new(MarkupDiscoverer).with_cache_policy(KeepsNothing)
 }
 
 fn page(path: &str) -> Url {

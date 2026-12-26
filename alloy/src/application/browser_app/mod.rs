@@ -33,6 +33,8 @@ mod test_support;
 #[cfg(test)]
 mod tests;
 
+use std::time::Instant;
+
 use browser::{BrowsingContext, FetchResult, MarkupDiscoverer};
 use graphics::{FontProvider, RenderBackend};
 use network::Url;
@@ -77,6 +79,8 @@ pub struct BrowserApp<F, X, W, B> {
     /// Boxed, unlike the other collaborators: it is used on a key press, never
     /// per frame, and most sessions in tests have none.
     clipboard: Box<dyn ClipboardAccess>,
+    /// When the session began: the browsing context has no clock of its own.
+    started: Instant,
 }
 
 impl<F, X, W, B> BrowserApp<F, X, W, B>
@@ -112,6 +116,7 @@ where
             theme,
             ui_tree,
             clipboard: Box::new(NoClipboard),
+            started: Instant::now(),
         }
     }
 
@@ -290,6 +295,7 @@ where
     }
 
     fn executor(&mut self) -> EffectExecutor<'_, X> {
+        self.browsing.set_time(self.started.elapsed());
         EffectExecutor::new(
             &mut self.browsing,
             &mut self.ui,
