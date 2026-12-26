@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use browser::{Document, ScrollPosition};
 use graphics::SurfaceSize as LayerSize;
-use ui::{OmniboxState, OmniboxTheme};
+use ui::{BarHighlight, OmniboxState, OmniboxTheme, ScrollbarTheme};
 use window::SurfaceSize;
 
 /// The omnibox strip: its state, the theme it is painted with, and the size of
@@ -45,6 +45,14 @@ pub struct ContentScene<'a> {
     document: Option<&'a Document>,
     size: Option<LayerSize>,
     scroll: &'a ScrollPosition,
+    bars: Option<BarStyle>,
+}
+
+/// How the scrollbars are drawn this frame.
+#[derive(Clone, Copy)]
+pub(super) struct BarStyle {
+    pub(super) theme: ScrollbarTheme,
+    pub(super) highlight: BarHighlight,
 }
 
 impl<'a> ContentScene<'a> {
@@ -58,7 +66,20 @@ impl<'a> ContentScene<'a> {
             document,
             size,
             scroll,
+            bars: None,
         }
+    }
+
+    /// Gives a page that needs them scrollbars, each in a strip beside it
+    /// (#468). Without this the page has the whole size and no bar.
+    #[must_use]
+    pub const fn with_scrollbars(mut self, theme: ScrollbarTheme, highlight: BarHighlight) -> Self {
+        self.bars = Some(BarStyle { theme, highlight });
+        self
+    }
+
+    pub(super) const fn bars(&self) -> Option<BarStyle> {
+        self.bars
     }
 
     pub(super) const fn scroll(&self) -> &'a ScrollPosition {

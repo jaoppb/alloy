@@ -8,6 +8,7 @@
 //! which layers to re-raster, and tells the caller what it laid out and
 //! whether a frame went out. It knows nothing of sessions or navigation.
 
+mod bars;
 mod damage;
 mod frame;
 mod pixel;
@@ -20,6 +21,7 @@ use std::sync::Arc;
 use browser::{ImageStore, LayoutReport, ScrollOffset, error_page};
 use css::StyleSheetSet;
 use graphics::{Au, DisplayListBuilder, FontProvider, RenderBackend, SurfaceSize as LayerSize};
+use region::ContentScroll;
 use tracing::trace_span;
 use ui::OmniboxPainter;
 use window::Presenter;
@@ -30,6 +32,7 @@ use self::present_failures::PresentFailures;
 pub use self::present_failures::Retry;
 pub use self::scene::{ChromeScene, ContentScene, Scene};
 use self::shift::RetainedPage;
+use crate::application::bar_passes::Gutter;
 use crate::application::phase::PHASE;
 use crate::application::pipeline::{
     draw_page, raster_frame, render_dom_with_links, surface_length_to_au,
@@ -220,6 +223,16 @@ impl<B: RenderBackend> Compositor<B> {
             .map_or(ScrollOffset::TOP_LEFT, |retained| retained.at)
     }
 
+    /// The scrollbars beside the page in the content layer.
+    #[must_use]
+    pub fn content_bars(&self) -> ContentScroll {
+        self.retained
+            .as_ref()
+            .map_or(ContentScroll::NONE, |retained| {
+                retained.page.content_scroll(retained.at)
+            })
+    }
+
     /// Presents the last composed frame again, with no raster work.
     /// [`Presented::NotYet`] before the first frame. Serves `RedrawRequested`: a
     /// compositor expose/occlusion, the redraw winit re-arms once a Wayland
@@ -362,13 +375,18 @@ impl<B: RenderBackend> Compositor<B> {
             self.retained = None;
             return Ok(Layout::NoRows);
         };
+        let room = content.bars().map_or_else(
+            || Gutter::none(size),
+            |style| Gutter::new(size, style.theme.thickness()),
+        );
         let drawing = draw_page(
             document.tree(),
             document.sheets().clone(),
             document.images(),
-            size,
+            room,
             scene.fonts(),
         )?;
+        let size = drawing.size;
         let page = drawing.report.page();
         let at = content.scroll().settled(page).snapped();
         let retained = RetainedPage {
@@ -391,15 +409,35 @@ impl<B: RenderBackend> Compositor<B> {
         Ok(Layout::Done(drawing.report))
     }
 
+    /// The page's layer with its scrollbars beside it, or `None` when it has
+    /// none and is shown as it is. A strip that cannot be rastered is left
+    /// blank.
+    fn framed_content<F>(&mut self, scene: &Scene<'_, F>) -> Option<Layer> {
+        let style = scene.content().bars()?;
+        let full = scene.content().size()?;
+        let scroll = self.content_bars();
+        if scroll == ContentScroll::NONE {
+            return None;
+        }
+        let page = self.content.layer()?;
+        let backend = &mut self.chrome_backend;
+        Some(
+            trace_span!(target: PHASE, "scrollbars")
+                .in_scope(|| bars::framed(page, full, scroll, style, backend)),
+        )
+    }
+
     fn present<F, R: Presenter>(&mut self, scene: &Scene<'_, F>, presenter: &mut R) -> Presented {
         if self.content.is_pending() {
             return Presented::NotYet;
         }
+        let framed = self.framed_content(scene);
         let Some(chrome) = self.chrome.layer() else {
             return Presented::NotYet;
         };
+        let content = framed.as_ref().or_else(|| self.content.layer());
         let composed = trace_span!(target: PHASE, "compose")
-            .in_scope(|| ComposedFrame::compose(chrome, self.content.layer(), scene.viewport()));
+            .in_scope(|| ComposedFrame::compose(chrome, content, scene.viewport()));
         match composed {
             Ok(frame) => self.frame = Some(frame),
             Err(error) => {

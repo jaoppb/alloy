@@ -17,8 +17,9 @@ pub enum Damage {
     /// The viewport changed size: exactly `Chrome` and `Content` together,
     /// with both layers re-sized from the new viewport.
     Viewport,
-    /// The page moved and nothing else changed. Shifts the content layer;
-    /// never lays out (#371).
+    /// The page moved and nothing else changed, or only how its scrollbars
+    /// look. Shifts the content layer when the offset changed and composes
+    /// again; never lays out (#371, #468).
     Scroll,
 }
 
