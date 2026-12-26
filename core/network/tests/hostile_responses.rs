@@ -335,6 +335,26 @@ fn a_silent_handshake_ends_at_the_idle_budget() {
     assert!(started.elapsed() < Duration::from_secs(10), "{error:?}");
 }
 
+/// Every byte arrives well inside the body's idle budget, so only the total
+/// deadline can end this.
+#[test]
+fn a_body_that_dribbles_over_the_wire_is_abandoned() {
+    let server = LoopbackServer::start(|_| {
+        let head = "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n";
+        (0..40).fold(Reply::send(head), |reply, _| {
+            reply.then_pause(Duration::from_millis(250)).then_send("a")
+        })
+    });
+    let started = Instant::now();
+
+    let error = transport()
+        .execute(&HttpRequest::get(server.url("/")), &AllowAllPolicy)
+        .unwrap_err();
+
+    assert_timeout(&error, ProtocolPhase::Body);
+    assert!(started.elapsed() < Duration::from_secs(9), "{error:?}");
+}
+
 #[test]
 fn a_redirect_cycle_ends_the_chain() {
     let server = LoopbackServer::start(|request| {

@@ -1,5 +1,5 @@
-//! The **only** file in this workspace that names `rustls`, `ring` or
-//! `webpki_roots`.
+//! The **only** file under `src/` in this workspace that names `rustls`, `ring`
+//! or `webpki_roots`; test fixtures may name them too.
 //!
 //! `ADR-0011` item 2 / `PRD-009` item 2: no TLS type may appear in a port
 //! signature. [`TlsConnector::connect`] therefore hands back a [`TlsStream`]

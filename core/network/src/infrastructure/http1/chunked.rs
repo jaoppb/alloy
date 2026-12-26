@@ -14,11 +14,13 @@ use crate::domain::defect::{FramingDefect, WireLimit};
 use crate::domain::error::NetworkError;
 use crate::domain::phase::ProtocolPhase;
 use crate::infrastructure::deadline::Deadline;
-use crate::infrastructure::http1::framing::read_exactly;
+use crate::infrastructure::http1::framing::{StreamState, read_exactly};
 use crate::infrastructure::http1::message::read_line;
 use crate::infrastructure::limits::WireLimits;
 
-/// Read a chunked body to its terminating zero-length chunk.
+/// Read a chunked body to its terminating zero-length chunk. The stream may
+/// end after that chunk without the closing empty line; the body is whole, and
+/// the [`StreamState`] says the stream is not.
 ///
 /// # Errors
 ///
@@ -29,14 +31,14 @@ pub fn decode<R: BufRead>(
     reader: &mut R,
     limits: WireLimits,
     deadline: &Deadline,
-) -> Result<Vec<u8>, NetworkError> {
+) -> Result<(Vec<u8>, StreamState), NetworkError> {
     let mut collected: Vec<u8> = Vec::new();
     loop {
         deadline.check(ProtocolPhase::Body)?;
         let size = read_chunk_size(reader, limits, deadline)?;
         if size == 0 {
-            read_trailer_section(reader, limits, deadline)?;
-            return Ok(collected);
+            let stream = read_trailer_section(reader, limits, deadline)?;
+            return Ok((collected, stream));
         }
         guard_total(collected.len(), size, limits)?;
         let chunk = read_exactly(reader, size, deadline)?;
@@ -125,7 +127,7 @@ fn read_trailer_section<R: BufRead>(
     reader: &mut R,
     limits: WireLimits,
     deadline: &Deadline,
-) -> Result<(), NetworkError> {
+) -> Result<StreamState, NetworkError> {
     let mut seen = 0_usize;
     loop {
         let Some(line) = read_line(
@@ -136,10 +138,10 @@ fn read_trailer_section<R: BufRead>(
         )
         .map_err(timed_out_in_body)?
         else {
-            return Ok(());
+            return Ok(StreamState::Ended);
         };
         if line.is_empty() {
-            return Ok(());
+            return Ok(StreamState::Open);
         }
         seen = seen.saturating_add(1);
         if limits.header_count().is_exceeded_by(seen) {

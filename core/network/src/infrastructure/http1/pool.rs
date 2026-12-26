@@ -3,10 +3,10 @@
 //! Reuse is an optimisation and must never be observable: a response served
 //! over a pooled socket is byte-identical to one served over a fresh socket,
 //! and a pooled socket the peer has since closed causes a transparent
-//! reconnect rather than a failure. Only idempotent requests are sent over a
-//! pooled socket, because only those may be resent unasked. That is what the re-entrancy rule of
+//! reconnect rather than a failure. That is what the re-entrancy rule of
 //! [`run_transport_suite`](crate::application::conformance::run_transport_suite)
-//! checks.
+//! checks. Only idempotent requests are sent over a pooled socket, because only
+//! those may be resent unasked.
 //!
 //! Bounded on purpose: an unbounded pool is a file-descriptor leak with extra
 //! steps.
@@ -110,6 +110,11 @@ impl ConnectionPool {
         if bucket.len() < capacity {
             bucket.push(connection);
         }
+    }
+
+    /// Drop every idle connection held for `key`.
+    pub fn discard(&self, key: &PoolKey) {
+        self.locked().remove(key);
     }
 
     /// How many idle connections are held, across every origin.

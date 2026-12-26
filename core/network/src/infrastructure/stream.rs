@@ -2,8 +2,8 @@
 //! face.
 //!
 //! The HTTP/1.1 layer above never branches on which it has: that is the whole
-//! reason [`tls`](crate::infrastructure::tls) can be the only module in the
-//! workspace that names `rustls`.
+//! reason [`tls`](crate::infrastructure::tls) can be the only production module
+//! in the workspace that names `rustls`.
 
 use std::io::{Read, Write};
 

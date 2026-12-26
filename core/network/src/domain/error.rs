@@ -16,6 +16,7 @@ use crate::domain::defect::{
     DecodeDefect, FramingDefect, MalformedPart, RedirectDefect, UrlDefect, WireLimit,
 };
 use crate::domain::phase::ProtocolPhase;
+use crate::domain::url::Url;
 
 /// A failure raised while deciding on, sending, or reading back an HTTP
 /// exchange.
@@ -135,12 +136,17 @@ pub enum NetworkError {
     },
 
     /// A [`RequestPolicy`](crate::application::ports::RequestPolicy) refused
-    /// the request. No socket was ever opened.
-    #[error("{phase} phase: request denied by policy — {reason}")]
+    /// the request. No socket was opened for it; the hops before a denied
+    /// redirect did open theirs.
+    #[error("{phase} phase: request for {url} denied by policy — {reason}")]
     PolicyDenied {
         /// Always [`ProtocolPhase::Dns`] — policy runs before anything is done
         /// for the request, redirect hops included.
         phase: ProtocolPhase,
+        /// The URL the policy refused, which after a redirect is not the one
+        /// that was asked for. A [`Url`] carries no userinfo. Boxed to keep
+        /// every `Result` of this port small.
+        url: Box<Url>,
         /// The policy author's own words.
         reason: String,
     },
@@ -248,9 +254,10 @@ impl NetworkError {
     /// A request a [`RequestPolicy`](crate::application::ports::RequestPolicy)
     /// refused.
     #[must_use]
-    pub fn policy_denied(reason: impl Into<String>) -> Self {
+    pub fn policy_denied(url: Url, reason: impl Into<String>) -> Self {
         Self::PolicyDenied {
             phase: ProtocolPhase::Dns,
+            url: Box::new(url),
             reason: reason.into(),
         }
     }

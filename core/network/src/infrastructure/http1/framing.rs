@@ -36,6 +36,15 @@ pub enum BodyFraming {
     UntilClose,
 }
 
+/// Where reading a body left its stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StreamState {
+    /// Nothing says the peer is done sending.
+    Open,
+    /// The end of the stream was read: the connection is spent.
+    Ended,
+}
+
 /// Decide the framing of the body that follows a head.
 ///
 /// # Errors
@@ -108,7 +117,7 @@ fn declared_length_framing(
     Ok(BodyFraming::Length(first))
 }
 
-/// Read the body a head announced.
+/// Read the body a head announced, and say whether the stream ran out with it.
 ///
 /// # Errors
 ///
@@ -121,12 +130,15 @@ pub fn read_body<R: BufRead>(
     framing: BodyFraming,
     limits: WireLimits,
     deadline: &Deadline,
-) -> Result<Vec<u8>, NetworkError> {
+) -> Result<(Vec<u8>, StreamState), NetworkError> {
+    let open = |bytes| (bytes, StreamState::Open);
     match framing {
-        BodyFraming::Empty => Ok(Vec::new()),
-        BodyFraming::Length(length) => read_exactly(reader, length, deadline),
+        BodyFraming::Empty => Ok(open(Vec::new())),
+        BodyFraming::Length(length) => read_exactly(reader, length, deadline).map(open),
         BodyFraming::Chunked => chunked::decode(reader, limits, deadline),
-        BodyFraming::UntilClose => read_until_close(reader, limits, deadline),
+        BodyFraming::UntilClose => {
+            read_until_close(reader, limits, deadline).map(|bytes| (bytes, StreamState::Ended))
+        }
     }
 }
 

@@ -111,11 +111,11 @@ fn write_field(wire: &mut Vec<u8>, name: &HeaderName, value: &HeaderValue) {
 #[non_exhaustive]
 pub struct ResponseHead {
     /// The version the peer answered with.
-    pub version: HttpVersion,
+    pub(crate) version: HttpVersion,
     /// The status.
-    pub status: StatusCode,
+    pub(crate) status: StatusCode,
     /// The field section.
-    pub fields: HeaderMap,
+    pub(crate) fields: HeaderMap,
 }
 
 /// Read a status line and the field section that follows it.

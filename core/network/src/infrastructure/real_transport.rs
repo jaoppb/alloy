@@ -109,7 +109,10 @@ impl RealHttpTransport {
     ///
     /// `None` means the request still has to go over a fresh connection: the
     /// method is not idempotent (RFC 9110 §9.2.2), nothing was pooled, or the
-    /// pooled socket proved stale before answering a single byte.
+    /// pooled socket proved stale before we read a single byte.
+    ///
+    /// A timeout is returned instead, and takes the origin's other idle
+    /// connections with it: they have been silent at least as long.
     fn send_pooled(
         &self,
         request: &HttpRequest,
@@ -138,7 +141,13 @@ impl RealHttpTransport {
                 );
                 Ok(None)
             }
-            Err(error) => Err(deadline.failure(ProtocolPhase::Header, &error)),
+            Err(error) => {
+                let failure = deadline.failure(ProtocolPhase::Header, &error);
+                if matches!(failure, NetworkError::Timeout { .. }) {
+                    self.pool.discard(key);
+                }
+                Err(failure)
+            }
         }
     }
 
@@ -204,7 +213,10 @@ impl RealHttpTransport {
         for address in addresses {
             let budget = connect_budget(self.timeouts.connect(), deadline)?;
             match TcpStream::connect_timeout(address, budget) {
-                Ok(socket) => return Ok(socket),
+                Ok(socket) => {
+                    send_at_once(&socket);
+                    return Ok(socket);
+                }
                 Err(error) => {
                     last = NetworkError::unreachable(url.authority().to_text(), error.to_string());
                 }
@@ -226,6 +238,15 @@ impl HttpTransport for RealHttpTransport {
             deadline.check(ProtocolPhase::Redirect)?;
             self.exchange(hop, &deadline)
         })
+    }
+}
+
+/// Turn Nagle off: it would hold the last piece of a large write until the
+/// peer acknowledged the rest, one more round trip. A socket that refuses is
+/// only slower, so the exchange goes on.
+fn send_at_once(socket: &TcpStream) {
+    if let Err(error) = socket.set_nodelay(true) {
+        tracing::debug!(%error, "cannot set TCP_NODELAY");
     }
 }
 
@@ -329,6 +350,20 @@ mod tests {
             .execute(&HttpRequest::get(slow_body), &AllowAllPolicy)
             .unwrap();
         assert_eq!(answer.body().as_bytes(), b"ok");
+    }
+
+    #[test]
+    fn a_new_socket_does_not_wait_to_send() {
+        let url = answering(&[]);
+        let address = url.authority().to_text().parse().unwrap();
+        let deadline = Deadline::starting_now(Duration::from_secs(5));
+
+        let socket = RealHttpTransport::new()
+            .unwrap()
+            .open_socket(&[address], &url, &deadline)
+            .unwrap();
+
+        assert!(socket.nodelay().unwrap());
     }
 
     #[test]

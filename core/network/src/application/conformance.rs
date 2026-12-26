@@ -51,7 +51,6 @@ use crate::domain::phase::ProtocolPhase;
 use crate::domain::request::HttpRequest;
 use crate::domain::response::HttpResponse;
 use crate::domain::url::Url;
-use crate::infrastructure::mock::AllowAllPolicy;
 
 /// The reserved TLD RFC 2606 sets aside precisely so a probe can never reach a
 /// real host by accident.
@@ -76,8 +75,9 @@ pub fn run_transport_suite(transport: &dyn HttpTransport) {
 /// adapter that opens sockets is held to the rules on answers that arrive.
 ///
 /// `origin` must answer `GET` and `HEAD` for `/probe`, and `GET /redirect` with
-/// a redirect to `/probe`. The unreachable probe stays in the reserved
-/// `.invalid` TLD.
+/// a redirect to `/probe`; both probes must succeed. The unreachable probe
+/// stays in the reserved `.invalid` TLD, and is also rewritten to `/probe` to
+/// see that the transport sends what the verdict says.
 ///
 /// # Panics
 ///
@@ -91,7 +91,9 @@ pub fn run_transport_suite_at(transport: &dyn HttpTransport, origin: &Url) {
         HttpRequest::new(Method::Head, url),
         unreachable_probe_request(),
     ];
+    check_the_origin_answers(transport, &probes);
     run_transport_rules(transport, &probes);
+    check_a_rewrite_is_applied(transport, origin);
     check_a_redirect_hop_can_be_denied(transport, origin);
     check_a_response_reports_its_final_url(transport, origin);
 }
@@ -152,7 +154,55 @@ fn probes() -> [HttpRequest; 3] {
     ]
 }
 
+/// The reference policy of this suite; `application` may not borrow the one in
+/// `infrastructure` (`ADR-0010`).
+struct Allowing;
+
+impl RequestPolicy for Allowing {
+    fn decide(&self, _request: &HttpRequest, _hop: &Hop) -> Result<PolicyVerdict, NetworkError> {
+        Ok(PolicyVerdict::Allow)
+    }
+}
+
 // ---- transport rules --------------------------------------------------------
+
+/// Every rule below skips a typed failure, so without this one a transport that
+/// never answers would pass against a live origin.
+fn check_the_origin_answers(transport: &dyn HttpTransport, probes: &[HttpRequest; 3]) {
+    let [get, head, _] = probes;
+    for probe in [get, head] {
+        let outcome = transport.execute(probe, &Allowing);
+        assert!(
+            outcome.is_ok(),
+            "conformance: the origin serves {} /probe, got {outcome:?}",
+            probe.method()
+        );
+    }
+}
+
+/// Sends every request to one URL instead.
+struct RewritingTo(Url);
+
+impl RequestPolicy for RewritingTo {
+    fn decide(&self, request: &HttpRequest, _hop: &Hop) -> Result<PolicyVerdict, NetworkError> {
+        Ok(PolicyVerdict::Rewrite(
+            request.clone().with_url(self.0.clone()),
+        ))
+    }
+}
+
+/// What is sent is what the verdict says.
+fn check_a_rewrite_is_applied(transport: &dyn HttpTransport, origin: &Url) {
+    let target = served(origin, "/probe");
+    let response = transport
+        .execute(&unreachable_probe_request(), &RewritingTo(target.clone()))
+        .expect("conformance: a request rewritten to /probe must be answered");
+    assert_eq!(
+        response.url(),
+        Some(&target),
+        "conformance: a rewritten request must be the one sent"
+    );
+}
 
 /// `PRD-009` item 2: a request always names an authority, because a [`Url`]
 /// that does not cannot be built. The transport never has to defend against it.
@@ -181,7 +231,7 @@ fn check_a_request_cannot_exist_without_an_authority() {
 /// names the phase it failed in.
 fn check_every_probe_is_answered_typed(transport: &dyn HttpTransport, probes: &[HttpRequest]) {
     for probe in probes {
-        let Err(error) = transport.execute(probe, &AllowAllPolicy) else {
+        let Err(error) = transport.execute(probe, &Allowing) else {
             continue;
         };
         let rendered = format!("{error}");
@@ -196,7 +246,7 @@ fn check_every_probe_is_answered_typed(transport: &dyn HttpTransport, probes: &[
 /// re-parsing its own `Content-Type` gives.
 fn check_an_answer_is_self_consistent(transport: &dyn HttpTransport, probes: &[HttpRequest]) {
     for probe in probes {
-        let Ok(response) = transport.execute(probe, &AllowAllPolicy) else {
+        let Ok(response) = transport.execute(probe, &Allowing) else {
             continue;
         };
         assert_media_type_matches_headers(&response);
@@ -219,8 +269,8 @@ fn assert_media_type_matches_headers(response: &HttpResponse) {
 /// the same answer. A connection pool may hand out a different socket; the
 /// answer must not notice.
 fn check_execute_is_re_entrant(transport: &dyn HttpTransport, probe: &HttpRequest) {
-    let first = transport.execute(probe, &AllowAllPolicy);
-    let second = transport.execute(probe, &AllowAllPolicy);
+    let first = transport.execute(probe, &Allowing);
+    let second = transport.execute(probe, &Allowing);
     assert_eq!(
         first.is_ok(),
         second.is_ok(),
@@ -252,7 +302,7 @@ fn check_an_answer_arrives_within_the_budget(
 ) {
     for probe in probes {
         let started = Instant::now();
-        drop(transport.execute(probe, &AllowAllPolicy));
+        drop(transport.execute(probe, &Allowing));
         let elapsed = started.elapsed();
         assert!(
             elapsed <= ANSWER_BUDGET,
@@ -267,7 +317,7 @@ fn check_a_pre_response_failure_names_a_pre_response_phase(
     transport: &dyn HttpTransport,
     probe: &HttpRequest,
 ) {
-    let Err(error) = transport.execute(probe, &AllowAllPolicy) else {
+    let Err(error) = transport.execute(probe, &Allowing) else {
         return;
     };
     assert!(
@@ -286,7 +336,7 @@ fn check_a_pre_response_failure_names_a_pre_response_phase(
 
 /// RFC 9112 §6.3: a response to `HEAD` carries no body, however it is framed.
 fn check_a_head_answer_carries_no_body(transport: &dyn HttpTransport, probe: &HttpRequest) {
-    let Ok(response) = transport.execute(probe, &AllowAllPolicy) else {
+    let Ok(response) = transport.execute(probe, &Allowing) else {
         return;
     };
     assert!(
@@ -330,7 +380,7 @@ fn check_a_redirect_hop_can_be_denied(transport: &dyn HttpTransport, origin: &Ur
 fn check_a_response_reports_its_final_url(transport: &dyn HttpTransport, origin: &Url) {
     let redirecting = HttpRequest::get(served(origin, "/redirect"));
     let response = transport
-        .execute(&redirecting, &AllowAllPolicy)
+        .execute(&redirecting, &Allowing)
         .expect("conformance: the origin serves /redirect");
     assert_eq!(
         response.url(),

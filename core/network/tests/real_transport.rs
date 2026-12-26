@@ -7,6 +7,8 @@
 
 mod support;
 
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -62,17 +64,24 @@ fn the_real_transport_passes_the_conformance_suite_without_a_server() {
 
 // ---- redirects --------------------------------------------------------------
 
-/// Records every `decide`, and denies any URL on `denied_host`.
+/// Records every `decide` and whether it was shown credentials, and denies any
+/// URL on `denied_host`.
 #[derive(Default)]
 struct RecordingPolicy {
     denied_host: Option<&'static str>,
     seen: Mutex<Vec<(Url, Hop)>>,
+    authorized: Mutex<Vec<bool>>,
 }
 
 impl RequestPolicy for RecordingPolicy {
     fn decide(&self, request: &HttpRequest, hop: &Hop) -> Result<PolicyVerdict, NetworkError> {
         let url = request.url().clone();
         self.seen.lock().unwrap().push((url.clone(), hop.clone()));
+        let authorized = request
+            .headers()
+            .get(&HeaderName::authorization())
+            .is_some();
+        self.authorized.lock().unwrap().push(authorized);
         if self.denied_host == Some(url.host().to_string().as_str()) {
             return Ok(PolicyVerdict::deny("blocked host"));
         }
@@ -108,12 +117,27 @@ fn the_policy_is_asked_once_per_hop_and_told_where_the_hop_came_from() {
 }
 
 #[test]
+fn a_cross_origin_hop_is_shown_to_the_policy_without_credentials() {
+    let target = LoopbackServer::start(|_| Reply::send(ok("landed")));
+    let location = target.url("/").to_text();
+    let origin = LoopbackServer::start(move |_| Reply::send(redirect("302 Found", &location)));
+    let policy = RecordingPolicy::default();
+
+    transport()
+        .execute(&credentialed(HttpRequest::get(origin.url("/"))), &policy)
+        .unwrap();
+
+    assert_eq!(*policy.authorized.lock().unwrap(), [true, false]);
+}
+
+#[test]
 fn a_redirect_to_a_denied_host_is_denied_before_it_is_connected_to() {
-    let blocked = LoopbackServer::bind();
-    let location = blocked.url_on_localhost("/secret");
-    let blocked = blocked.serve(|_| Reply::send(ok("secret")));
-    let origin =
-        LoopbackServer::start(move |_| Reply::send(redirect("302 Found", &location.to_text())));
+    let blocked = TcpListener::bind("127.0.0.1:0").unwrap();
+    blocked.set_nonblocking(true).unwrap();
+    let port = blocked.local_addr().unwrap().port();
+    let location = Url::parse(&format!("http://localhost:{port}/secret")).unwrap();
+    let to = location.to_text();
+    let origin = LoopbackServer::start(move |_| Reply::send(redirect("302 Found", &to)));
     let policy = RecordingPolicy {
         denied_host: Some("localhost"),
         ..RecordingPolicy::default()
@@ -123,8 +147,38 @@ fn a_redirect_to_a_denied_host_is_denied_before_it_is_connected_to() {
         .execute(&HttpRequest::get(origin.url("/")), &policy)
         .unwrap_err();
 
-    assert_eq!(error, NetworkError::policy_denied("blocked host"));
-    assert!(blocked.received().is_empty());
+    assert_eq!(error, NetworkError::policy_denied(location, "blocked host"));
+    let connected = blocked.accept().map(|(_, peer)| peer);
+    assert_eq!(
+        connected.map_err(|refused| refused.kind()).unwrap_err(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+/// A `Url` cannot hold userinfo, so no denial can print a password: such a
+/// target is refused before any policy sees it.
+#[test]
+fn a_redirect_to_a_url_with_credentials_never_prints_them() {
+    let origin = LoopbackServer::start(|_| {
+        Reply::send(redirect(
+            "302 Found",
+            "http://user:hunter2@localhost/secret",
+        ))
+    });
+    let policy = RecordingPolicy {
+        denied_host: Some("localhost"),
+        ..RecordingPolicy::default()
+    };
+
+    let error = transport()
+        .execute(&HttpRequest::get(origin.url("/")), &policy)
+        .unwrap_err();
+
+    assert_eq!(
+        error,
+        NetworkError::redirect(RedirectDefect::LocationUnresolvable)
+    );
+    assert!(!error.to_string().contains("hunter2"), "{error}");
 }
 
 /// Redirect `/from` with `status` to `/to`, and answer there.
@@ -465,8 +519,37 @@ fn a_pooled_socket_closed_after_part_of_a_head_is_not_resent() {
     }
 }
 
+/// A peer that closes with bytes of the request still unread resets the
+/// connection instead of ending it.
+#[test]
+fn a_pooled_socket_the_peer_resets_is_replaced() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let url = Url::parse(&format!("http://{address}/")).unwrap();
+    std::thread::spawn(move || {
+        let (mut first, _) = listener.accept().unwrap();
+        let _ = first.read(&mut [0; 1024]);
+        first.write_all(&ok("first")).unwrap();
+        let _ = first.read_exact(&mut [0]);
+        drop(first);
+        let (mut second, _) = listener.accept().unwrap();
+        let _ = second.read(&mut [0; 1024]);
+        second.write_all(&ok("second")).unwrap();
+    });
+    let transport = transport();
+    transport
+        .execute(&HttpRequest::get(url.clone()), &AllowAllPolicy)
+        .unwrap();
+
+    let answer = transport
+        .execute(&HttpRequest::get(url), &AllowAllPolicy)
+        .unwrap();
+
+    assert_eq!(answer.body().as_bytes(), b"second");
+}
+
 /// The pool size after one exchange with a server that answers `wire`.
-fn pooled_after(wire: &'static str) -> usize {
+fn pooled_after(wire: &'static [u8]) -> usize {
     let server = LoopbackServer::start(move |_| Reply::send(wire).then_close());
     let transport = transport();
     transport
@@ -477,46 +560,107 @@ fn pooled_after(wire: &'static str) -> usize {
 
 #[test]
 fn a_close_delimited_response_is_not_pooled() {
-    assert_eq!(pooled_after("HTTP/1.1 200 OK\r\n\r\nto the end"), 0);
+    assert_eq!(pooled_after(b"HTTP/1.1 200 OK\r\n\r\nto the end"), 0);
 }
 
 #[test]
 fn an_http_1_0_response_without_keep_alive_is_not_pooled() {
     assert_eq!(
-        pooled_after("HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok"),
+        pooled_after(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok"),
         0
     );
 }
 
 #[test]
 fn an_http_1_0_response_with_keep_alive_is_pooled() {
-    let wire = "HTTP/1.0 200 OK\r\nConnection: Keep-Alive\r\nContent-Length: 2\r\n\r\nok";
+    let wire = b"HTTP/1.0 200 OK\r\nConnection: Keep-Alive\r\nContent-Length: 2\r\n\r\nok";
     assert_eq!(pooled_after(wire), 1);
 }
 
 #[test]
 fn a_chunked_http_1_1_response_is_pooled() {
-    let wire = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n";
+    let wire = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n";
     assert_eq!(pooled_after(wire), 1);
+}
+
+/// RFC 9112 §8 only asks for the zero-sized chunk, so the answer stands, but
+/// the stream it ended with is gone.
+#[test]
+fn a_chunked_response_cut_off_in_its_trailer_section_is_not_pooled() {
+    for wire in [
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n".as_slice(),
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\nX-A: 1\r\n",
+    ] {
+        assert_eq!(pooled_after(wire), 0, "{}", wire.escape_ascii());
+    }
+}
+
+/// Six `GET`s at once, each held back long enough that none can reuse another's
+/// connection.
+fn fill_the_pool(transport: &RealHttpTransport, server: &LoopbackServer) {
+    std::thread::scope(|scope| {
+        for _ in 0..6 {
+            scope.spawn(|| {
+                transport
+                    .execute(&HttpRequest::get(server.url("/")), &AllowAllPolicy)
+                    .unwrap();
+            });
+        }
+    });
+    assert_eq!(transport.idle_connections(), 6);
+}
+
+#[test]
+fn a_host_that_went_silent_costs_one_failed_request_not_one_per_idle_connection() {
+    let server = LoopbackServer::start(|request| {
+        if request.target() == "/next" && request.connection() < 6 {
+            return Reply::default().then_pause(Duration::from_secs(5));
+        }
+        Reply::default()
+            .then_pause(Duration::from_millis(300))
+            .then_send(ok("answered"))
+    });
+    let transport = transport();
+    fill_the_pool(&transport, &server);
+    let next = HttpRequest::get(server.url("/next"));
+
+    let first = transport.execute(&next, &AllowAllPolicy).unwrap_err();
+    let second = transport.execute(&next, &AllowAllPolicy);
+
+    assert!(matches!(first, NetworkError::Timeout { .. }), "{first}");
+    assert!(second.is_ok(), "{second:?}");
+}
+
+#[test]
+fn bytes_left_over_after_a_response_keep_it_out_of_the_pool() {
+    assert_eq!(pooled_after(b"HTTP/1.1 204 No Content\r\n\r\nxx"), 0);
+}
+
+#[test]
+fn an_unreadable_connection_value_is_taken_to_say_close() {
+    let wire = b"HTTP/1.1 200 OK\r\nConnection: \xff\r\nContent-Length: 2\r\n\r\nok";
+    assert_eq!(pooled_after(wire), 0);
 }
 
 #[test]
 fn close_wins_over_keep_alive() {
     for wire in [
-        "HTTP/1.0 200 OK\r\nConnection: keep-alive, close\r\nContent-Length: 2\r\n\r\nok",
-        "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nConnection: close\r\n\
+        b"HTTP/1.0 200 OK\r\nConnection: keep-alive, close\r\nContent-Length: 2\r\n\r\nok"
+            .as_slice(),
+        b"HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nConnection: close\r\n\
          Content-Length: 2\r\n\r\nok",
     ] {
-        assert_eq!(pooled_after(wire), 0, "{wire}");
+        assert_eq!(pooled_after(wire), 0, "{}", wire.escape_ascii());
     }
 }
 
 #[test]
 fn an_ambiguously_framed_response_is_answered_but_not_pooled() {
     for wire in [
-        "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n\
-         2\r\nok\r\n0\r\n\r\n",
-        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n\
+        b"HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n\
+         2\r\nok\r\n0\r\n\r\n"
+            .as_slice(),
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n\
          2\r\nok\r\n0\r\n\r\n",
     ] {
         let server = LoopbackServer::start(move |_| Reply::send(wire));
@@ -526,8 +670,8 @@ fn an_ambiguously_framed_response_is_answered_but_not_pooled() {
             .execute(&HttpRequest::get(server.url("/")), &AllowAllPolicy)
             .unwrap();
 
-        assert_eq!(answer.body().as_bytes(), b"ok", "{wire}");
-        assert_eq!(transport.idle_connections(), 0, "{wire}");
+        assert_eq!(answer.body().as_bytes(), b"ok", "{}", wire.escape_ascii());
+        assert_eq!(transport.idle_connections(), 0, "{}", wire.escape_ascii());
     }
 }
 
@@ -680,4 +824,28 @@ fn a_decompression_bomb_stops_at_the_ceiling_in_every_container() {
             scope.spawn(move || assert_undecodable(coded(coding, body), bomb));
         }
     });
+}
+
+/// `raw` wrapped in a DEFLATE stream of stored blocks, which shrinks nothing.
+fn stored(raw: &[u8]) -> Vec<u8> {
+    let blocks = raw.chunks(usize::from(u16::MAX));
+    let last = blocks.len().saturating_sub(1);
+    let mut wire = Vec::new();
+    for (index, block) in blocks.enumerate() {
+        let length = u16::try_from(block.len()).unwrap();
+        wire.push(u8::from(index == last));
+        wire.extend(length.to_le_bytes());
+        wire.extend((!length).to_le_bytes());
+        wire.extend_from_slice(block);
+    }
+    wire
+}
+
+/// The outer layer is harmless, so only the ceiling on the second one stops it.
+#[test]
+fn a_stacked_bomb_stops_at_the_ceiling_in_a_later_layer() {
+    assert_undecodable(
+        coded("deflate, deflate", &stored(&deflate_bomb())),
+        DecodeDefect::CompressionRatioTooHigh,
+    );
 }
