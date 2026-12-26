@@ -153,6 +153,7 @@ golden e2e test run against instead of a real display.
 | **4**   | One `WindowEvent::Key(KeyEvent)` per physical press (logical key, physical key, `text`, `Modifiers` incl. `alt_graph()`, `Pressed \| Repeated \| Released`); `TextInput` and `ControlKey` removed; `TextCommitted(InputText)` for input-method commits; `WindowSystem::set_title` and `set_cursor` added (`ADR-0027`, #112). | Migration note below. |
 | **5**   | `WindowEvent::Scroll` carries `ScrollDelta::Lines \| Pixels` with finite values, and the sign is reversed (#183). | Migration note below. |
 | **6**   | `WindowEvent::Scroll` carries the held `Modifiers`, and `ScrollOffset` is renamed `ScrollMovement` (#371). | Migration note below. |
+| **7** | `WindowEvent::PointerButton` carries the held `Modifiers`; `LogicalKey` names the browser media keys (#372). | Migration note below. |
 
 **`3 → 4` migration note** (no `ControlKey` alias; full detail in `docs/architecture/window-system-port-contract.md`
 §4):
@@ -179,3 +180,9 @@ golden e2e test run against instead of a real display.
 - `Scroll(delta)` becomes `Scroll { delta, modifiers }`. A backend stamps the modifiers it holds at that moment and
   leaves both axes as they are: turning Shift + wheel sideways is the consumer's rule.
 - `ScrollOffset` is `ScrollMovement`, with no alias.
+
+**`6 -> 7` migration note.**
+
+- `PointerButton { button, pressed }` gains `modifiers`. A backend stamps the modifiers it holds at that moment; a
+  consumer that only wants the click ignores it with `..`.
+- `LogicalKey::BrowserBack` and `LogicalKey::BrowserForward` are reported where `Other` was.
