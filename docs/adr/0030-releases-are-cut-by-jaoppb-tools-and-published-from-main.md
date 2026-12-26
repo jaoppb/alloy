@@ -27,6 +27,15 @@ reporters for a version they could not name (#324).
 6. **The release build is an exception to [ADR-0029](0029-nix-flake-as-the-required-development-environment.md)**: it
    runs outside Nix, with the Rust version of `rust-toolchain.toml`, because a binary linked in the flake shell loads
    its libraries from `/nix/store`.
+7. **Every archive carries the third-party notices of its own target**: `THIRD-PARTY-NOTICES.txt` (licence texts,
+   copyright notices, where each crate's source and Alloy's are) and the toolchain's `RUST-STD-COPYRIGHT.html`.
+   `ci/third_party_notices.sh` writes them at release time from the release commit's `Cargo.lock`, so no committed copy
+   can go out of date, and CI runs it for all four targets so a problem shows on the pull request that brings it. A
+   crate with no SPDX licence, an unknown one or no text fails the run, before the tag exists. Where a licence offers
+   several, the first of MIT, Apache-2.0, ISC, BSD, Zlib and the rest whose text the crate ships is the one relied on.
+   Texts for crates that publish none are committed in `ci/licenses/`.
+8. **`cargo-about` was not used**: for a crate that ships no licence text it substitutes the generic SPDX text (and
+   looks for one online) instead of failing.
 
 ## Consequences
 

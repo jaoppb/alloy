@@ -164,5 +164,6 @@ file = "CHANGELOG.md"
 [release.package]
 name = "alloy"
 binaries = ["target/{target}/release/alloy"]
-extra = ["LICENSE", "README.md", "CHANGELOG.md"]
+# ci/release.sh writes the last two for each target (ci/third_party_notices.sh).
+extra = ["LICENSE", "README.md", "CHANGELOG.md", "THIRD-PARTY-NOTICES.txt", "RUST-STD-COPYRIGHT.html"]
 static = false

@@ -10,7 +10,7 @@ and that section becomes the release notes.
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-12-24
+## [0.6.0] - 2026-12-26
 
 The first tagged release. It summarizes everything delivered from v0.1 to v0.6; the commit history has the detail. The
 tagged commit also holds the v0.7.0 work merged before the release process landed.
@@ -23,6 +23,7 @@ tagged commit also holds the v0.7.0 work merged before the release process lande
 - v0.5: opening `http` and `https` pages in a native window and `alloy render`, over hand-written HTML, CSS layout and
   HTTP layers.
 - v0.6: the Nix flake as the development environment, the mold linker and CI caching.
+- Release archives with the licence notices of the third-party code in the binary (#324, #502).
 
 [Unreleased]: https://github.com/jaoppb/alloy/compare/v0.6.0...HEAD
 [0.6.0]: https://github.com/jaoppb/alloy/releases/tag/v0.6.0

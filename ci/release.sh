@@ -8,6 +8,7 @@
 #   ci/release.sh publish   CI: archive the built binaries, tag and publish the GitHub Release
 set -euo pipefail
 
+script=$(realpath "$0")
 TAG_PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$'
 TARGETS=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc)
 
@@ -115,7 +116,7 @@ decide() {
 }
 
 # Archives every target into $2 from the binaries in $3/bin-<target>/, with the files of the release commit
-# checked out at $4.
+# checked out at $4, and that target's third-party notices.
 package() {
     local tag=$1 out=$2 binaries=$3 tree=$4 target binary config
     for target in "${TARGETS[@]}"; do
@@ -129,6 +130,8 @@ package() {
         fi
         mkdir -p "$tree/target/$target/release"
         install -m 755 "$binaries/bin-$target/$binary" "$tree/target/$target/release/$binary"
+        # Fails here, before any tag, on a crate without a known licence text.
+        "$(dirname "$script")/third_party_notices.sh" "$tag" "$target" "$tree" "$tree"
         tools --config "$config" release package "$tag" "$target" "$out"
     done
 }

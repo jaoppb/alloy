@@ -143,6 +143,11 @@ itself.
 If the workflow fails, run it by hand (`gh workflow run release.yml -f tag=vX.Y.Z -f ref=<merge commit>`). It never
 moves an existing tag, and re-uploads the files of an existing release.
 
+Each archive carries the licence notices of the third-party code in its binary (`ci/third_party_notices.sh`). A new
+dependency needs nothing when its package ships its licence text. When `just release-check` says one is missing, add the
+text its upstream repository publishes to `ci/licenses/` and name it in `ci/licenses/overrides.txt`. A licence the
+script does not know needs its identifying phrase there, after the review `deny.toml` asks for.
+
 ## License
 
 Alloy is licensed under the [Mozilla Public License 2.0](LICENSE). Contributions are accepted under the same license
