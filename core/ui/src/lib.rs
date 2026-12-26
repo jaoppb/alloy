@@ -24,8 +24,9 @@ pub use application::omnibox::{
 };
 pub use domain::error::UiError;
 pub use domain::input::{
-    ActionName, BrowserCommand, ChordKey, ChordText, ChordWord, FocusTarget, KeyChord, Keymap,
-    KeymapBinding, KeymapError, UiEffect, UiEffects, UiInput,
+    ActionName, BrowserCommand, ChordKey, ChordText, ChordWord, FocusTarget, HOLD_TICK, KeyChord,
+    Keymap, KeymapBinding, KeymapError, PointerCapture, PointerGesture, PointerPhase, UiEffect,
+    UiEffects, UiInput,
 };
 pub use domain::omnibox::{
     CursorPosition, CutRequest, EditGate, EditKey, EditTicket, GapBuffer, OmniboxBuffer,

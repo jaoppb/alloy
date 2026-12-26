@@ -87,12 +87,13 @@ where
     W: IdlePause,
     B: RenderBackend,
 {
-    let mut events = PumpEvents::starting_at(app.pointer_position());
+    let mut events = PumpEvents::starting_at(app.pointer_position(), app.pointer_is_held());
     let window_status = trace_span!(target: PHASE, "pump")
         .in_scope(|| system.pump_events(&mut |event| events.observe(&event)))?;
     app.track_pointer(events.pointer_position());
 
     trace_span!(target: PHASE, "input").in_scope(|| app.apply_input(events.take_input()));
+    app.tick_pointer();
     trace_span!(target: PHASE, "fetch").in_scope(|| {
         while let Some(result) = app.next_ready_fetch() {
             events.observe_reply();

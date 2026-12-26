@@ -19,7 +19,7 @@
 //! each key press from it, in that order, in one place ([`map_key_input`]).
 
 use crate::domain::cursor::CursorIcon;
-use crate::domain::event::{PointerButton, WindowEvent};
+use crate::domain::event::{ButtonState, PointerButton, WindowEvent};
 use crate::domain::key_event::KeyEvent;
 use crate::domain::scroll::{ScrollDelta, ScrollMovement};
 use crate::domain::surface::{PhysicalPosition, SurfaceSize};
@@ -50,7 +50,7 @@ pub fn map_window_event(
         winit::event::WindowEvent::MouseInput { state, button, .. } => {
             Some(WindowEvent::PointerButton {
                 button: map_mouse_button(button),
-                pressed: state.is_pressed(),
+                state: map_button_state(state),
                 modifiers: keyboard.held(),
             })
         }
@@ -73,6 +73,7 @@ pub fn map_window_event(
             })
         }
         winit::event::WindowEvent::RedrawRequested => Some(WindowEvent::RedrawRequested),
+        winit::event::WindowEvent::Focused(false) => Some(WindowEvent::FocusLost),
 
         // Not represented in this port's vocabulary yet (PRD-010): observed,
         // reviewed, and explicitly dropped here rather than silently ignored
@@ -83,7 +84,7 @@ pub fn map_window_event(
         | winit::event::WindowEvent::DroppedFile(_)
         | winit::event::WindowEvent::HoveredFile(_)
         | winit::event::WindowEvent::HoveredFileCancelled
-        | winit::event::WindowEvent::Focused(_)
+        | winit::event::WindowEvent::Focused(true)
         | winit::event::WindowEvent::ModifiersChanged(_)
         | winit::event::WindowEvent::Ime(
             winit::event::Ime::Enabled
@@ -145,6 +146,13 @@ fn map_scroll_delta(delta: winit::event::MouseScrollDelta) -> Option<ScrollDelta
         winit::event::MouseScrollDelta::PixelDelta(position) => {
             ScrollMovement::new(-position.x, -position.y).map(ScrollDelta::Pixels)
         }
+    }
+}
+
+const fn map_button_state(state: winit::event::ElementState) -> ButtonState {
+    match state {
+        winit::event::ElementState::Pressed => ButtonState::Pressed,
+        winit::event::ElementState::Released => ButtonState::Released,
     }
 }
 

@@ -104,7 +104,7 @@ impl WindowSystem for ClickWhenReadyWindowSystem {
             sink(WindowEvent::PointerMoved { position });
             sink(WindowEvent::PointerButton {
                 button: PointerButton::Left,
-                pressed: true,
+                state: window::ButtonState::Pressed,
                 modifiers: window::Modifiers::NONE,
             });
         }

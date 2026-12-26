@@ -31,7 +31,7 @@ pub enum WindowEvent {
     /// moment.
     PointerButton {
         button: PointerButton,
-        pressed: bool,
+        state: ButtonState,
         modifiers: Modifiers,
     },
     /// One physical key press (or auto-repeat, or release), carrying its
@@ -52,6 +52,16 @@ pub enum WindowEvent {
     },
     /// The surface should be repainted and presented.
     RedrawRequested,
+    /// The window stopped receiving input. A button held at that moment may
+    /// never be reported as released, so whoever tracks a press ends it here.
+    FocusLost,
+}
+
+/// Which way a pointer button went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ButtonState {
+    Pressed,
+    Released,
 }
 
 /// Which pointer button changed state.

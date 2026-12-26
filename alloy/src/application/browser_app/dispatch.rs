@@ -20,7 +20,10 @@ where
         for next in input {
             match next {
                 OrderedInput::Resized(viewport) => self.resize(viewport),
-                OrderedInput::Click(position) => self.handle_click(position),
+                OrderedInput::Press(position) => self.handle_press(position),
+                OrderedInput::Drag(position) => self.drag_pointer(position),
+                OrderedInput::Release(position) => self.release_pointer(position),
+                OrderedInput::PointerLost => self.lose_pointer(),
                 OrderedInput::Button(press) => self.handle_button(press),
                 OrderedInput::Key(key) => self.handle_key(&key),
                 OrderedInput::Committed(text) => self.handle_text_committed(text),
