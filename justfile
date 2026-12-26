@@ -90,7 +90,7 @@ gate: fmt-check lint check test deny coverage arch layering css-conformance unsa
 # Alias for `gate`
 ci: gate
 
-# The workspace version, CHANGELOG.md and the closed milestones agree, and ci/release.sh's tests (#324)
+# Version, CHANGELOG.md and closed milestones agree; release script and third-party notices tests (#324)
 release-check:
     ./ci/release.sh check
     ./ci/release_test.sh

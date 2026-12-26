@@ -94,6 +94,71 @@ git push --quiet origin v0.7.0
 expect "a tag outside main is refused" 1 "not an ancestor of origin/main" \
     decide workflow_dispatch "" "$unrelated" v0.7.0
 
+# --- third-party notices -----------------------------------------------------
+notices="$root/ci/third_party_notices.sh"
+# The real workspace, so a dependency without a usable licence text fails on the pull request that adds it.
+for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc; do
+    expect "notices of $target" 0 "crates for $target" "$notices" v0.6.0 "$target" "$work/notices/$target" "$root"
+done
+
+# The failures, over a one-dependency tree and a stub cargo.
+mkdir -p "$work/cargo" "$work/fixture/ci/licenses" "$work/dependency"
+cat >"$work/cargo/cargo" <<STUB
+#!/usr/bin/env bash
+if [[ \$1 == tree ]]; then
+    echo "dependency v1.0.0"
+else
+    cat "$work/metadata.json"
+fi
+STUB
+chmod +x "$work/cargo/cargo"
+touch "$work/fixture/ci/licenses/whatwg.txt"
+text="Permission is hereby granted, free of charge, to any person"
+
+# fixture <licence> [<source>]
+fixture() {
+    jq -n --arg licence "$1" --arg manifest "$work/dependency/Cargo.toml" \
+        --arg source "${2:-registry+https://github.com/rust-lang/crates.io-index}" \
+        '{packages: [{name: "dependency", version: "1.0.0", license: $licence, manifest_path: $manifest,
+            source: $source, authors: []}]}' >"$work/metadata.json"
+    : >"$work/fixture/ci/licenses/overrides.txt"
+    rm -f "$work/dependency"/LICENSE*
+}
+
+generate() {
+    PATH="$work/cargo:$PATH" "$notices" v0.6.0 x86_64-unknown-linux-gnu "$work/out" "$work/fixture"
+}
+
+fixture "Apache-2.0 OR MIT"
+echo "$text" >"$work/dependency/LICENSE-MIT"
+expect "a licence with its text" 0 "1 crates" generate
+expect "states the licence relied on" 0 "used under: MIT" cat "$work/out/THIRD-PARTY-NOTICES.txt"
+expect "says where the source is" 0 "tree/v0.6.0" cat "$work/out/THIRD-PARTY-NOTICES.txt"
+fixture "MIT AND ISC"
+echo "$text" >"$work/dependency/LICENSE"
+expect "every part of a conjunction needs a text" 1 "no known licence text satisfies" generate
+fixture "(MIT OR ISC) AND Apache-2.0"
+echo "$text" >"$work/dependency/LICENSE"
+echo "terms and conditions for use, reproduction, and distribution" >"$work/dependency/LICENSE-APACHE"
+expect "alternatives inside a conjunction" 0 "1 crates" generate
+fixture "MIT OR ISC AND Apache-2.0"
+echo "$text" >"$work/dependency/LICENSE"
+expect "an expression it cannot read" 1 "no known licence text satisfies" generate
+fixture "LicenseRef-proprietary"
+echo "$text" >"$work/dependency/LICENSE"
+expect "an unknown licence" 1 "no known licence text satisfies" generate
+fixture ""
+expect "no declared licence" 1 "declares no SPDX licence" generate
+fixture "MIT"
+expect "no licence text" 1 "ships no licence text" generate
+echo "$text" >"$work/fixture/ci/licenses/dependency-MIT.txt"
+echo "dependency dependency-MIT.txt" >"$work/fixture/ci/licenses/overrides.txt"
+expect "a committed text fills the gap" 0 "1 crates" generate
+echo "$text" >"$work/dependency/LICENSE"
+expect "a committed text the crate made redundant" 1 "remove its line" generate
+fixture "MIT" "git+https://example.invalid/dependency"
+expect "a source other than crates.io" 1 "does not come from crates.io" generate
+
 # --- publish -----------------------------------------------------------------
 if ! command -v tools >/dev/null; then
     echo "release_test: tools not on PATH, publish not tested"
@@ -121,6 +186,10 @@ STUB
         [[ $target != *windows* ]] || mv "$work/binaries/bin-$target/alloy" "$work/binaries/bin-$target/alloy.exe"
     done
     cp "$root/tools.toml" "$root/LICENSE" "$root/README.md" "$root/CHANGELOG.md" .
+    fixture MIT
+    echo "$text" >"$work/dependency/LICENSE"
+    cp -r "$work/fixture/ci" .
+    cp "$work/cargo/cargo" "$work/stubs/cargo"
     release=$(commit 0.6.0)
 
     publish() {
@@ -138,6 +207,14 @@ STUB
     expect "tags before releasing" 0 "tools release tag push $bumped $release" sed -n 1p "$work/calls"
     archive=$(grep -o "[^ ]*windows-msvc.tar.gz " "$work/calls" | head -n 1)
     expect "the Windows binary keeps its suffix" 0 "/alloy.exe" tar -tzf "${archive% }"
+    for file in THIRD-PARTY-NOTICES.txt RUST-STD-COPYRIGHT.html; do
+        expect "the archive holds $file" 0 "/$file" tar -tzf "${archive% }"
+    done
+    : >"$work/calls"
+    fixture MIT
+    expect "a missing licence text fails the release" 1 "ships no licence text" publish
+    expect "before anything is tagged" 1 "" grep -q . "$work/calls"
+    echo "$text" >"$work/dependency/LICENSE"
     : >"$work/calls"
     export REFUSE_TAG=1
     expect "no release without this run's tag" 1 "was not tagged" publish

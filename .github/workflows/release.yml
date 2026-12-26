@@ -112,14 +112,14 @@ jobs:
       contents: write
     defaults:
       run:
-        shell: nix develop .#repo --command bash -eo pipefail {0}
+        shell: nix develop .#release --command bash -eo pipefail {0}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: ./.github/actions/nix-shell
         with:
-          shell: repo
+          shell: release
           save: 'false'
       - uses: actions/download-artifact@v8
         with:
