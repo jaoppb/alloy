@@ -240,6 +240,12 @@ mod through_layout {
                 && request.families().count() == 2
         }));
         assert_eq!(runs(&tree), [(BOLD, FontSize::new(au(16)))]);
+        let baselines: Vec<_> = tree
+            .boxes_in_document_order()
+            .filter_map(css::LayoutBox::text)
+            .map(css::FragmentText::baseline)
+            .collect();
+        assert_eq!(baselines, [au(16)], "the fake face's ascent is its size");
     }
 
     #[test]

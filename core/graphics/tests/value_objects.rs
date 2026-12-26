@@ -333,3 +333,16 @@ fn a_surface_length_converts_to_app_units_or_none_past_the_envelope() {
         "and an i32 edge that overflows app units is refused too"
     );
 }
+
+#[test]
+fn a_font_size_is_never_negative_nor_above_ten_thousand_pixels() {
+    let au = |pixels| Au::from_whole_px(pixels).unwrap();
+
+    assert_eq!(graphics::FontSize::new(au(-3)), graphics::FontSize::ZERO);
+    assert_eq!(graphics::FontSize::new(au(12)).au(), au(12));
+    assert_eq!(
+        graphics::FontSize::new(au(100_000)),
+        graphics::FontSize::MAXIMUM
+    );
+    assert_eq!(graphics::FontSize::MAXIMUM.au(), au(10_000));
+}

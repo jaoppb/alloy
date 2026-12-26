@@ -111,3 +111,38 @@ fn a_justified_line_is_drawn_to_the_content_edge() {
 
     assert_eq!(at_the_edge, 1, "{commands:?}");
 }
+
+#[test]
+fn every_draw_text_has_the_size_its_run_was_measured_at() {
+    let markup =
+        "<body><h1>x</h1><p style='font-size:40px'>y</p><p style='font-size:100000px'>z</p>";
+    let tree = dom::parse(markup).unwrap().into_tree();
+    let dom = snapshot(&tree, tree.document());
+    let styled = UaCascade::new()
+        .resolve(&dom, &collect_style_sheets(&dom))
+        .unwrap();
+    let boxes = BlockLayout::new(TwoFaces)
+        .layout(&styled, &ViewportConstraints::new(au(200), au(100)))
+        .unwrap();
+    let mut builder = DisplayListBuilder::new();
+    paint_box_tree(&boxes, &styled, &mut builder).unwrap();
+
+    let sizes: Vec<FontSize> = builder
+        .build()
+        .unwrap()
+        .iter()
+        .filter_map(|command| match command {
+            &DisplayCommand::DrawText { size, .. } => Some(size),
+            _ => None,
+        })
+        .collect();
+
+    assert_eq!(
+        sizes,
+        [
+            FontSize::new(au(32)),
+            FontSize::new(au(40)),
+            FontSize::MAXIMUM
+        ]
+    );
+}
