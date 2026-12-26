@@ -163,6 +163,9 @@ impl<D> BrowsingContext<D> {
         if self.shares_the_document(target) {
             return self.traverse_within(target, address);
         }
+        if let Some(effects) = self.restore(target, &address) {
+            return effects;
+        }
         self.fetch_document(address, Commit::Traverse(target))
     }
 

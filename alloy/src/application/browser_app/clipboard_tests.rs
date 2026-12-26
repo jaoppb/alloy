@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use clipboard::{Clipboard, ClipboardError, ClipboardText, MemoryClipboard};
-use ui::PasteTicket;
+use ui::{PasteTicket, UiEffect, UiEffects};
 use window::{
     HeadlessWindowSystem, InputText, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers,
     RecordingPresenter, WindowEvent, WindowSystem as _,
@@ -245,6 +245,22 @@ fn a_paste_is_dropped_by_enter_and_by_a_navigation() {
         .navigate(network::Url::parse("http://example.net/").unwrap());
     session.answer();
     assert_eq!(session.text(), "http://example.net/");
+}
+
+#[test]
+fn a_paste_is_dropped_by_going_back_to_a_kept_page() {
+    let mut session = Session::over(HeldAnswers::holding("pasted"));
+    load(&mut session.app, "<p>next</p>", "http://example.com/next");
+    session.ctrl("l");
+    session.ctrl("v");
+
+    session
+        .app
+        .executor()
+        .execute_ui(UiEffects::from(UiEffect::GoBack));
+    session.answer();
+
+    assert_eq!(session.text(), PAGE);
 }
 
 #[test]

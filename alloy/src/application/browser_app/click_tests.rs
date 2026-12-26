@@ -146,8 +146,11 @@ fn the_session_drops_a_result_stamped_for_a_navigation_the_user_left() {
     let mut app = loaded_app(initial_window_attributes().unwrap().initial_size());
     let left = app.browsing.current_navigation();
     app.navigate(network::Url::parse(&page_url("next.html")).unwrap());
-    let late_sheet =
-        FetchPayload::Stylesheet(css::MediaQuery::always(), Ok("p { color: red }".into()));
+    let sheet = browser::StylesheetRequest::new(
+        network::Url::parse(&page_url("late.css")).unwrap(),
+        css::MediaQuery::always(),
+    );
+    let late_sheet = FetchPayload::Stylesheet(sheet, Ok("p { color: red }".into()));
     deliver(&app, FetchResult::new(left, late_sheet));
 
     pump_queued(&mut app);

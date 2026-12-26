@@ -9,19 +9,25 @@
 //! [`BrowsingContext::complete`] and its helpers live in [`completion`]; back,
 //! forward and the history in [`history`].
 
+use std::time::Duration;
+
 use network::Url;
 use region::{ContentRegion, ContextId, LayoutEpoch, RegionId};
 
 use crate::application::SubresourceDiscoverer;
 use crate::domain::{
-    ContentRegions, ContextStats, Document, Effects, LayoutReport, LinkTargets, NavigationId,
-    Navigations, PageLayout, ScrollPosition, SessionHistory, resolve_link,
+    BrowserEffect, CachePolicy, ContentRegions, ContextStats, DefaultCachePolicy, Document,
+    DocumentKey, Effects, LayoutReport, LinkTargets, NavigationId, Navigations, PageCache,
+    PageLayout, ScrollPosition, SessionHistory, resolve_link,
 };
 
 mod completion;
 mod history;
 #[cfg(test)]
 mod history_tests;
+mod kept_pages;
+#[cfg(test)]
+mod kept_pages_tests;
 mod scrolling;
 #[cfg(test)]
 mod scrolling_tests;
@@ -47,6 +53,11 @@ pub struct BrowsingContext<D> {
     page: Option<PageLayout>,
     regions: ContentRegions,
     discoverer: D,
+    /// The pages left, for back and forward (#500).
+    cache: PageCache,
+    policy: Box<dyn CachePolicy>,
+    /// The time the owner last told; this crate has no clock.
+    now: Duration,
     stats: ContextStats,
 }
 
@@ -68,8 +79,24 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
             page: None,
             regions: ContentRegions::new(id),
             discoverer,
+            cache: PageCache::default(),
+            policy: Box::new(DefaultCachePolicy),
+            now: Duration::ZERO,
             stats: ContextStats::default(),
         }
+    }
+
+    /// Replaces the rules of the page cache.
+    #[must_use]
+    pub fn with_cache_policy(mut self, policy: impl CachePolicy + 'static) -> Self {
+        self.policy = Box::new(policy);
+        self
+    }
+
+    /// Takes the time, counted from any fixed origin, that the commands which
+    /// follow happen at.
+    pub const fn set_time(&mut self, now: Duration) {
+        self.now = now;
     }
 
     /// Starts navigating to `url`, superseding every navigation and subresource
@@ -122,6 +149,28 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
 }
 
 impl<D> BrowsingContext<D> {
+    /// A new document starts from no sheets, images or link regions, and any
+    /// region id minted for the old one stops resolving. The page it takes the
+    /// place of, `left`, goes to the page cache.
+    fn install(
+        &mut self,
+        document: Document,
+        navigation: NavigationId,
+        position: ScrollPosition,
+        left: Option<DocumentKey>,
+    ) {
+        self.regions.invalidate();
+        self.installed = navigation;
+        self.position = position;
+        self.page = None;
+        let replaced = self.document.replace(document);
+        self.keep_left_page(left, replaced);
+    }
+
+    const fn content_damaged(&self) -> BrowserEffect {
+        BrowserEffect::ContentDamaged(self.id)
+    }
+
     /// The link regions of the last layout, in paint order.
     pub fn content_regions(&self) -> impl Iterator<Item = ContentRegion> + '_ {
         self.regions.iter()

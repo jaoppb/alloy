@@ -1,6 +1,6 @@
 //! Applying a finished fetch to the context.
 
-use css::MediaQuery;
+use css::StyleSheetSet;
 use graphics::ImageId;
 
 use super::BrowsingContext;
@@ -9,8 +9,8 @@ use crate::application::{
 };
 use crate::domain::{
     Accepted, BrowserEffect, DecodedPicture, Document, DocumentTitle, Effects, FetchFailure,
-    FetchPayload, FetchRequest, FetchResult, LoadedDocument, NavigationId, ScrollPosition,
-    Subresources,
+    FetchPayload, FetchRequest, FetchResult, LoadedDocument, NavigationId, ResponseHeaders,
+    Retention, ScrollPosition, StylesheetRequest, Subresources,
 };
 
 impl<D: SubresourceDiscoverer> BrowsingContext<D> {
@@ -24,14 +24,17 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
             tracing::debug!(%navigation, latest = %self.navigations.latest(), "dropping a superseded result");
             return Effects::none();
         }
-        match result.into_payload() {
-            FetchPayload::Document(Ok(loaded)) => self.load_document(loaded, navigation),
+        let (payload, headers) = result.into_parts();
+        match payload {
+            FetchPayload::Document(Ok(loaded)) => self.load_document(loaded, &headers, navigation),
             FetchPayload::Document(Err(failure)) => {
                 self.show_navigation_error(&failure, navigation)
             }
-            FetchPayload::Stylesheet(media, Ok(text)) => self.absorb_stylesheet(&text, &media),
+            FetchPayload::Stylesheet(request, Ok(text)) => {
+                self.absorb_stylesheet(&request, &text, &headers)
+            }
             FetchPayload::Stylesheet(_, Err(failure)) => log_failed("stylesheet", &failure),
-            FetchPayload::Image(id, Ok(picture)) => self.accept_image(id, picture),
+            FetchPayload::Image(id, Ok(picture)) => self.accept_image(id, picture, &headers),
             FetchPayload::Image(id, Err(failure)) => self.reject_image(id, &failure),
         }
     }
@@ -42,19 +45,26 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
 
     /// Installs a freshly navigated document under its effective base URL
     /// (`<base href>` applied) and asks for what it references.
-    fn load_document(&mut self, loaded: LoadedDocument, navigation: NavigationId) -> Effects {
-        let (tree, navigation_url) = loaded.into_parts();
+    fn load_document(
+        &mut self,
+        loaded: LoadedDocument,
+        headers: &ResponseHeaders,
+        navigation: NavigationId,
+    ) -> Effects {
+        let (tree, navigation_url, markup_bytes) = loaded.into_parts();
         let snapshot = css::snapshot(&tree, tree.document());
         let base_url = document_base_url(&snapshot, &navigation_url);
         tracing::info!(url = %navigation_url, base = %base_url, "navigation complete");
         let found = self.discoverer.discover(&snapshot, &base_url);
         let title =
             document_title(&snapshot).unwrap_or_else(|| DocumentTitle::from_url(&navigation_url));
+        let left = self.shown_key();
         let position = self.commit_loaded(&navigation_url, &title);
-        let mut document = Document::loaded(tree, navigation_url.clone(), base_url);
-        document.mark_images_loading(&found);
+        let mut document = Document::loaded(tree, navigation_url.clone(), base_url)
+            .answered_with(markup_bytes, self.policy.document(headers));
+        document.await_subresources(&found);
         let mut effects = fetches_for(found, navigation);
-        self.install(document, navigation, position);
+        self.install(document, navigation, position, left);
         self.stats.record(Accepted::Navigation);
         effects.push(BrowserEffect::DocumentLoaded(self.id, navigation_url));
         effects.push(BrowserEffect::TitleChanged(self.id, title));
@@ -82,8 +92,9 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
         // browsing-context tests); without one the window keeps its name.
         let title = document_title(&css::snapshot(&tree, tree.document()));
         let document = Document::generated(tree);
+        let left = self.shown_key();
         self.commit_failed();
-        self.install(document, navigation, ScrollPosition::default());
+        self.install(document, navigation, ScrollPosition::default(), left);
         let mut effects = Effects::none();
         if let Some(title) = title {
             effects.push(BrowserEffect::TitleChanged(self.id, title));
@@ -92,27 +103,45 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
         effects
     }
 
-    fn absorb_stylesheet(&mut self, text: &str, media: &MediaQuery) -> Effects {
-        let sheet = match parse_author_stylesheet(text, media) {
-            Ok(sheet) => sheet,
-            Err(rejected) => {
-                tracing::debug!(%rejected, bytes = text.len(), "stylesheet not absorbed");
-                return Effects::none();
-            }
-        };
+    fn absorb_stylesheet(
+        &mut self,
+        request: &StylesheetRequest,
+        text: &str,
+        headers: &ResponseHeaders,
+    ) -> Effects {
+        let retention = self.policy.subresource(headers);
+        let parsed = parse_author_stylesheet(text, request.media());
         let Some(document) = self.document_to_update("stylesheet") else {
             return Effects::none();
         };
-        document.add_sheet(sheet);
+        let sheet = match parsed {
+            Ok(sheet) => sheet,
+            Err(rejected) => {
+                tracing::debug!(%rejected, bytes = text.len(), "stylesheet not absorbed");
+                // Answered all the same, so it is not asked for again.
+                document.add_sheet(request, StyleSheetSet::new(), 0, Retention::Keep);
+                return Effects::none();
+            }
+        };
+        document.add_sheet(request, sheet, text.len(), retention);
         self.stats.record(Accepted::Stylesheet);
         Effects::from_iter([self.content_damaged()])
     }
 
-    fn accept_image(&mut self, id: ImageId, picture: DecodedPicture) -> Effects {
+    fn accept_image(
+        &mut self,
+        id: ImageId,
+        mut picture: DecodedPicture,
+        headers: &ResponseHeaders,
+    ) -> Effects {
+        let retention = self.policy.subresource(headers);
+        if let Some(twin) = self.cache.twin(&picture) {
+            picture.adopt(twin);
+        }
         let Some(document) = self.document_to_update("image") else {
             return Effects::none();
         };
-        if let Err(refused) = document.insert_image(id, picture) {
+        if let Err(refused) = document.insert_image(id, picture, retention) {
             return self.reject_image(id, &FetchFailure::new(refused.to_string()));
         }
         self.stats.record(Accepted::Image);
@@ -138,24 +167,10 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
         }
         self.document.as_mut()
     }
-
-    /// A new document starts from no sheets, images or link regions — and any
-    /// region id minted for the old one stops resolving.
-    fn install(&mut self, document: Document, navigation: NavigationId, position: ScrollPosition) {
-        self.regions.invalidate();
-        self.installed = navigation;
-        self.position = position;
-        self.page = None;
-        self.document = Some(document);
-    }
-
-    const fn content_damaged(&self) -> BrowserEffect {
-        BrowserEffect::ContentDamaged(self.id)
-    }
 }
 
 /// One fetch per discovered subresource, all under the navigation that found them.
-fn fetches_for(found: Subresources, navigation: NavigationId) -> Effects {
+pub(super) fn fetches_for(found: Subresources, navigation: NavigationId) -> Effects {
     found
         .into_iter()
         .inspect(|request| tracing::debug!(?request, "subresource discovered"))

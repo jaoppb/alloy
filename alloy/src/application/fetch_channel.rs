@@ -45,7 +45,7 @@ pub fn fetch_channel() -> (FetchOutbox, FetchInbox) {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use browser::{FetchPayload, FetchResult, Navigations};
+    use browser::{FetchPayload, FetchResult, Navigations, StylesheetRequest};
     use region::ContextId;
 
     use super::fetch_channel;
@@ -53,7 +53,9 @@ mod tests {
     fn result() -> FetchResult {
         let mut navigations = Navigations::new(ContextId::ROOT);
         navigations.supersede();
-        let sheet = FetchPayload::Stylesheet(css::MediaQuery::always(), Ok(String::new()));
+        let address = network::Url::parse("http://example.com/a.css").unwrap();
+        let request = StylesheetRequest::new(address, css::MediaQuery::always());
+        let sheet = FetchPayload::Stylesheet(request, Ok(String::new()));
         FetchResult::new(navigations.latest(), sheet)
     }
 
