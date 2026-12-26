@@ -11,7 +11,7 @@ shopt -s extglob
 export LC_ALL=C
 
 # The licence Alloy relies on when a crate offers several: the first of these whose text the crate ships.
-PREFERENCE=(MIT Apache-2.0 ISC BSD-2-Clause BSD-3-Clause Zlib Unicode-3.0 CDLA-Permissive-2.0 CC0-1.0 MPL-2.0)
+PREFERENCE=(MIT Apache-2.0 ISC BSD-2-Clause BSD-3-Clause Zlib Unicode-3.0 CDLA-Permissive-2.0 CC0-1.0 BSL-1.0 MPL-2.0)
 
 die() {
     echo "third_party_notices: $*" >&2
@@ -29,6 +29,7 @@ phrase() {
         Unicode-3.0) echo "unicode license v3" ;;
         CDLA-Permissive-2.0) echo "community data license agreement" ;;
         CC0-1.0) echo "cc0 1.0 universal" ;;
+        BSL-1.0) echo "boost software license - version 1.0" ;;
         MPL-2.0) echo "mozilla public license" ;;
         *) return 1 ;;
     esac
@@ -117,9 +118,13 @@ while read -r name version; do
     [[ -n $licence ]] || die "$name $version declares no SPDX licence"
     crate=$(dirname "$manifest")
     mapfile -t files < <(licence_files "$crate")
-    if [[ -n ${override[$name]:-} ]]; then
-        [[ ${#files[@]} -eq 0 ]] || die "$name $version ships a licence text: remove its line in overrides.txt"
-        files=("$data/${override[$name]}")
+    # A line naming one version wins over a line naming the crate.
+    committed=${override[$name@$version]:-${override[$name]:-}}
+    if [[ -n $committed ]]; then
+        [[ ${#files[@]} -eq 0 ]] ||
+            die "$name $version ships a licence text: in overrides.txt, remove its line or name only the versions" \
+                "that ship none, as $name@<version>"
+        files=("$data/$committed")
     fi
     [[ ${#files[@]} -gt 0 ]] || die "$name $version ($licence) ships no licence text: add it to ci/licenses"
     used=$(chosen_licences "$licence" "${files[@]}") ||
@@ -136,7 +141,9 @@ while read -r name version; do
         tr -d '\r' <"$file" >"$work/text"
         hash=$(sha256sum "$work/text" | cut -d ' ' -f 1)
         cp "$work/text" "$work/texts/$hash"
-        echo "$name $version: ${file#"$crate"/}" >>"$work/texts/$hash.from"
+        # Relative to the crate, or to the tree for a committed text: no path of this machine is published.
+        shown=${file#"$crate"/}
+        echo "$name $version: ${shown#"$tree"/}" >>"$work/texts/$hash.from"
     done
     # Protocol descriptions compiled into code carry their own holders and, in places, another licence.
     find "$crate" -type f -name '*.xml' | sort | while IFS= read -r file; do

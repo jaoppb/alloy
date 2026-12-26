@@ -23,6 +23,11 @@ tagged commit also holds the v0.7.0 work merged before the release process lande
 - v0.5: opening `http` and `https` pages in a native window and `alloy render`, over hand-written HTML, CSS layout and
   HTTP layers.
 - v0.6: the Nix flake as the development environment, the mold linker and CI caching.
+- v0.7.0, in part: scrolling, back and forward with the last few pages kept in memory, and reload.
+- v0.7.0, in part: pasting, copying, cutting and selecting all in the address bar.
+- v0.7.0, in part: text at its computed size in installed fonts, with line height, letter and word spacing and justify.
+- v0.7.0, in part: more CSS (`:root`, `flex` and `order`, min and max sizes, flex gap, overflow clipping and opacity)
+  and fixes from code review.
 - Release archives with the licence notices of the third-party code in the binary (#324, #502).
 
 [Unreleased]: https://github.com/jaoppb/alloy/compare/v0.6.0...HEAD

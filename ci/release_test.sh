@@ -106,7 +106,7 @@ mkdir -p "$work/cargo" "$work/fixture/ci/licenses" "$work/dependency"
 cat >"$work/cargo/cargo" <<STUB
 #!/usr/bin/env bash
 if [[ \$1 == tree ]]; then
-    echo "dependency v1.0.0"
+    cat "$work/packages"
 else
     cat "$work/metadata.json"
 fi
@@ -122,6 +122,7 @@ fixture() {
         '{packages: [{name: "dependency", version: "1.0.0", license: $licence, manifest_path: $manifest,
             source: $source, authors: []}]}' >"$work/metadata.json"
     : >"$work/fixture/ci/licenses/overrides.txt"
+    echo "dependency v1.0.0" >"$work/packages"
     rm -f "$work/dependency"/LICENSE*
 }
 
@@ -154,8 +155,24 @@ expect "no licence text" 1 "ships no licence text" generate
 echo "$text" >"$work/fixture/ci/licenses/dependency-MIT.txt"
 echo "dependency dependency-MIT.txt" >"$work/fixture/ci/licenses/overrides.txt"
 expect "a committed text fills the gap" 0 "1 crates" generate
+expect "a committed text is listed without this machine's path" 0 \
+    "dependency 1.0.0: ci/licenses/dependency-MIT.txt" cat "$work/out/THIRD-PARTY-NOTICES.txt"
+expect "nor anywhere else" 1 "" grep -qF "$work" "$work/out/THIRD-PARTY-NOTICES.txt"
 echo "$text" >"$work/dependency/LICENSE"
 expect "a committed text the crate made redundant" 1 "remove its line" generate
+# Two versions of one crate, and only the second ships its text.
+fixture MIT
+mkdir -p "$work/dependency-2"
+echo "$text" >"$work/dependency-2/LICENSE"
+jq --arg manifest "$work/dependency-2/Cargo.toml" \
+    '.packages += [.packages[0] + {version: "2.0.0", manifest_path: $manifest}]' \
+    "$work/metadata.json" >"$work/both.json"
+mv "$work/both.json" "$work/metadata.json"
+printf 'dependency v1.0.0\ndependency v2.0.0\n' >"$work/packages"
+echo "dependency dependency-MIT.txt" >"$work/fixture/ci/licenses/overrides.txt"
+expect "a line for the crate reaches a version that ships its text" 1 "dependency@<version>" generate
+echo "dependency@1.0.0 dependency-MIT.txt" >"$work/fixture/ci/licenses/overrides.txt"
+expect "a line for one version leaves the other its own text" 0 "2 crates" generate
 fixture "MIT" "git+https://example.invalid/dependency"
 expect "a source other than crates.io" 1 "does not come from crates.io" generate
 
