@@ -33,6 +33,7 @@ This directory contains the Architecture Decision Records (ADRs) for Alloy using
 | [ADR-0027](0027-input-model-source-split-key-events-and-keymap-as-data.md) | Input Model — Source-Split Key Events and Keymap-as-Data | Accepted | 2026-10-23 |
 | [ADR-0028](0028-replaced-element-natural-size-through-a-css-port.md) | A Replaced Element's Natural Size Reaches Layout Through a `core/css` Port | Accepted | 2026-11-14 |
 | [ADR-0029](0029-nix-flake-as-the-required-development-environment.md) | A Nix Flake Is the Required Development Environment | Accepted | 2026-11-21 |
+| [ADR-0030](0030-releases-are-cut-by-jaoppb-tools-and-published-from-main.md) | Releases Are Cut by `jaoppb/tools` and Published From `main` | Accepted | 2026-12-25 |
 | [ADR-0031](0031-layout-places-the-glyphs.md) | Layout Places the Glyphs, Paint Only Draws Them | Accepted | 2026-12-25 |
 
 ---
