@@ -568,7 +568,7 @@ message = "alloy's infrastructure adapters implement application ports; they mus
 name = "clipboard-isolated"
 scope = "clipboard"
 deny = ["alloy::**", "browser::**", "ui::**", "window::**", "dom::**", "css::**", "network::**", "engine::**", "rhai::**", "winit::**"]
-message = "core/clipboard is a leaf port: it takes a raw-window-handle display, not another subsystem (PRD-011, ADR-0033)."
+message = "core/clipboard is a leaf port: it takes a raw-window-handle display, not another subsystem (PRD-012, ADR-0033)."
 
 [[restrict-use]]
 name = "clipboard-system-confined"

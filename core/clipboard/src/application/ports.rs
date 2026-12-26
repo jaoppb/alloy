@@ -17,7 +17,7 @@ pub trait Clipboard: Send {
     fn read_text(&mut self) -> Result<ClipboardText, ClipboardError>;
 
     /// Puts `text` on the clipboard, replacing what it held. On some hosts the
-    /// text lasts only as long as this value and the process (`PRD-011`).
+    /// text lasts only as long as this value and the process (`PRD-012`).
     ///
     /// # Errors
     ///
