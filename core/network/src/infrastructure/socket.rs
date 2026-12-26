@@ -15,6 +15,9 @@ use crate::infrastructure::deadline::Deadline;
 /// write waits for room. It holds a full TLS record, so none is split.
 const WRITE_WINDOW: usize = 32 * 1024;
 
+/// Windows `ERROR_IO_PENDING`, named `WSA_IO_PENDING` by Winsock.
+const IO_PENDING: i32 = 997;
+
 /// A socket bounded by an exchange deadline and a per-operation idle budget.
 #[derive(Debug)]
 pub struct BoundedSocket {
@@ -84,18 +87,34 @@ fn unless_shut_down(armed: io::Result<()>) -> io::Result<()> {
     }
 }
 
+/// Name a Windows timeout that `std` leaves unnamed.
+///
+/// An expired `SO_RCVTIMEO` or `SO_SNDTIMEO` is documented as `WSAETIMEDOUT`,
+/// which `std` already reads as `TimedOut`, but a `windows-2022` run saw
+/// [`IO_PENDING`] instead. Winsock documents that code for overlapped
+/// operations only, and these calls block, so here it can only be the wait
+/// running out. No other system we support uses the number.
+fn unless_pending(outcome: io::Result<usize>) -> io::Result<usize> {
+    outcome.map_err(|error| {
+        if error.raw_os_error() == Some(IO_PENDING) {
+            return io::Error::new(io::ErrorKind::TimedOut, error);
+        }
+        error
+    })
+}
+
 impl Read for BoundedSocket {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         unless_shut_down(self.socket.set_read_timeout(Some(self.wait_budget()?)))?;
-        self.socket.read(buffer)
+        unless_pending(self.socket.read(buffer))
     }
 }
 
 impl Write for BoundedSocket {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
         unless_shut_down(self.socket.set_write_timeout(Some(self.wait_budget()?)))?;
-        self.socket
-            .write(buffer.get(..WRITE_WINDOW).unwrap_or(buffer))
+        let window = buffer.get(..WRITE_WINDOW).unwrap_or(buffer);
+        unless_pending(self.socket.write(window))
     }
 
     /// `rustls` sends its queued records in one vectored call; the default
@@ -107,7 +126,7 @@ impl Write for BoundedSocket {
             return self.write(first.map_or(&[], |buffer| &**buffer));
         }
         unless_shut_down(self.socket.set_write_timeout(Some(self.wait_budget()?)))?;
-        self.socket.write_vectored(whole)
+        unless_pending(self.socket.write_vectored(whole))
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -119,12 +138,14 @@ impl Write for BoundedSocket {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use std::io::{ErrorKind, IoSlice, Read, Write};
+    use std::io::{self, ErrorKind, IoSlice, Read, Write};
     use std::net::{Shutdown, TcpListener, TcpStream};
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use super::{BoundedSocket, WRITE_WINDOW};
+    use super::{BoundedSocket, IO_PENDING, WRITE_WINDOW, unless_pending};
+    use crate::domain::error::NetworkError;
+    use crate::domain::phase::ProtocolPhase;
     use crate::infrastructure::deadline::Deadline;
 
     /// A connected socket whose peer stays silent, and the peer.
@@ -256,5 +277,39 @@ mod tests {
         let error = bounded.read(&mut [0]).unwrap_err();
 
         assert_eq!(error.kind(), ErrorKind::TimedOut);
+    }
+
+    /// The race that raises it cannot be forced, so the error is built here.
+    #[test]
+    fn a_pending_operation_is_a_timeout_of_its_phase() {
+        let pending = io::Error::from_raw_os_error(IO_PENDING);
+        let deadline = Deadline::starting_now(Duration::from_secs(1));
+
+        let error = unless_pending(Err(pending)).unwrap_err();
+        let failure = deadline.failure(ProtocolPhase::Handshake, &error);
+
+        assert!(
+            matches!(
+                failure,
+                NetworkError::Timeout {
+                    phase: ProtocolPhase::Handshake,
+                    ..
+                }
+            ),
+            "{failure}"
+        );
+    }
+
+    #[test]
+    fn no_other_error_becomes_a_timeout() {
+        // The neighbours of 997, then access denied and a Winsock reset.
+        for code in [IO_PENDING - 1, IO_PENDING + 1, 5, 10054] {
+            let error = unless_pending(Err(io::Error::from_raw_os_error(code))).unwrap_err();
+
+            assert_eq!(error.raw_os_error(), Some(code));
+        }
+        let unraised = unless_pending(Err(ErrorKind::UnexpectedEof.into())).unwrap_err();
+
+        assert_eq!(unraised.kind(), ErrorKind::UnexpectedEof);
     }
 }
