@@ -112,6 +112,19 @@ fn window_attributes_round_trip_title_and_size() {
 }
 
 #[test]
+fn window_attributes_carry_a_minimum_width_only_when_asked() {
+    let size = SurfaceSize::new(1024, 768).expect("1024x768 is valid");
+    let narrowest = core::num::NonZeroU32::new(320).expect("not zero");
+
+    let attrs = WindowAttributes::new("Alloy", size);
+
+    assert_eq!(attrs.minimum_width(), None);
+    let limited = attrs.with_minimum_width(narrowest);
+    assert_eq!(limited.minimum_width(), Some(narrowest));
+    assert_eq!(limited.initial_size(), size);
+}
+
+#[test]
 fn a_window_id_round_trips_its_raw_value() {
     let id = WindowId::from_raw(42);
     assert_eq!(id.into_raw(), 42);

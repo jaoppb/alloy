@@ -214,7 +214,11 @@ impl ApplicationHandler for Handler {
 fn to_winit_attributes(attrs: &WindowAttributes) -> winit::window::WindowAttributes {
     let size = attrs.initial_size();
     let physical_size = winit::dpi::PhysicalSize::new(size.width(), size.height());
-    winit::window::Window::default_attributes()
+    let window = winit::window::Window::default_attributes()
         .with_title(attrs.title().as_str())
-        .with_inner_size(physical_size)
+        .with_inner_size(physical_size);
+    let Some(width) = attrs.minimum_width() else {
+        return window;
+    };
+    window.with_min_inner_size(winit::dpi::PhysicalSize::new(width.get(), 1))
 }
