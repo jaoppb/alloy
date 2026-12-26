@@ -241,7 +241,13 @@ pub mod infrastructure;
 /// (`list-style`, `list-style-type`, `list-style-position`), and
 /// [`StyledTree`] gives each list item a generated marker node as its first
 /// child, which [`StyledNode::marker`] answers. `PRD-007` §6 carries the migration note.
-pub const PORT_SCHEMA_VERSION: u32 = 33;
+///
+/// `34` (issue #57, decorations): `TextDecoration` colours are a
+/// [`ColorOrCurrent`], starting as `currentcolor` — `color`, `with_color` and
+/// `parse_text_decoration_color` speak it — and `BorderColor` names the same
+/// type. [`font_request`] and `ComputedText::of` let a painter ask for the
+/// face a style is measured in.
+pub const PORT_SCHEMA_VERSION: u32 = 34;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///
@@ -454,7 +460,7 @@ pub use application::conformance;
 pub use application::matching::{matches, strongest_match};
 pub use application::ports::{CascadeResolver, LayoutEngine, NaturalSizes, TextMeasurer};
 pub use application::snapshot::snapshot;
-pub use domain::color::{CssColor, ParseColorError};
+pub use domain::color::{ColorOrCurrent, CssColor, ParseColorError};
 pub use domain::computed::display::ParseDisplayError;
 pub use domain::computed::outline::ParseOutlineStyleError;
 pub use domain::computed::style::INITIAL_FONT_SIZE;
@@ -491,7 +497,7 @@ pub use domain::stylesheet_set::{InlineStyles, Origin, StyleRule, StyleSheetSet}
 pub use domain::text::{ComputedText, ShapedGlyph, ShapedRun, ShapedText, TextRun};
 pub use domain::viewport::ViewportConstraints;
 pub use infrastructure::cascade::UaCascade;
-pub use infrastructure::font_backed_measurer::FontBackedMeasurer;
+pub use infrastructure::font_backed_measurer::{FontBackedMeasurer, font_request};
 pub use infrastructure::layout::BlockLayout;
 pub use infrastructure::mock::{MockCascadeResolver, MockLayoutEngine, MockTextMeasurer};
 pub use infrastructure::no_resources::NoResources;

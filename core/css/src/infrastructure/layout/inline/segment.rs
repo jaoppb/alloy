@@ -69,10 +69,7 @@ impl Setting {
         around: Option<Extent>,
     ) -> Self {
         let advance = style.text_advance();
-        let text = ComputedText::new(font_size)
-            .with_font_family(style.font_family().clone())
-            .with_font_weight(advance.font_weight())
-            .with_font_style(advance.font_style());
+        let text = ComputedText::of(style, font_size);
         let line_height = advance.line_height();
         let fonts = context.fonts(font_size);
         let letter = advance.letter_spacing().resolve_to_au(fonts);
