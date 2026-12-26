@@ -31,6 +31,7 @@ use clap::{Args, CommandFactory, Parser, Subcommand};
 use dom::serialize_html;
 use engine::profiles;
 use network::{AllowAllPolicy, RealHttpTransport, Url};
+use platform::HostPlatform;
 use rhai_bindings::run_dom_with_fallback;
 use rhai_runtime::RhaiEngine;
 use window::{SoftbufferPresenter, WindowSystem, WinitSystem};
@@ -132,7 +133,7 @@ fn run_browse_command(raw_url: &str) -> Result<(), AlloyError> {
     };
     let mut presenter = SoftbufferPresenter::new(window_id, handle)?;
 
-    let keymap = resolve_keymap(&DefaultKeymapSource);
+    let keymap = resolve_keymap(&DefaultKeymapSource, HostPlatform::new().os());
     let mut app = BrowserApp::new(attributes.initial_size(), services, compositor, keymap);
     let stats = app.run(&url, &mut system, &mut presenter)?;
     tracing::info!(relayouts = stats.relayouts(), "browser session ended");

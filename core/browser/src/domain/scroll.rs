@@ -122,20 +122,52 @@ const fn overflow(page: Au, viewport: Au) -> Au {
     page.saturating_sub(viewport).larger(Au::ZERO)
 }
 
-/// The offset of one document, and the section it is being held at.
+/// What the offset is kept at across layouts until the user scrolls.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Held {
+    Section(Fragment),
+    /// Where a page returned to was left.
+    Offset(ScrollOffset),
+}
+
+/// The offset of one document, and what it is being held at.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ScrollPosition {
     offset: ScrollOffset,
-    target: Option<Fragment>,
+    held: Option<Held>,
 }
 
 impl ScrollPosition {
     /// The top of a new document that is to show `target`.
     #[must_use]
-    pub const fn at_top(target: Option<Fragment>) -> Self {
+    pub fn at_top(target: Option<Fragment>) -> Self {
         Self {
             offset: ScrollOffset::TOP_LEFT,
-            target,
+            held: target.map(Held::Section),
+        }
+    }
+
+    /// A page returned to: held where it was left, or at its `section` when
+    /// that is not known.
+    #[must_use]
+    pub fn returning_to(left: Option<ScrollOffset>, section: Option<Fragment>) -> Self {
+        let Some(offset) = left else {
+            return Self::at_top(section);
+        };
+        Self {
+            offset,
+            held: Some(Held::Offset(offset)),
+        }
+    }
+
+    /// The offset to come back to. `None` while a section waits for the first
+    /// layout to say where it is.
+    #[must_use]
+    pub const fn kept(&self, laid_out: bool) -> Option<ScrollOffset> {
+        match &self.held {
+            Some(Held::Offset(offset)) => Some(*offset),
+            Some(Held::Section(_)) if !laid_out => None,
+            Some(Held::Section(_)) | None => Some(self.offset),
         }
     }
 
@@ -144,11 +176,16 @@ impl ScrollPosition {
         self.offset
     }
 
-    /// The offset `page` is shown at: the section's place if there is one to
-    /// hold, else where the user left it, kept inside the page.
+    /// The offset `page` is shown at: what is held if there is anything, else
+    /// where the user left it, kept inside the page.
     #[must_use]
     pub fn settled(&self, page: &PageLayout) -> ScrollOffset {
-        let wanted = self.target_offset(page).unwrap_or(self.offset);
+        let held = match &self.held {
+            Some(Held::Section(target)) => self.target_offset(target, page),
+            Some(Held::Offset(offset)) => Some(*offset),
+            None => None,
+        };
+        let wanted = held.unwrap_or(self.offset);
         let end = page.end();
         ScrollOffset::new(
             kept_inside(wanted.x, end.x, page.locks.x),
@@ -157,8 +194,8 @@ impl ScrollPosition {
     }
 
     /// The target's top left. `x` moves only for a target out of sight.
-    fn target_offset(&self, page: &PageLayout) -> Option<ScrollOffset> {
-        let place: Point = page.targets.find(self.target.as_ref()?)?;
+    fn target_offset(&self, target: &Fragment, page: &PageLayout) -> Option<ScrollOffset> {
+        let place: Point = page.targets.find(target)?;
         let left = self.offset.x;
         let shown = left..left.saturating_add(page.viewport.width());
         let x = if shown.contains(&place.horizontal()) {
@@ -169,10 +206,10 @@ impl ScrollPosition {
         Some(ScrollOffset::new(x, place.vertical()))
     }
 
-    /// Goes back to `offset`, letting go of any section.
+    /// Goes back to `offset`, letting go of anything held.
     pub fn restore(&mut self, offset: ScrollOffset) {
         self.offset = offset;
-        self.target = None;
+        self.held = None;
     }
 
     /// Takes the offset `page` is shown at.
@@ -182,10 +219,10 @@ impl ScrollPosition {
 
     /// Goes to `target` and holds it until the user scrolls.
     pub fn jump(&mut self, target: Fragment) {
-        self.target = Some(target);
+        self.held = Some(Held::Section(target));
     }
 
-    /// The user moved by a distance: the section is let go.
+    /// The user moved by a distance: what was held is let go.
     pub fn move_by(&mut self, x: Au, y: Au, page: &PageLayout) {
         let end = page.end();
         let moved = ScrollOffset::new(
@@ -207,7 +244,7 @@ impl ScrollPosition {
     }
 
     fn move_to(&mut self, wanted: ScrollOffset, end: ScrollOffset, page: &PageLayout) {
-        self.target = None;
+        self.held = None;
         self.offset = ScrollOffset::new(
             user_axis(self.offset.x, wanted.x, end.x, page.locks.x),
             user_axis(self.offset.y, wanted.y, end.y, page.locks.y),

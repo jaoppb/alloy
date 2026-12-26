@@ -2,7 +2,7 @@
 
 use core::str::FromStr;
 
-use window::{InputText, KeyCode, KeyEvent, LogicalKey, Modifiers};
+use window::{InputText, KeyCode, KeyEvent, LogicalKey, Modifiers, PointerButton};
 
 use super::keymap_binding::{ChordText, ChordWord};
 use super::keymap_error::KeymapError;
@@ -17,6 +17,9 @@ pub enum ChordKey {
     /// key is a non-ASCII character (`ADR-0027`); explicit `code:` chords are
     /// for those layouts.
     Physical(KeyCode),
+    /// A mouse button. The left one cannot be bound: it follows links and
+    /// focuses the address bar.
+    Mouse(PointerButton),
 }
 
 impl ChordKey {
@@ -43,6 +46,11 @@ impl KeyChord {
     #[must_use]
     pub const fn new(modifiers: Modifiers, key: ChordKey) -> Self {
         Self { modifiers, key }
+    }
+
+    /// The chord for a press of `button`.
+    pub(super) const fn of_button(button: PointerButton, modifiers: Modifiers) -> Self {
+        Self::new(modifiers, ChordKey::Mouse(button))
     }
 
     /// The chord for `event`'s logical key.
@@ -85,8 +93,8 @@ impl FromStr for KeyChord {
     type Err = KeymapError;
 
     /// Parses `"ctrl+l"`, `"alt+d"`, `"ctrl+shift+arrowleft"`, `"ctrl++"` and
-    /// the positional `"ctrl+code:l"`. Words are case-insensitive; the key is
-    /// the last word.
+    /// the positional `"ctrl+code:l"` and the button `"mouse:back"`. Words are
+    /// case-insensitive; the key is the last word.
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         Self::parse(text)
     }
@@ -125,6 +133,9 @@ fn parse_modifiers(chord: &ChordText, words: &str) -> Result<Modifiers, KeymapEr
 
 fn parse_key(word: &str) -> Option<ChordKey> {
     let lowered = word.to_lowercase();
+    if let Some(button) = lowered.strip_prefix("mouse:") {
+        return mouse_button(button).map(ChordKey::Mouse);
+    }
     if let Some(position) = lowered.strip_prefix("code:") {
         return physical_key(position).map(ChordKey::Physical);
     }
@@ -155,6 +166,8 @@ fn named_key(word: &str) -> Option<LogicalKey> {
         "end" => LogicalKey::End,
         "pageup" => LogicalKey::PageUp,
         "pagedown" => LogicalKey::PageDown,
+        "browserback" => LogicalKey::BrowserBack,
+        "browserforward" => LogicalKey::BrowserForward,
         _ => return None,
     })
 }
@@ -201,12 +214,28 @@ const DIGIT_KEYS: [KeyCode; 10] = [
     KeyCode::DIGIT9,
 ];
 
-/// The key at the position of the Latin letter or digit `name` (`"l"`, `"7"`).
+fn mouse_button(name: &str) -> Option<PointerButton> {
+    Some(match name {
+        "back" => PointerButton::Back,
+        "forward" => PointerButton::Forward,
+        "middle" => PointerButton::Middle,
+        "right" => PointerButton::Right,
+        _ => return None,
+    })
+}
+
+/// The key at the position of the Latin letter, digit or bracket `name`
+/// (`"l"`, `"7"`, `"["`).
 fn physical_key(name: &str) -> Option<KeyCode> {
     let mut characters = name.chars();
     let (Some(only), None) = (characters.next(), characters.next()) else {
         return None;
     };
+    match only {
+        '[' => return Some(KeyCode::BRACKET_LEFT),
+        ']' => return Some(KeyCode::BRACKET_RIGHT),
+        _ => {}
+    }
     if let Some(index) = only.to_digit(10) {
         return DIGIT_KEYS.get(usize::try_from(index).ok()?).copied();
     }

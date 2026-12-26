@@ -130,7 +130,7 @@ fn navigated_page_with_stylesheet_and_image_matches_golden_reference() {
         attributes.initial_size(),
         services,
         compositor,
-        Keymap::default(),
+        Keymap::for_host(platform::HostOs::Other),
     )
     .run_until(&page_url, &mut system, &mut presenter, |stats| {
         stats.stylesheets_loaded() >= 1 && stats.images_loaded() >= 1

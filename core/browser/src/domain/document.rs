@@ -52,8 +52,8 @@ impl Document {
         &self.tree
     }
 
-    /// Where relative references resolve; `None` for a generated page.
-    /// The document's own address; `<base href>` does not move it.
+    /// The document's own address; `<base href>` does not move it. `None` for
+    /// a generated page.
     #[must_use]
     pub const fn url(&self) -> Option<&Url> {
         self.url.as_ref()
@@ -64,6 +64,7 @@ impl Document {
         self.url = Some(url);
     }
 
+    /// Where relative references resolve; `None` for a generated page.
     #[must_use]
     pub const fn base_url(&self) -> Option<&Url> {
         self.base_url.as_ref()

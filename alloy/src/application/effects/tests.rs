@@ -42,7 +42,7 @@ impl Fixture {
     fn new() -> Self {
         Self {
             browsing: BrowsingContext::new(MarkupDiscoverer),
-            ui: UiController::new(Keymap::default(), HostOs::Other),
+            ui: UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other),
             damage: PendingDamage::default(),
             title: PendingTitle::default(),
             fetcher: RecordingFetcher::default(),

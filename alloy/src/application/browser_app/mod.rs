@@ -21,6 +21,8 @@ mod damage_tests;
 #[cfg(test)]
 mod failure_tests;
 #[cfg(test)]
+mod history_tests;
+#[cfg(test)]
 mod keyboard_tests;
 #[cfg(test)]
 mod scroll_tests;
@@ -38,6 +40,7 @@ use window::{InputText, KeyEvent, PhysicalPosition, Presenter, SurfaceSize, Wind
 
 use self::render::ui_tree_for;
 use crate::application::browser_services::BrowserServices;
+use crate::application::button_press::ButtonPress;
 use crate::application::compositor::{Compositor, Damage, Layout, PendingDamage, Presented};
 use crate::application::effects::EffectExecutor;
 use crate::application::event_loop;
@@ -165,7 +168,8 @@ where
 
     /// Replaces the key bindings with what `source` supplies now (init or reload).
     pub fn reload_keymap(&mut self, source: &impl KeymapSource) {
-        self.ui.set_keymap(resolve_keymap(source));
+        self.ui
+            .set_keymap(resolve_keymap(source, HostPlatform::new().os()));
     }
 
     /// Starts navigating to `url`.
@@ -188,6 +192,14 @@ where
     /// Dispatches a primary-button press at `position` through the chrome.
     pub fn handle_click(&mut self, position: PhysicalPosition) {
         let effects = self.ui.handle_click(&self.ui_tree, position);
+        self.executor().execute_ui(effects);
+    }
+
+    /// Runs what the keymap binds to a press of a mouse button.
+    pub(crate) fn handle_button(&mut self, press: ButtonPress) {
+        let effects = self
+            .ui
+            .handle_button(&self.ui_tree, press.button(), press.modifiers());
         self.executor().execute_ui(effects);
     }
 

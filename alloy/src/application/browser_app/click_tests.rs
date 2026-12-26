@@ -51,6 +51,7 @@ fn clicking_a_link_triggers_navigation_to_resolved_url() {
     system.schedule(WindowEvent::PointerButton {
         button: window::PointerButton::Left,
         pressed: true,
+        modifiers: window::Modifiers::NONE,
     });
 
     pump(&mut system, &mut presenter, &mut app);
@@ -105,6 +106,7 @@ fn a_link_click_resolves_against_the_documents_base_href_not_the_navigation_url(
     system.schedule(WindowEvent::PointerButton {
         button: window::PointerButton::Left,
         pressed: true,
+        modifiers: window::Modifiers::NONE,
     });
     pump(&mut system, &mut presenter, &mut app);
 
@@ -173,6 +175,7 @@ fn clicks_in_chrome_region_target_omnibox_and_do_not_trigger_links() {
     system.schedule(WindowEvent::PointerButton {
         button: window::PointerButton::Left,
         pressed: true,
+        modifiers: window::Modifiers::NONE,
     });
     pump(&mut system, &mut presenter, &mut app);
 
@@ -208,6 +211,7 @@ fn clicks_below_chrome_region_trigger_link_with_offset_compensation() {
     system.schedule(WindowEvent::PointerButton {
         button: window::PointerButton::Left,
         pressed: true,
+        modifiers: window::Modifiers::NONE,
     });
     pump(&mut system, &mut presenter, &mut app);
 
@@ -236,6 +240,7 @@ fn click(system: &mut HeadlessWindowSystem, x: f64, document_y: f64) {
     system.schedule(WindowEvent::PointerButton {
         button: window::PointerButton::Left,
         pressed: true,
+        modifiers: window::Modifiers::NONE,
     });
 }
 
@@ -463,5 +468,6 @@ fn click_chrome(system: &mut HeadlessWindowSystem) {
     system.schedule(WindowEvent::PointerButton {
         button: window::PointerButton::Left,
         pressed: true,
+        modifiers: window::Modifiers::NONE,
     });
 }

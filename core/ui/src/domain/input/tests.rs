@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
-use window::{InputText, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers};
+use platform::HostOs;
+use window::{InputText, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers, PointerButton};
 
 use super::{ActionName, BrowserCommand, ChordKey, KeyChord, Keymap, KeymapBinding, KeymapError};
 
@@ -18,7 +19,7 @@ fn press(logical: LogicalKey, physical: KeyCode, modifiers: Modifiers) -> KeyEve
 
 #[test]
 fn default_keymap_binds_the_focus_shortcuts() {
-    let keymap = Keymap::default();
+    let keymap = Keymap::for_host(HostOs::Other);
     let ctrl = Modifiers::NONE.with_control();
     let super_key = Modifiers::NONE.with_super_key();
     let alt = Modifiers::NONE.with_alt();
@@ -39,7 +40,7 @@ fn chords_match_the_physical_key_when_the_logical_key_is_not_latin() {
         Modifiers::NONE.with_control(),
     );
     assert_eq!(
-        Keymap::default().resolve(&russian_ctrl_l),
+        Keymap::for_host(HostOs::Other).resolve(&russian_ctrl_l),
         Some(BrowserCommand::FocusOmnibox)
     );
 }
@@ -47,7 +48,7 @@ fn chords_match_the_physical_key_when_the_logical_key_is_not_latin() {
 #[test]
 fn a_latin_layout_never_falls_back_to_the_physical_key() {
     // Dvorak: the key at the QWERTY-L position types `n`, and the one at D types `e`.
-    let keymap = Keymap::default();
+    let keymap = Keymap::for_host(HostOs::Other);
     let ctrl_n = press(
         character("n"),
         KeyCode::KEY_L,
@@ -60,7 +61,7 @@ fn a_latin_layout_never_falls_back_to_the_physical_key() {
 
 #[test]
 fn a_non_ascii_logical_key_falls_back_to_the_physical_key() {
-    let keymap = Keymap::default();
+    let keymap = Keymap::for_host(HostOs::Other);
     let alt_d_on_russian = press(character("в"), KeyCode::KEY_D, Modifiers::NONE.with_alt());
     assert_eq!(
         keymap.resolve(&alt_d_on_russian),
@@ -70,7 +71,7 @@ fn a_non_ascii_logical_key_falls_back_to_the_physical_key() {
 
 #[test]
 fn chords_match_modifiers_exactly_and_ignore_character_case() {
-    let keymap = Keymap::default();
+    let keymap = Keymap::for_host(HostOs::Other);
     let shifted = Modifiers::NONE.with_control().with_shift();
     assert_eq!(
         keymap.resolve(&press(character("L"), KeyCode::UNIDENTIFIED, shifted)),
@@ -136,11 +137,14 @@ fn command_names_round_trip_and_unknown_names_are_typed_errors() {
 
 #[test]
 fn from_bindings_keeps_valid_bindings_and_reports_the_rest() {
-    let (keymap, rejected) = Keymap::from_bindings([
-        KeymapBinding::new("ctrl+k", "focus_omnibox"),
-        KeymapBinding::new("ctrl+", "focus_omnibox"),
-        KeymapBinding::new("ctrl+j", "teleport"),
-    ]);
+    let (keymap, rejected) = Keymap::from_bindings(
+        HostOs::Other,
+        [
+            KeymapBinding::new("ctrl+k", "focus_omnibox"),
+            KeymapBinding::new("ctrl+", "focus_omnibox"),
+            KeymapBinding::new("ctrl+j", "teleport"),
+        ],
+    );
     let ctrl = Modifiers::NONE.with_control();
     let ctrl_k = press(character("k"), KeyCode::KEY_K, ctrl);
     assert_eq!(keymap.resolve(&ctrl_k), Some(BrowserCommand::FocusOmnibox));
@@ -155,10 +159,14 @@ fn from_bindings_keeps_valid_bindings_and_reports_the_rest() {
 
 #[test]
 fn an_entirely_invalid_set_keeps_the_default_keymap() {
-    let (keymap, rejected) = Keymap::from_bindings([KeymapBinding::new("nope+", "nothing")]);
-    assert_eq!(keymap, Keymap::default());
+    let (keymap, rejected) =
+        Keymap::from_bindings(HostOs::Other, [KeymapBinding::new("nope+", "nothing")]);
+    assert_eq!(keymap, Keymap::for_host(HostOs::Other));
     assert_eq!(rejected.len(), 1);
-    assert_eq!(Keymap::from_bindings([]).0, Keymap::default());
+    assert_eq!(
+        Keymap::from_bindings(HostOs::Other, []).0,
+        Keymap::for_host(HostOs::Other)
+    );
 }
 
 #[test]
@@ -214,11 +222,105 @@ fn the_default_keymap_is_built_from_valid_binding_text() {
         ("home", "scroll_to_top"),
         ("end", "scroll_to_bottom"),
     ];
+    let history = [
+        ("browserback", "go_back"),
+        ("browserforward", "go_forward"),
+        ("mouse:back", "go_back"),
+        ("mouse:forward", "go_forward"),
+        ("alt+left", "go_back"),
+        ("alt+right", "go_forward"),
+    ];
     let defaults = focus
         .into_iter()
         .chain(scroll)
+        .chain(history)
         .map(|(chord, action)| KeymapBinding::new(chord, action));
-    let (keymap, rejected) = Keymap::from_bindings(defaults);
+    let (keymap, rejected) = Keymap::from_bindings(HostOs::Other, defaults);
     assert!(rejected.is_empty());
-    assert_eq!(keymap, Keymap::default());
+    assert_eq!(keymap, Keymap::for_host(HostOs::Other));
+}
+
+fn resolved(host: HostOs, logical: LogicalKey, modifiers: Modifiers) -> Option<BrowserCommand> {
+    let event = press(logical, KeyCode::UNIDENTIFIED, modifiers);
+    Keymap::for_host(host).resolve(&event)
+}
+
+#[test]
+fn each_host_has_its_own_history_keys() {
+    let alt = Modifiers::NONE.with_alt();
+    let cmd = Modifiers::NONE.with_super_key();
+    let back = Some(BrowserCommand::GoBack);
+    let forward = Some(BrowserCommand::GoForward);
+
+    for host in [HostOs::Other, HostOs::Windows] {
+        assert_eq!(resolved(host, LogicalKey::ArrowLeft, alt), back);
+        assert_eq!(resolved(host, LogicalKey::ArrowRight, alt), forward);
+        assert_eq!(resolved(host, character("["), cmd), None);
+    }
+    assert_eq!(resolved(HostOs::MacOs, character("["), cmd), back);
+    assert_eq!(resolved(HostOs::MacOs, character("]"), cmd), forward);
+    assert_eq!(resolved(HostOs::MacOs, LogicalKey::ArrowLeft, alt), None);
+}
+
+#[test]
+fn the_macos_history_keys_follow_position_on_a_non_latin_layout() {
+    let cmd = Modifiers::NONE.with_super_key();
+    let event = press(character("х"), KeyCode::BRACKET_LEFT, cmd);
+
+    assert_eq!(
+        Keymap::for_host(HostOs::MacOs).resolve(&event),
+        Some(BrowserCommand::GoBack)
+    );
+}
+
+#[test]
+fn the_browser_media_keys_go_back_and_forward_on_every_host() {
+    for host in [HostOs::Other, HostOs::Windows, HostOs::MacOs] {
+        assert_eq!(
+            resolved(host, LogicalKey::BrowserBack, Modifiers::NONE),
+            Some(BrowserCommand::GoBack)
+        );
+        assert_eq!(
+            resolved(host, LogicalKey::BrowserForward, Modifiers::NONE),
+            Some(BrowserCommand::GoForward)
+        );
+    }
+}
+
+#[test]
+fn mouse_buttons_bind_with_exact_modifiers() {
+    let ctrl = Modifiers::NONE.with_control();
+    let (keymap, rejected) = Keymap::from_bindings(
+        HostOs::Other,
+        [
+            KeymapBinding::new("mouse:middle", "go_back"),
+            KeymapBinding::new("ctrl+mouse:right", "go_forward"),
+        ],
+    );
+
+    assert!(rejected.is_empty());
+    assert_eq!(
+        keymap.resolve_button(PointerButton::Middle, Modifiers::NONE),
+        Some(BrowserCommand::GoBack)
+    );
+    assert_eq!(
+        keymap.resolve_button(PointerButton::Right, ctrl),
+        Some(BrowserCommand::GoForward)
+    );
+    assert_eq!(
+        keymap.resolve_button(PointerButton::Right, Modifiers::NONE),
+        None
+    );
+    assert_eq!(keymap.resolve_button(PointerButton::Middle, ctrl), None);
+}
+
+#[test]
+fn the_left_button_cannot_be_bound() {
+    let (_, rejected) =
+        Keymap::from_bindings(HostOs::Other, [KeymapBinding::new("mouse:left", "go_back")]);
+
+    assert!(matches!(
+        rejected.as_slice(),
+        [KeymapError::UnknownKey { .. }]
+    ));
 }

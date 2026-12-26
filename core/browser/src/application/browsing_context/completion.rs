@@ -50,11 +50,11 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
         let found = self.discoverer.discover(&snapshot, &base_url);
         let title =
             document_title(&snapshot).unwrap_or_else(|| DocumentTitle::from_url(&navigation_url));
-        let section = navigation_url.fragment().cloned();
+        let position = self.commit_loaded(&navigation_url, &title);
         let mut document = Document::loaded(tree, navigation_url.clone(), base_url);
         document.mark_images_loading(&found);
         let mut effects = fetches_for(found, navigation);
-        self.install(document, navigation, ScrollPosition::at_top(section));
+        self.install(document, navigation, position);
         self.stats.record(Accepted::Navigation);
         effects.push(BrowserEffect::DocumentLoaded(self.id, navigation_url));
         effects.push(BrowserEffect::TitleChanged(self.id, title));
@@ -82,6 +82,7 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
         // browsing-context tests); without one the window keeps its name.
         let title = document_title(&css::snapshot(&tree, tree.document()));
         let document = Document::generated(tree);
+        self.commit_failed();
         self.install(document, navigation, ScrollPosition::default());
         let mut effects = Effects::none();
         if let Some(title) = title {

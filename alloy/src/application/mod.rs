@@ -2,6 +2,7 @@
 
 pub mod browser_app;
 pub mod browser_services;
+mod button_press;
 pub mod compositor;
 pub mod effects;
 pub mod event_loop;

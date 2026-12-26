@@ -49,7 +49,12 @@ fn a_loaded_page_reports_a_span_for_every_phase() {
     system
         .create_window(&WindowAttributes::new(WindowTitle::from("alloy"), size))
         .unwrap();
-    let mut app = BrowserApp::new(size, services, compositor, Keymap::default());
+    let mut app = BrowserApp::new(
+        size,
+        services,
+        compositor,
+        Keymap::for_host(platform::HostOs::Other),
+    );
 
     app.run_until_first_frame(
         &Url::parse("http://example.com/").unwrap(),

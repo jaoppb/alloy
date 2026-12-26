@@ -3,12 +3,12 @@
 use graphics::Au;
 use network::Url;
 use platform::HostOs;
-use window::{InputText, KeyEvent, Modifiers, PhysicalPosition, ScrollDelta};
+use window::{InputText, KeyEvent, Modifiers, PhysicalPosition, PointerButton, ScrollDelta};
 
 use super::input_router::InputRouter;
 use super::scroll_steps::{command_scroll, wheel_scroll};
 use crate::application::omnibox::OmniboxController;
-use crate::domain::input::{FocusTarget, Keymap, UiEffect, UiEffects, UiInput};
+use crate::domain::input::{BrowserCommand, FocusTarget, Keymap, UiEffect, UiEffects, UiInput};
 use crate::domain::render_tree::{UiHitTarget, UiRenderTree};
 
 /// Owns the chrome's focus and controllers and turns window input into
@@ -65,7 +65,26 @@ impl UiController {
     /// Routes a key event and applies what it resolves to; `tree` says how
     /// tall a page step is.
     pub fn handle_key(&mut self, tree: &UiRenderTree, event: &KeyEvent) -> UiEffects {
-        match self.router.route_key(event, self.focus()) {
+        let routed = self.router.route_key(event, self.focus());
+        self.carry_out(tree, routed)
+    }
+
+    /// Applies what the keymap binds to a press of `button`, wherever the
+    /// pointer is. The left button is [`Self::handle_click`]'s.
+    pub fn handle_button(
+        &mut self,
+        tree: &UiRenderTree,
+        button: PointerButton,
+        modifiers: Modifiers,
+    ) -> UiEffects {
+        let routed = self.router.route_button(button, modifiers, self.focus());
+        self.carry_out(tree, routed)
+    }
+
+    fn carry_out(&mut self, tree: &UiRenderTree, input: Option<UiInput>) -> UiEffects {
+        match input {
+            Some(UiInput::Command(BrowserCommand::GoBack)) => UiEffect::GoBack.into(),
+            Some(UiInput::Command(BrowserCommand::GoForward)) => UiEffect::GoForward.into(),
             Some(UiInput::Command(command)) if command.needs_page_focus() => {
                 command_scroll(command, page_height(tree)).into()
             }

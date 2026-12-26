@@ -6,23 +6,29 @@
 //! (#110 decision 4) — which is what lets every supersession rule below be
 //! proved with plain function calls.
 //!
-//! [`BrowsingContext::complete`] and its helpers live in [`completion`].
+//! [`BrowsingContext::complete`] and its helpers live in [`completion`]; back,
+//! forward and the history in [`history`].
 
 use network::Url;
 use region::{ContentRegion, ContextId, LayoutEpoch, RegionId};
 
 use crate::application::SubresourceDiscoverer;
 use crate::domain::{
-    BrowserEffect, ContentRegions, ContextStats, Document, DocumentRequest, Effects, FetchRequest,
-    LayoutReport, LinkTargets, NavigationId, Navigations, PageLayout, ScrollPosition, resolve_link,
+    ContentRegions, ContextStats, Document, Effects, LayoutReport, LinkTargets, NavigationId,
+    Navigations, PageLayout, ScrollPosition, SessionHistory, resolve_link,
 };
 
 mod completion;
+mod history;
+#[cfg(test)]
+mod history_tests;
 mod scrolling;
 #[cfg(test)]
 mod scrolling_tests;
 #[cfg(test)]
 mod tests;
+
+use history::Commit;
 
 /// One browsing context — today always the root one (#110 decision 14).
 pub struct BrowsingContext<D> {
@@ -31,6 +37,11 @@ pub struct BrowsingContext<D> {
     document: Option<Document>,
     /// The navigation that installed `document`.
     installed: NavigationId,
+    history: SessionHistory,
+    /// What landing the navigation in flight does to the history.
+    pending: Option<Commit>,
+    /// The address that navigation asked for.
+    requested: Option<Url>,
     position: ScrollPosition,
     /// The last layout of `document` that reached the screen.
     page: Option<PageLayout>,
@@ -49,6 +60,9 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
             id,
             installed: navigations.latest(),
             navigations,
+            history: SessionHistory::default(),
+            pending: None,
+            requested: None,
             document: None,
             position: ScrollPosition::default(),
             page: None,
@@ -70,15 +84,8 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
         {
             return self.jump_to(url, section);
         }
-        self.navigations.supersede();
-        let navigation = self.navigations.latest();
-        Effects::from_iter([
-            BrowserEffect::NavigationStarted(self.id, url.clone()),
-            BrowserEffect::Fetch(
-                FetchRequest::Document(DocumentRequest::get(url)),
-                navigation,
-            ),
-        ])
+        let commit = self.commit_for(&url);
+        self.fetch_document(url, commit)
     }
 
     /// Follows the link `region` stands for. A region from an earlier layout is

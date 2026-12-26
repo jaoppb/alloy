@@ -51,6 +51,7 @@ pub fn map_window_event(
             Some(WindowEvent::PointerButton {
                 button: map_mouse_button(button),
                 pressed: state.is_pressed(),
+                modifiers: keyboard.held(),
             })
         }
         winit::event::WindowEvent::KeyboardInput {

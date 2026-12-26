@@ -74,6 +74,8 @@ pub mod infrastructure;
 ///
 /// `4` (#465): `NetworkError::PolicyDenied` gains the denied `url`, and
 /// `NetworkError::policy_denied` takes it first.
+///
+/// `5` (#371): `Url` keeps its fragment.
 pub const PORT_SCHEMA_VERSION: u32 = 5;
 
 /// The content codings [`decode_payload`](infrastructure::decode::decode_payload)

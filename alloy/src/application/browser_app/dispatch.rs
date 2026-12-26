@@ -21,6 +21,7 @@ where
             match next {
                 OrderedInput::Resized(viewport) => self.resize(viewport),
                 OrderedInput::Click(position) => self.handle_click(position),
+                OrderedInput::Button(press) => self.handle_button(press),
                 OrderedInput::Key(key) => self.handle_key(&key),
                 OrderedInput::Committed(text) => self.handle_text_committed(text),
                 OrderedInput::Scroll(wheel) => self.handle_wheel(&wheel),
