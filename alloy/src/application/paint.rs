@@ -11,11 +11,12 @@ use browser::image_id_of;
 use css::domain::color::CssColor;
 use css::domain::computed::visual::{BorderColorEdges, BorderStyle, BorderStyleEdges};
 use css::{
-    EdgeSizes, ElementFontSize, FontContext, IntrinsicSize, LayoutBox, LayoutBoxTree, NaturalSize,
-    RootFontSize, StyledNode, StyledTree,
+    EdgeSizes, ElementFontSize, FontContext, IntrinsicSize, LayoutBox, LayoutBoxTree, MarkerKind,
+    NaturalSize, RootFontSize, StyledNode, StyledTree,
 };
 use graphics::{Au, Color, DisplayListBuilder, GraphicsError, Point, Px, PxRect, Rect, Size};
 
+use crate::application::marker_paint::paint_marker;
 use crate::application::overflow_clip::OverflowClips;
 use crate::application::paint_scopes::PaintScopes;
 
@@ -28,18 +29,38 @@ pub fn paint_box_tree(
     let clips = OverflowClips::new(box_tree, styled_tree);
     let mut scopes = PaintScopes::new(styled_tree);
     let root_font_size = styled_tree.root_font_size();
+    // A list item's clip waits until its outside marker, which it does not
+    // cut, is painted (issue #71).
+    let mut waiting = None;
     for laid_out in box_tree.boxes_in_document_order() {
         let Some(styled_node) = styled_tree.node(laid_out.node()) else {
             continue;
         };
+        if let Some((item, region)) = waiting.filter(|_| !styled_node.is_outside_marker()) {
+            scopes.clip(item, region, builder)?;
+            waiting = None;
+        }
         scopes.enter(styled_node, builder)?;
         paint_single_box(laid_out, styled_node, root_font_size, builder)?;
         // The box's decorations are behind it now; what follows is inside it.
         if let (None, Some(region)) = (laid_out.text(), clips.own(laid_out)) {
-            scopes.clip(rect_to_px_rect(region), builder)?;
+            let clip = (laid_out.node(), rect_to_px_rect(region));
+            if has_outside_marker(styled_node, styled_tree) {
+                waiting = Some(clip);
+            } else {
+                scopes.clip(clip.0, clip.1, builder)?;
+            }
         }
     }
     scopes.close_all(builder)
+}
+
+fn has_outside_marker(node: &StyledNode, styled_tree: &StyledTree) -> bool {
+    node.children()
+        .iter()
+        .next()
+        .and_then(|first| styled_tree.node(first))
+        .is_some_and(StyledNode::is_outside_marker)
 }
 
 fn paint_single_box(
@@ -58,6 +79,11 @@ fn paint_single_box(
     // owning box fragment.
     if laid_out.text().is_some() {
         return paint_text(laid_out, styled_node, builder);
+    }
+
+    if let Some(MarkerKind::Shape(shape)) = styled_node.marker() {
+        let color = styled_node.style().color().to_graphics();
+        return paint_marker(shape, laid_out.content(), color, builder);
     }
 
     paint_background(laid_out, styled_node, builder)?;

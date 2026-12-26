@@ -142,6 +142,26 @@ impl DisplayListBuilder {
         Ok(())
     }
 
+    /// The outline of a rounded rectangle, `width` thick, inside `area`.
+    pub fn stroke_rounded_rect(
+        &mut self,
+        area: PxRect,
+        color: Color,
+        corner_radius: Px,
+        width: Px,
+    ) -> Result<(), GraphicsError> {
+        let rect = self.rect_from(area)?;
+        let corner_radius = self.length_from(corner_radius)?;
+        let width = self.length_from(width)?;
+        self.accept(DisplayCommand::StrokeRect {
+            rect,
+            color,
+            corner_radius,
+            width,
+        });
+        Ok(())
+    }
+
     /// A run of glyphs already positioned in [`Au`] by whoever laid the text
     /// out. No conversion is needed: the coordinates never were floats.
     pub fn draw_text(

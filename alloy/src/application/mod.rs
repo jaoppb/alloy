@@ -12,6 +12,7 @@ pub mod html_parse;
 pub mod image_sizes;
 pub mod keymap;
 pub mod loop_stats;
+mod marker_paint;
 mod overflow_clip;
 mod page_facts;
 pub mod paint;

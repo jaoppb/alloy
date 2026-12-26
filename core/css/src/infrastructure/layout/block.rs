@@ -17,6 +17,7 @@
 //! None of them calls another: each asks the [`driver`] for the boxes inside
 //! it, so nesting never deepens the stack (issue #167).
 
+use crate::infrastructure::layout::marker::{OutsideMarker, outside_marker};
 use core::fmt;
 
 use graphics::{Au, Point};
@@ -275,7 +276,11 @@ impl<'tree, M: TextMeasurer> BoxFrame<'tree, M> {
         context: &LayoutContext<'_, M>,
         children: ContentFlow,
     ) -> Result<BlockResult, CssError> {
-        let result = assemble(context, self.node, self.resolved, children, self.input)?;
+        let assembly = Assembly {
+            children,
+            font_size: self.font_size,
+        };
+        let result = assemble(context, self.node, self.resolved, assembly, self.input)?;
         let direction = containing_direction(context, self.node);
         Ok(apply_relative_insets(
             self.node.style(),
@@ -378,9 +383,13 @@ fn assemble<M: TextMeasurer>(
     context: &LayoutContext<'_, M>,
     node: &StyledNode,
     resolved: Resolved,
-    children: ContentFlow,
+    assembly: Assembly,
     input: BlockInput,
 ) -> Result<BlockResult, CssError> {
+    let Assembly {
+        children,
+        font_size,
+    } = assembly;
     let metrics = resolved.metrics;
     let edges = metrics.edges();
     let margin = edges.margin();
@@ -402,11 +411,21 @@ fn assemble<M: TextMeasurer>(
     } else {
         bottom_arrangement(adjoins, own_bottom, children.trailing_margin())
     };
+    let baseline = children
+        .first_baseline()
+        .map(|baseline| baseline.saturating_add(children_offset));
+    let marker = outside_marker(context, node, font_size, baseline)?;
+    // An item with no line of its own is as tall as its marker's (issue #71).
+    let marker_line = marker
+        .as_ref()
+        .filter(|_| baseline.is_none())
+        .map_or(Au::ZERO, |marker| marker.height);
     let natural_height = resolved.replaced_height().unwrap_or_else(|| {
         children
             .height()
             .saturating_add(children_offset)
             .saturating_add(trailing_extra)
+            .larger(marker_line)
     });
     let content_height = resolved.replaced_height().map_or_else(
         || {
@@ -416,14 +435,10 @@ fn assemble<M: TextMeasurer>(
         |height| input.forced_content_height().unwrap_or(height),
     );
     let flow = flow_of(&children, metrics, content_height, input, child_margins);
-    let fragments = assemble_fragments(
-        context,
-        node,
-        resolved,
-        children,
-        children_offset,
-        content_height,
-    )?;
+    let first_baseline =
+        baseline.map(|baseline| content_inset(metrics).vertical().saturating_add(baseline));
+    let own = own_fragment(context, node, resolved, content_height)?;
+    let fragments = assemble_fragments(own, metrics, marker, children, children_offset);
     let size = BorderBoxSize::new(
         metrics.border_box_width(resolved.content_width),
         metrics.border_box_height(content_height),
@@ -435,7 +450,14 @@ fn assemble<M: TextMeasurer>(
         flow,
         fragments,
     )
-    .with_natural_height(natural_height))
+    .with_natural_height(natural_height)
+    .with_first_baseline(first_baseline))
+}
+
+/// What a box's own formatting context hands to its assembly.
+struct Assembly {
+    children: ContentFlow,
+    font_size: Au,
 }
 
 /// Whether a box's children's margins may adjoin its own (CSS 2.1 §8.3.1).
@@ -552,36 +574,54 @@ const fn flow_of(
     MarginFlow::CollapsesThrough
 }
 
-/// This box's own fragment first (document order), then its children's, moved
-/// into the content box. `content_height` is exactly what `assemble` already
-/// resolved via `used_content_height` — computed once, so the fragment drawn
-/// here and the border-box height `assemble` reports can never disagree.
-fn assemble_fragments<M: TextMeasurer>(
+/// This box's own fragment. `content_height` is exactly what `assemble`
+/// already resolved — computed once, so the fragment drawn here and the
+/// border-box height `assemble` reports can never disagree.
+fn own_fragment<M: TextMeasurer>(
     context: &LayoutContext<'_, M>,
     node: &StyledNode,
     resolved: Resolved,
-    children: ContentFlow,
-    children_offset: Au,
     content_height: Au,
-) -> Result<Fragments, CssError> {
+) -> Result<Fragment, CssError> {
     let metrics = resolved.metrics;
-    let edges = metrics.edges();
-    let inset = content_inset(metrics);
-    let own = Fragment::new(
+    Ok(Fragment::new(
         node.node(),
-        rect_at(inset, resolved.content_width, content_height),
-        edges,
+        rect_at(
+            content_inset(metrics),
+            resolved.content_width,
+            content_height,
+        ),
+        metrics.edges(),
         resolved.marker(),
         fragment_children(context, node, resolved)?,
-    );
+    ))
+}
+
+/// The box's own fragment first (document order), then its marker's and its
+/// children's, moved into the content box.
+fn assemble_fragments(
+    own: Fragment,
+    metrics: BoxMetrics,
+    marker: Option<OutsideMarker>,
+    children: ContentFlow,
+    children_offset: Au,
+) -> Fragments {
+    let inset = content_inset(metrics);
     let mut fragments = Fragments::one(own);
+    if let Some(marker) = marker {
+        fragments.absorb(
+            marker
+                .fragments
+                .translated(inset.horizontal(), inset.vertical()),
+        );
+    }
     let vertical = inset.vertical().saturating_add(children_offset);
     fragments.absorb(
         children
             .into_fragments()
             .translated(inset.horizontal(), vertical),
     );
-    Ok(fragments)
+    fragments
 }
 
 /// The offset from the border-box origin to the content-box origin.
@@ -659,7 +699,8 @@ fn push_child<M: TextMeasurer>(
 ) -> Result<(), CssError> {
     let styled = context.node(child)?;
     let display = display_of(styled);
-    if display.is_none() {
+    // An `outside` marker takes no part in its item's flow (issue #71).
+    if display.is_none() || styled.is_outside_marker() {
         return Ok(());
     }
     if display.is_inline_level() {
@@ -805,6 +846,7 @@ struct BlockStack {
     leading: Option<CollapsedMargin>,
     fragments: Fragments,
     flow: MarginFlow,
+    first_baseline: Option<Au>,
 }
 
 impl BlockStack {
@@ -815,6 +857,7 @@ impl BlockStack {
             leading: None,
             fragments: Fragments::new(),
             flow: MarginFlow::CollapsesThrough,
+            first_baseline: None,
         }
     }
 
@@ -848,6 +891,7 @@ impl BlockStack {
         self.leading.get_or_insert(CollapsedMargin::ZERO);
         let vertical = self.cursor.saturating_add(self.pending.resolve());
         let height = flow.height();
+        self.keep_baseline(flow.first_baseline(), vertical);
         self.fragments
             .absorb(flow.into_fragments().translated(Au::ZERO, vertical));
         self.cursor = vertical.saturating_add(height);
@@ -870,6 +914,7 @@ impl BlockStack {
         let height = result.height();
         let flow = result.flow();
         let bottom = result.bottom_margin();
+        self.keep_baseline(result.first_baseline(), vertical);
         self.fragments
             .absorb(result.into_fragments().translated(horizontal, vertical));
         if flow.collapses_through() {
@@ -880,10 +925,17 @@ impl BlockStack {
         self.flow = MarginFlow::Separated;
     }
 
+    /// Keeps the baseline of the first line stacked, from the top of the flow.
+    fn keep_baseline(&mut self, baseline: Option<Au>, vertical: Au) {
+        let placed = baseline.map(|baseline| vertical.saturating_add(baseline));
+        self.first_baseline = self.first_baseline.or(placed);
+    }
+
     fn finish(self) -> ContentFlow {
         let leading = self.leading.unwrap_or(CollapsedMargin::ZERO);
         ContentFlow::new(self.cursor, self.fragments)
             .with_margins(leading, self.pending)
             .with_flow(self.flow)
+            .with_first_baseline(self.first_baseline)
     }
 }

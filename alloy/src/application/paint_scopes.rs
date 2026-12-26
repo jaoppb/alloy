@@ -3,7 +3,7 @@
 //! and an explicit stack, so no nesting depth recurses.
 
 use css::domain::computed::visual::Opacity;
-use css::{StyledNode, StyledTree};
+use css::{SnapshotId, StyledNode, StyledTree};
 use graphics::{DisplayListBuilder, GraphicsError, PxRect};
 
 /// What one node holds open.
@@ -57,13 +57,20 @@ impl<'tree> PaintScopes<'tree> {
         Ok(())
     }
 
-    /// Cuts everything painted from here to the end of the current node.
+    /// Cuts everything painted from here to the end of `node`, which is open
+    /// and holds no clip inside it yet.
     pub fn clip(
         &mut self,
+        node: SnapshotId,
         region: PxRect,
         builder: &mut DisplayListBuilder,
     ) -> Result<(), GraphicsError> {
-        let Some(scope) = self.open.last_mut().filter(|scope| !scope.clip) else {
+        let scope = self
+            .open
+            .iter_mut()
+            .rev()
+            .find(|scope| scope.node.node() == node);
+        let Some(scope) = scope.filter(|scope| !scope.clip) else {
             return Ok(());
         };
         scope.clip = true;

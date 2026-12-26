@@ -38,6 +38,7 @@ mod clip;
 mod image;
 mod layers;
 mod raster;
+mod ring;
 
 use std::sync::Arc;
 
@@ -161,6 +162,12 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
                 color,
                 corner_radius,
             } => self.fill_rect(*rect, *color, *corner_radius),
+            DisplayCommand::StrokeRect {
+                rect,
+                color,
+                corner_radius,
+                width,
+            } => self.stroke_rect(*rect, *color, (*corner_radius, *width)),
             DisplayCommand::DrawText {
                 glyphs,
                 color,
@@ -226,6 +233,27 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
             });
         };
         paint_rect(frame, area, rect, source, radius);
+        Ok(())
+    }
+
+    /// Fills what `rect` covers outside its own inset by `width`.
+    fn stroke_rect(
+        &mut self,
+        rect: Rect,
+        color: Color,
+        (radius, width): (Au, Au),
+    ) -> Result<(), GraphicsError> {
+        let source = color.faded(self.groups.fade());
+        let Some(area) = self.clips.clipped(rect) else {
+            return Ok(());
+        };
+        let Some(frame) = self.frame.as_mut() else {
+            return Err(GraphicsError::FrameOutOfOrder {
+                attempted: FrameOperation::Submit,
+                state: self.state,
+            });
+        };
+        ring::paint_ring(frame, area, (rect, radius), width, source);
         Ok(())
     }
 

@@ -31,6 +31,14 @@ pub(super) struct Placed {
 }
 
 impl Placements {
+    /// The baseline of the first line holding anything but marks.
+    pub(super) fn first_baseline(&self) -> Option<Au> {
+        self.pieces
+            .iter()
+            .find(|placed| !placed.is_mark)
+            .map(|placed| placed.baseline)
+    }
+
     pub(super) fn holds_marks_only(&self) -> bool {
         !self.pieces.is_empty() && self.pieces.iter().all(|placed| placed.is_mark)
     }
