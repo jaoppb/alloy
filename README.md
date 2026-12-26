@@ -1,42 +1,89 @@
 # 🌐 Alloy
 
-> **The infinitely malleable, fully modular web browser.** > Built with a high-performance Rust core and driven by Rhai
-> scripting.
+Alloy is a web browser engine written in Rust, on the way to being a browser you can reshape with
+[Rhai](https://rhai.rs/) scripts.
 
-Alloy is not just another web browser; it is a browser construction kit. By strictly dividing the architecture between
-rigid, memory-safe interfaces (Rust) and flexible, hot-swappable behavioral logic (Rhai), Alloy allows users to rewrite
-how their browser works on the fly, without ever recompiling the core.
+The goal is a **Skeleton and Muscle** design: Rust owns the data structures, memory and I/O (the skeleton), and
+replaceable scripts decide how the browser behaves (the muscle). That is where the project is heading, not what it does
+today. [ADR-0003](docs/adr/0003-skeleton-and-muscle-domain-separation.md) describes the design.
 
-From the network stack down to the UI rendering, every module in Alloy contains smaller, replaceable sub-modules. If you
-don't like how tab management works, write a new script. If you want a completely different rendering pipeline, swap the
-module.
+## 🚧 Status
 
----
+Alloy is pre-1.0 and not ready for everyday browsing.
 
-## ✨ Key Features
+What works today:
 
-- **🦀 Rust Core:** All base interfaces, structs, enums, and heavy computational boundaries are defined in Rust,
-  ensuring memory safety, concurrency, and raw performance.
-- **📜 Rhai Scripted Behavior:** Every piece of logic, routing, UI behavior, and module interaction is handled by
-  [Rhai](https://rhai.rs/) scripts.
-- **🧩 Fractal Modularity:** Modules aren't just top-level plugins. Every system in Alloy is made of smaller,
-  replaceable Rhai modules. Swap out the entire UI, or just swap out the URL bar logic.
-- **🛠️ Ultimate Customization:** Create a minimalist terminal-based browser, a heavy power-user GUI, or a headless
-  scraper, all using the exact same Alloy core.
+- Opening `http` and `https` pages in a native window, following links, and typing an address or a search in the address
+  bar (`Ctrl+L`).
+- Rendering a local HTML file to a PNG, without a window.
+- Parsing HTML and laying out a subset of CSS. The supported cut is listed in the
+  [HTML](core/html/tests/data/MANIFEST.md) and [CSS](core/css/tests/data/MANIFEST.md) manifests.
+- Running a Rhai script that builds or changes a DOM tree.
 
----
+What does not work yet:
 
-## 🏗️ Architecture Overview
+- No JavaScript: scripts in web pages do not run.
+- Rendering is on the CPU only. Vulkan and OpenGL backends are planned
+  ([ADR-0009](docs/adr/0009-vulkan-rendering-with-opengl-fallback.md)).
+- The browser's own behaviour is not scripted yet: the interface, keyboard shortcuts and page loading are written in
+  Rust. A scripted UI is planned.
+- All text is drawn at one size and in one face ([#57](https://github.com/jaoppb/alloy/issues/57)).
+- Pages do not scroll ([#371](https://github.com/jaoppb/alloy/issues/371)).
 
-Alloy uses a **Skeleton and Muscle** architectural pattern:
+## 🚀 Quick start
 
-1. **The Skeleton (Rust):** Defines the strict contracts. It provides the `structs` that hold state, the `enums` that
-   define events, and the `traits` that modules must implement. It also handles the heavy lifting (e.g., interfacing
-   with the GPU or OS-level network sockets).
-2. **The Muscle (Rhai):** Hooks into the Rust interfaces. When a network request is made, a Rust event fires, but a Rhai
-   script decides _what to do_ with that event.
+Linux and Apple Silicon macOS are supported; on Windows, work inside WSL2. Intel Macs are not supported
+([ADR-0029](docs/adr/0029-nix-flake-as-the-required-development-environment.md)).
 
----
+You need [Nix](https://nixos.org/download) with flakes enabled (`experimental-features = nix-command flakes`). The flake
+provides the Rust toolchain, the tools and the native libraries.
+
+```bash
+git clone https://github.com/jaoppb/alloy.git
+cd alloy
+nix develop   # enters the development shell; every command below runs inside it
+just setup    # installs the git hooks (only needed to contribute)
+```
+
+### Run
+
+Open a page in a window:
+
+```bash
+just run https://example.com
+```
+
+Render an HTML file to a PNG:
+
+```bash
+just run render web-tests/showcase/article-page.html -o target/article.png
+```
+
+This reads only the file itself: styles in `<style>` and `style=` apply, but linked stylesheets and images are not
+loaded.
+
+Run a script against a DOM tree and print the resulting HTML:
+
+```bash
+just run --script scripts/hello_dom.rhai
+```
+
+`just run --help` lists the options.
+
+### Test
+
+```bash
+just test   # the workspace tests
+just gate   # the full local quality gate: formatting, lints, tests, audits and coverage
+```
+
+## 📚 Documentation
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): development setup and workflow.
+- [docs/](docs/README.md): architecture, requirements and reports.
+- [Architecture decision records](docs/adr/README.md): why it is built this way.
+- [Roadmap](docs/reports/ROADMAP-IMPLEMENTACAO-V1.md) (in Portuguese) and
+  [milestones](https://github.com/jaoppb/alloy/milestones): what is planned.
 
 ## 📄 License
 
