@@ -423,3 +423,21 @@ A replacement resolver has to do the same.
 `LayoutBox` of zero width and height on each run it belongs to, at the top of the line it sits on. It takes no room,
 breaks no line, adds no height and leaves margin collapsing as it was. A replacement layout adapter has to report the
 same, and a consumer that counts boxes sees more of them.
+
+### `30 → 31` — Issue #56: layout places the glyphs, line height and spacing
+
+**Not additive** (ADR-0030).
+
+- **`TextMeasurer::measure` answers `ShapedText`**: runs, each with a `FontId`, the face's ascent, descent and line gap,
+  and its glyphs with their natural advance and source bytes. Empty text answers one run with no glyphs. `TextMetrics`
+  is gone. `ComputedText` carries the family list, weight and style beside the size, and no spacing.
+- **`FragmentText` carries the placed glyphs** (`PlacedRun`: a `FontId` and a `GlyphRun` relative to the fragment's
+  content origin, on the baseline). A painter translates and draws them.
+- **Line boxes follow CSS 2.1 §10.8**: a strut on every line, half-leading, `normal` as ascent + descent + line gap, and
+  a negative `line-height` refused. A fragment is ascent + descent tall whatever the `line-height`. Lines holding an
+  atomic inline sit it on the baseline with the strut's descent below.
+- **`letter-spacing`, `word-spacing` and justification** are in the glyph positions. U+00A0 never collapses, is never
+  trimmed and offers no break; of spaces that meet the first is kept; and no line breaks between two elements of one
+  word.
+
+A replacement measurer answers glyphs; a replacement layout adapter places them.

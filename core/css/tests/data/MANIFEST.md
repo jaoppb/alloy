@@ -52,7 +52,7 @@ declaration naming anything else is dropped on its own, with a note, leaving the
 | `height`                     | B4    | `Sizing::Auto` or a `Length`; a `%` against an indefinite container computes to auto                                                                                                       |
 | `box-sizing`                 | B4    | `content-box` (initial) / `border-box` (CSS Box Sizing L3 §5)                                                                                                                              |
 | `text-align`                 | B4    | inherited; `left` (initial) / `right` / `center` / `justify`                                                                                                                               |
-| `white-space`                | B4    | not inherited; `normal` (initial) / `pre` / `nowrap`                                                                                                                                       |
+| `white-space`                | B4    | inherited; `normal` (initial) / `pre` / `nowrap`                                                                                                                                       |
 | `border-top-width`           | B4    | longhand; overwrites only its own side                                                                                                                                                     |
 | `border-right-width`         | B4    | longhand                                                                                                                                                                                   |
 | `border-bottom-width`        | B4    | longhand                                                                                                                                                                                   |
@@ -224,8 +224,10 @@ kept inline-level unless `display: none`) ends its line, and holds a strut-high 
 | gap                                                                                                                                                                   | behaviour instead                                                                                                                                                                | tracked for |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
 | an inline box's own `margin`, `border` and `padding` (CSS 2.1 §10.3.1, §10.6.1)                                                                                       | an inline box's fragments are the bounds of its content; its edges are not laid out                                                                                              | v0.7        |
-| `text-align: justify` spacing in paint                                                                                                                                | layout widens a justified line's gaps, but a text fragment carries its text at natural spacing, so paint draws the words bunched at the line start inside the justified fragment | v0.7        |
 | a `<br>` that is a flex item (WHATWG HTML §15.3.4)                                                                                                                    | blockified like any empty inline: an empty item, no break                                                                                                                        | v0.7        |
+| grapheme clusters for `letter-spacing` (UAX #29) | a letter keeps only the combining marks of the general blocks, joiners, variation selectors and emoji modifiers; other scripts' marks are spaced as letters | #56 |
+| line breaking beyond spaces and hyphens (UAX #14) | a word, also one split across elements, breaks only after a hyphen | #56 |
+| the face's own size | layout measures at what the measurer says and paint draws the face it names; the real `font-size` is not rendered yet | #57 |
 
 ### Font simplifications (fonts increment)
 
@@ -383,11 +385,8 @@ through the mapping of the logical properties only.
 | `background-position` | no background image is fetched or painted |  |
 | `background-size` | no background image is fetched or painted |  |
 | `background-repeat` | no background image is fetched or painted |  |
-| `line-height` | line boxes take the measured text height | #56 |
 | `font-weight` | text is measured and painted without it |  |
 | `font-style` | text is measured and painted without it |  |
-| `letter-spacing` | text is measured and painted without it |  |
-| `word-spacing` | text is measured and painted without it |  |
 | `text-decoration` | text is measured and painted without it |  |
 | `text-decoration-line` | text is measured and painted without it |  |
 | `text-decoration-color` | text is measured and painted without it |  |
