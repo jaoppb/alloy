@@ -5,6 +5,7 @@ pub mod browser_services;
 mod button_press;
 pub mod clipboard_access;
 pub mod compositor;
+mod decoration;
 pub mod effects;
 pub mod event_loop;
 pub mod fetch_channel;

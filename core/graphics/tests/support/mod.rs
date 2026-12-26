@@ -129,6 +129,9 @@ pub struct Named {
     pub advance: u16,
     pub characters: &'static [char],
     pub weight_axis: Option<(u16, u16)>,
+    /// Underline position and thickness, then strike-out position and
+    /// thickness, in font units as `post` and `OS/2` count them.
+    pub lines: Option<[i16; 4]>,
 }
 
 impl Named {
@@ -142,6 +145,7 @@ impl Named {
             advance,
             characters: &['a'],
             weight_axis: None,
+            lines: None,
         }
     }
 
@@ -149,7 +153,17 @@ impl Named {
         let mut tables = tables(&[500], self.advance);
         tables.push((b"cmap", cmap(self.characters)));
         tables.push((b"name", name(self.family)));
-        tables.push((b"OS/2", os2(self)));
+        let mut metrics = os2(self);
+        if let Some([position, thickness, strike_position, strike_thickness]) = self.lines {
+            let mut post = vec![0_u8; 32];
+            put(&mut post, 0, &0x0003_0000_u32.to_be_bytes());
+            put(&mut post, 8, &position.to_be_bytes());
+            put(&mut post, 10, &thickness.to_be_bytes());
+            tables.push((b"post", post));
+            put(&mut metrics, 26, &strike_thickness.to_be_bytes());
+            put(&mut metrics, 28, &strike_position.to_be_bytes());
+        }
+        tables.push((b"OS/2", metrics));
         if let Some(axis) = self.weight_axis {
             tables.push((b"fvar", fvar(axis)));
         }
