@@ -19,6 +19,7 @@ port also has a **seam PRD** naming the variation model and threat model (ADR-00
 | [PRD-008](PRD-008-html-tokenizer-and-tree-sink-ports.md)        | HTML Tokenizer and Tree Sink Ports         | Accepted | v0.5   |
 | [PRD-009](PRD-009-network-transport-and-request-policy-port.md) | HTTP Transport and Request-Policy Port     | Accepted | v0.5   |
 | [PRD-010](PRD-010-window-system-and-presenter-port.md)          | Window System and Presenter Port           | Accepted | v0.5   |
+| [PRD-012](PRD-012-clipboard-port.md)                            | Clipboard Port                             | Accepted | v0.7   |
 
 ---
 

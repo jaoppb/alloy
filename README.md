@@ -17,6 +17,7 @@ What works today:
   bar (`Ctrl+L`).
 - Scrolling with the wheel, touchpad or keyboard, going back and forward (`Alt+Left`/`Alt+Right`, `Cmd+[`/`Cmd+]` on
   macOS, or the mouse buttons) and reloading (`F5` or `Ctrl+R`, `Cmd+R` on macOS).
+- Pasting, copying, cutting and selecting all in the address bar (`Ctrl+V`, `C`, `X`, `A`; `Cmd` on macOS).
 - Rendering a local HTML file to a PNG, without a window.
 - Parsing HTML and laying out a subset of CSS. The supported cut is listed in the
   [HTML](core/html/tests/data/MANIFEST.md) and [CSS](core/css/tests/data/MANIFEST.md) manifests.
