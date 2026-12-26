@@ -73,7 +73,7 @@ fn shown<B: RenderBackend>(
         .find(|&id| snapshot.node(id).and_then(css::NodeRef::tag_str) == Some("img"));
     if let Some(image) = image {
         let navigation = app.browsing.current_navigation();
-        let payload = FetchPayload::Image(image_id_of(image), Ok(pixel()));
+        let payload = FetchPayload::Image(image_id_of(image), Ok(pixel().into()));
         deliver(app, FetchResult::new(navigation, payload));
         while let Some(result) = app.next_ready_fetch() {
             app.complete_fetch(result);
@@ -377,7 +377,7 @@ fn a_section_address_lands_on_its_target_also_after_a_late_image() {
         .unwrap();
     let navigation = app.browsing.current_navigation();
     let tall = Framebuffer::filled(SurfaceSize::new(5, 300).unwrap(), Color::BLACK).unwrap();
-    let payload = FetchPayload::Image(image_id_of(image), Ok(tall));
+    let payload = FetchPayload::Image(image_id_of(image), Ok(tall.into()));
     deliver(&app, FetchResult::new(navigation, payload));
     pump(&mut system, &mut presenter, &mut app);
 

@@ -6,11 +6,11 @@
 
 use css::MediaQuery;
 use dom::DomTree;
-use graphics::{Framebuffer, ImageId};
+use graphics::ImageId;
 use network::Url;
 use region::ContextId;
 
-use crate::domain::{DocumentRequest, NavigationId, SubresourceRequest};
+use crate::domain::{DecodedPicture, DocumentRequest, NavigationId, SubresourceRequest};
 
 /// Something for an executor to fetch.
 #[derive(Clone, Debug, PartialEq)]
@@ -93,7 +93,7 @@ pub enum FetchPayload {
     /// A stylesheet's text, with the media it was linked for.
     Stylesheet(MediaQuery, Result<String, FetchFailure>),
     /// An image's decoded pixels, for the node `ImageId` names.
-    Image(ImageId, Result<Framebuffer, FetchFailure>),
+    Image(ImageId, Result<DecodedPicture, FetchFailure>),
 }
 
 /// A finished fetch, stamped with the navigation it was started for.

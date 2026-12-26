@@ -6,8 +6,7 @@
 //! before opening a socket (`PRD-009` §3.3), so a denial costs no connection. Runs wherever the executor runs it — a worker thread in
 //! production, the caller's own thread in a deterministic test.
 
-use browser::{FetchPayload, FetchRequest, SubresourceRequest};
-use graphics::Framebuffer;
+use browser::{DecodedPicture, FetchPayload, FetchRequest, SubresourceRequest};
 use network::{HttpRequest, HttpResponse, HttpTransport, RequestPolicy, StatusCode, Url};
 
 use crate::application::ports::ImageDecoder;
@@ -43,8 +42,8 @@ impl<T: HttpTransport, P: RequestPolicy, D: ImageDecoder> HttpFetcher<T, P, D> {
                 FetchPayload::Stylesheet(stylesheet.media().clone(), text.map_err(Into::into))
             }
             FetchRequest::Subresource(SubresourceRequest::Image(image)) => {
-                let frame = self.fetch_image(image.url());
-                FetchPayload::Image(image.id(), frame.map_err(Into::into))
+                let picture = self.fetch_image(image.url());
+                FetchPayload::Image(image.id(), picture.map_err(Into::into))
             }
         }
     }
@@ -78,9 +77,11 @@ impl<T: HttpTransport, P: RequestPolicy, D: ImageDecoder> HttpFetcher<T, P, D> {
         Ok(body)
     }
 
-    fn fetch_image(&self, url: &Url) -> Result<Framebuffer, AlloyError> {
+    /// Decodes and hashes the picture here, on the fetch worker (#480).
+    fn fetch_image(&self, url: &Url) -> Result<DecodedPicture, AlloyError> {
         let response = self.send(&HttpRequest::get(url.clone()))?;
-        self.decoder.decode(response.body().as_bytes())
+        let frame = self.decoder.decode(response.body().as_bytes())?;
+        Ok(frame.into())
     }
 }
 

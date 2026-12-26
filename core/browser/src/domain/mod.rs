@@ -14,6 +14,8 @@ mod regions;
 mod scroll;
 mod section_targets;
 mod shared_frames;
+
+pub use shared_frames::DecodedPicture;
 mod stats;
 mod subresource;
 mod title;

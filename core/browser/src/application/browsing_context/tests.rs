@@ -67,7 +67,7 @@ fn pixel() -> Framebuffer {
 fn image_result(navigation: NavigationId, id: u32) -> FetchResult {
     FetchResult::new(
         navigation,
-        FetchPayload::Image(ImageId::new(id), Ok(pixel())),
+        FetchPayload::Image(ImageId::new(id), Ok(pixel().into())),
     )
 }
 
@@ -600,7 +600,7 @@ fn an_image_over_the_pages_budget_is_marked_failed_and_the_page_laid_out_again()
         let mut pixels = vec![0; 4096 * 4096 * 4];
         pixels[..4].copy_from_slice(&id.to_le_bytes());
         let frame = Framebuffer::from_rgba8(size, pixels).unwrap();
-        let payload = FetchPayload::Image(ImageId::new(id), Ok(frame));
+        let payload = FetchPayload::Image(ImageId::new(id), Ok(frame.into()));
         context.complete(FetchResult::new(navigation, payload))
     };
     for id in 0..4 {

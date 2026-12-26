@@ -59,7 +59,7 @@ fn fifty_image_arrivals_in_one_pump_coalesce_to_one_relayout() {
     let mut presenter = RecordingPresenter::new();
     let mut app = loaded_app(attributes.initial_size());
     for index in 0..50u32 {
-        let image = FetchPayload::Image(ImageId::new(index), Ok(placeholder_framebuffer()));
+        let image = FetchPayload::Image(ImageId::new(index), Ok(placeholder_framebuffer().into()));
         let navigation = app.browsing.current_navigation();
         deliver(&app, FetchResult::new(navigation, image));
     }
