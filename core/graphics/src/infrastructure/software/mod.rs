@@ -28,17 +28,15 @@
 //!
 //! [`SyntheticFontProvider`]: crate::infrastructure::font::SyntheticFontProvider
 //!
-//! ## Documented simplification: opacity is attenuation, not a layer
+//! ## Opacity is a group (#55)
 //!
-//! A correct `PushOpacity` renders its contents into a separate buffer and
-//! composites that buffer once. This backend instead multiplies each source
-//! alpha by the accumulated opacity. The two agree whenever the contents of a
-//! layer do not overlap each other, which is every case v0.3 produces — block
-//! layout emits disjoint boxes. Where they disagree is overlapping content
-//! inside one layer, and that is `F9`'s problem to raise, not something to
-//! pretend is solved.
+//! A `PushOpacity` scope with two or more draws is composited as one group, so
+//! overlapping content inside it does not show through itself. A scope with one
+//! draw, or one that does not fit the [`LayerBudget`], fades its draws instead.
 
+mod clip;
 mod image;
+mod layers;
 mod raster;
 
 use std::sync::Arc;
@@ -58,6 +56,10 @@ use crate::domain::unit::{AU_PER_PX, Au};
 use crate::infrastructure::font::SyntheticFontProvider;
 use crate::infrastructure::image::EmptyImageProvider;
 
+use clip::ClipStack;
+pub use layers::LayerBudget;
+use layers::{GroupPlan, OpacityGroups};
+
 /// The colour a frame starts as: opaque white, the default canvas of a page.
 const CANVAS: Color = Color::WHITE;
 
@@ -66,8 +68,8 @@ const CANVAS: Color = Color::WHITE;
 pub struct SoftwareCpuBackend<F: FontProvider = SyntheticFontProvider> {
     state: FrameState,
     frame: Option<Framebuffer>,
-    clips: Vec<Rect>,
-    opacities: Vec<Opacity>,
+    clips: ClipStack,
+    groups: OpacityGroups,
     fonts: Arc<F>,
     images: Arc<dyn ImageProvider>,
 }
@@ -82,7 +84,7 @@ impl<F: FontProvider> core::fmt::Debug for SoftwareCpuBackend<F> {
             .field("state", &self.state)
             .field("frame", &self.frame)
             .field("clips", &self.clips)
-            .field("opacities", &self.opacities)
+            .field("groups", &self.groups)
             .finish_non_exhaustive()
     }
 }
@@ -120,10 +122,30 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
         Self {
             state: FrameState::Idle,
             frame: None,
-            clips: Vec::new(),
-            opacities: Vec::new(),
+            clips: ClipStack::default(),
+            groups: OpacityGroups::new(LayerBudget::default()),
             fonts,
             images,
+        }
+    }
+
+    /// The same backend, saving at most `budget` bytes for opacity groups.
+    #[must_use]
+    pub const fn with_layer_budget(mut self, budget: LayerBudget) -> Self {
+        self.groups.set_budget(budget);
+        self
+    }
+
+    /// Opens an opacity scope as `plan` says to composite it.
+    fn push_opacity(&mut self, plan: GroupPlan, opacity: Opacity) {
+        if let Some(frame) = self.frame.as_ref() {
+            self.groups.push(frame, plan, opacity);
+        }
+    }
+
+    fn pop_opacity(&mut self) {
+        if let Some(frame) = self.frame.as_mut() {
+            self.groups.pop(frame);
         }
     }
 
@@ -153,12 +175,8 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
                 self.clips.pop();
                 Ok(())
             }
-            DisplayCommand::PushOpacity { opacity } => {
-                self.opacities.push(*opacity);
-                Ok(())
-            }
             DisplayCommand::PopOpacity => {
-                self.opacities.pop();
+                self.pop_opacity();
                 Ok(())
             }
             other => Err(GraphicsError::Unsupported {
@@ -176,8 +194,8 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
         destination: Rect,
     ) -> Result<(), GraphicsError> {
         let image_buf = self.images.get(image)?;
-        let opacity = self.accumulated_opacity();
-        let Some(area) = self.clipped(destination) else {
+        let opacity = self.groups.fade();
+        let Some(area) = self.clips.clipped(destination) else {
             return Ok(());
         };
         let Some(frame) = self.frame.as_mut() else {
@@ -192,8 +210,8 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
 
     /// Fills `rect` with `color`, clipped and attenuated by the current state.
     fn fill_rect(&mut self, rect: Rect, color: Color, radius: Au) -> Result<(), GraphicsError> {
-        let source = color.faded(self.accumulated_opacity());
-        let Some(area) = self.clipped(rect) else {
+        let source = color.faded(self.groups.fade());
+        let Some(area) = self.clips.clipped(rect) else {
             return Ok(());
         };
         let Some(frame) = self.frame.as_mut() else {
@@ -235,7 +253,10 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
             return Ok(false);
         };
         let origin = pen.translated(bounds.min_x(), bounds.min_y());
-        Ok(self.clipped(Rect::new(origin, bounds.size())).is_some())
+        Ok(self
+            .clips
+            .clipped(Rect::new(origin, bounds.size()))
+            .is_some())
     }
 
     /// Blits one already-rasterized glyph at `pen` (its baseline position),
@@ -251,8 +272,8 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
         let Some(bounds) = glyph_bounds(origin, bitmap) else {
             return Ok(());
         };
-        let source = color.faded(self.accumulated_opacity());
-        let Some(area) = self.clipped(bounds) else {
+        let source = color.faded(self.groups.fade());
+        let Some(area) = self.clips.clipped(bounds) else {
             return Ok(());
         };
         let Some(frame) = self.frame.as_mut() else {
@@ -261,22 +282,8 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
                 state: self.state,
             });
         };
-        paint_glyph(frame, area, origin, bitmap, source);
+        paint_glyph(frame, &self.clips, area, origin, bitmap, source);
         Ok(())
-    }
-
-    /// `rect` narrowed by every clip in force, or `None` when nothing survives.
-    fn clipped(&self, rect: Rect) -> Option<Rect> {
-        self.clips
-            .iter()
-            .try_fold(rect, |narrowed, clip| narrowed.intersection(*clip))
-    }
-
-    /// The product of every open opacity layer.
-    fn accumulated_opacity(&self) -> Opacity {
-        self.opacities
-            .iter()
-            .fold(Opacity::OPAQUE, |carried, layer| compose(carried, *layer))
     }
 
     /// Refuses `attempted` unless the backend is in `required`.
@@ -293,19 +300,6 @@ impl<F: FontProvider> SoftwareCpuBackend<F> {
             state: self.state,
         })
     }
-}
-
-/// The rounded 8-bit product of two opacities.
-///
-/// `(a * b + 127) / 255`, the same rounding rule `Color::faded` uses, so nesting
-/// two 50% layers lands where multiplying two 50% colours does.
-fn compose(first: Opacity, second: Opacity) -> Opacity {
-    let product = u32::from(first.level())
-        .saturating_mul(u32::from(second.level()))
-        .saturating_add(127)
-        .checked_div(u32::from(u8::MAX))
-        .unwrap_or(0);
-    Opacity::from_level(u8::try_from(product).unwrap_or(u8::MAX))
 }
 
 /// The whole surface as a rectangle, for clipping a fill to the buffer.
@@ -383,11 +377,12 @@ fn pixel_index(value: Au) -> i64 {
     i64::from(value.raw()).div_euclid(i64::from(AU_PER_PX))
 }
 
-/// Blits `bitmap`'s coverage into `frame`, clipped to `area`, tinted by
-/// `source`. `origin` is `bitmap`'s unclipped top-left corner, needed to map a
+/// Blits `bitmap`'s coverage into `frame`, over the pixels of `area`, tinted by
+/// `source` and cut by `clips` at their exact edges. `origin` is `bitmap`'s unclipped top-left corner, needed to map a
 /// destination pixel back to a bitmap cell.
 fn paint_glyph(
     frame: &mut Framebuffer,
+    clips: &ClipStack,
     area: Rect,
     origin: Point,
     bitmap: &GlyphBitmap,
@@ -400,14 +395,14 @@ fn paint_glyph(
     let origin_row = pixel_index(origin.vertical());
     for row in first_row..last_row {
         for column in first_column..last_column {
+            let clipped = clips.coverage(column, row);
             paint_glyph_pixel(
                 frame,
-                origin_column,
-                origin_row,
+                clipped,
+                (origin_column, origin_row),
                 bitmap,
                 source,
-                column,
-                row,
+                (column, row),
             );
         }
     }
@@ -417,12 +412,11 @@ fn paint_glyph(
 /// it is covered.
 fn paint_glyph_pixel(
     frame: &mut Framebuffer,
-    origin_column: i64,
-    origin_row: i64,
+    clipped: u32,
+    (origin_column, origin_row): (i64, i64),
     bitmap: &GlyphBitmap,
     source: Color,
-    column: u32,
-    row: u32,
+    (column, row): (u32, u32),
 ) {
     let Some(cell_column) = bitmap_cell(column, origin_column) else {
         return;
@@ -434,7 +428,7 @@ fn paint_glyph_pixel(
     if coverage_byte == 0 {
         return;
     }
-    let coverage = scale_byte_to_full(coverage_byte);
+    let coverage = scale_by_full(scale_byte_to_full(coverage_byte), clipped);
     let Some(destination) = frame.pixel(column, row) else {
         return;
     };
@@ -486,7 +480,7 @@ impl<F: FontProvider> RenderBackend for SoftwareCpuBackend<F> {
             },
         )?);
         self.clips.clear();
-        self.opacities.clear();
+        self.groups.clear();
         if let Some(bounds) = surface_bounds(size) {
             self.clips.push(bounds);
         }
@@ -496,8 +490,14 @@ impl<F: FontProvider> RenderBackend for SoftwareCpuBackend<F> {
 
     fn submit(&mut self, list: &DisplayList) -> Result<(), GraphicsError> {
         self.require(FrameOperation::Submit, FrameState::Recording)?;
+        let mut plans = layers::plan_groups(list, &self.clips, self.fonts.as_ref())?.into_iter();
         for command in list {
-            self.draw(command)?;
+            let DisplayCommand::PushOpacity { opacity } = command else {
+                self.draw(command)?;
+                continue;
+            };
+            let plan = plans.next().unwrap_or(GroupPlan::Fade);
+            self.push_opacity(plan, *opacity);
         }
         Ok(())
     }

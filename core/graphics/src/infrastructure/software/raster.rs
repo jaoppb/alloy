@@ -19,7 +19,7 @@
 //! A page rendered to a PNG is exactly this case; a transparent canvas would
 //! need the general form, and is not something v0.3 offers.
 
-use crate::domain::color::Color;
+use crate::domain::color::{Color, Opacity};
 use crate::domain::geometry::Rect;
 use crate::domain::unit::{AU_PER_PX, Au};
 
@@ -80,6 +80,18 @@ pub(super) fn blend_over(destination: Color, source: Color, coverage: u32) -> Co
         mix(destination.red(), source.red(), alpha),
         mix(destination.green(), source.green(), alpha),
         mix(destination.blue(), source.blue(), alpha),
+        u8::MAX,
+    )
+}
+
+/// A group's `drawn` pixel mixed with what lay `under` it, at the group's
+/// `opacity`. Both are on the opaque canvas.
+pub(super) fn composite_layer(under: Color, drawn: Color, opacity: Opacity) -> Color {
+    let alpha = u32::from(opacity.level());
+    Color::rgba(
+        mix(under.red(), drawn.red(), alpha),
+        mix(under.green(), drawn.green(), alpha),
+        mix(under.blue(), drawn.blue(), alpha),
         u8::MAX,
     )
 }

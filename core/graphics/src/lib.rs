@@ -61,7 +61,8 @@ pub mod infrastructure;
 ///   current document's images (`PRD-005` §6).
 /// - `5`: #436 — [`FontProvider::glyph_bounds`], so a backend can skip hidden
 ///   glyphs before rasterizing them (`PRD-005` §6).
-pub const PORT_SCHEMA_VERSION: u32 = 5;
+/// - `6`: #55 — an opacity scope composites as a group on the software backend (`PRD-005` §6).
+pub const PORT_SCHEMA_VERSION: u32 = 6;
 
 pub use application::conformance;
 pub use application::{DisplayListBuilder, FontProvider, ImageProvider, PxRect, RenderBackend};
@@ -89,5 +90,5 @@ pub use infrastructure::font::{
 pub use infrastructure::image::{EmptyImageProvider, InMemoryImageProvider};
 pub use infrastructure::png_decode::{PngDecodeError, decode_png};
 #[cfg(feature = "software-backend")]
-pub use infrastructure::software::SoftwareCpuBackend;
+pub use infrastructure::software::{LayerBudget, SoftwareCpuBackend};
 pub use infrastructure::{golden, image, png, png_decode};
