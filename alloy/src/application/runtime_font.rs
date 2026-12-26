@@ -50,6 +50,19 @@ impl FontProvider for RuntimeFontProvider {
         }
     }
 
+    fn rasterize_within(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+        area: Rect,
+    ) -> Result<GlyphBitmap, GraphicsError> {
+        match self {
+            Self::System(provider) => provider.rasterize_within(font, glyph, size, area),
+            Self::Synthetic(provider) => provider.rasterize_within(font, glyph, size, area),
+        }
+    }
+
     fn glyph_bounds(
         &self,
         font: FontId,

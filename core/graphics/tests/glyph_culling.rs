@@ -53,6 +53,16 @@ impl Counting {
 }
 
 impl FontProvider for Counting {
+    fn rasterize_within(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+        area: Rect,
+    ) -> Result<GlyphBitmap, GraphicsError> {
+        self.inner.rasterize_within(font, glyph, size, area)
+    }
+
     fn rasterize(
         &self,
         font: FontId,
@@ -242,6 +252,16 @@ fn bounds_of_an_unregistered_font_are_refused() {
 struct WrongBounds(Option<Rect>);
 
 impl FontProvider for WrongBounds {
+    fn rasterize_within(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+        area: Rect,
+    ) -> Result<GlyphBitmap, GraphicsError> {
+        SyntheticFontProvider::new().rasterize_within(font, glyph, size, area)
+    }
+
     fn rasterize(
         &self,
         font: FontId,

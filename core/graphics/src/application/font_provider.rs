@@ -40,6 +40,22 @@ pub trait FontProvider: Send + Sync {
         size: FontSize,
     ) -> Result<GlyphBitmap, GraphicsError>;
 
+    /// The part of [`Self::rasterize`]'s mask that meets `area`, a rectangle
+    /// relative to the pen: a mask of its own, sampled at the same points, so
+    /// its pixels are those of the whole mask. It may reach a pixel past
+    /// `area` on each side, and is [`GlyphBitmap::empty`] when they do not
+    /// meet.
+    ///
+    /// A backend uses it for a letter too large to fill whole (#57); nothing
+    /// is cached.
+    fn rasterize_within(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+        area: Rect,
+    ) -> Result<GlyphBitmap, GraphicsError>;
+
     /// The rectangle the bitmap [`Self::rasterize`] returns for `glyph` would
     /// cover, relative to the pen: its origin is the bitmap's bearing, its size
     /// the bitmap's whole-pixel dimensions. `None` when there is nothing to

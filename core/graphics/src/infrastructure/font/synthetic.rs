@@ -13,6 +13,7 @@ use crate::domain::error::GraphicsError;
 use crate::domain::font::{FaceMetrics, FontId, FontSize, GlyphBitmap, GlyphId};
 use crate::domain::geometry::{Point, Rect, Size};
 use crate::domain::unit::{AU_PER_PX, Au};
+use crate::infrastructure::font::window::CellWindow;
 
 /// Numerator / denominator of the fixed glyph block width (`0.6`) — matches
 /// `core/css`'s `MonospaceMetrics` advance fraction.
@@ -60,13 +61,31 @@ impl FontProvider for SyntheticFontProvider {
         let Some(block) = block(size.au(), glyph) else {
             return Ok(GlyphBitmap::empty());
         };
-        let cell_count = usize::try_from(block.width)
-            .ok()
-            .zip(usize::try_from(block.height).ok())
-            .and_then(|(width, height)| width.checked_mul(height))
-            .unwrap_or(0);
-        let coverage = vec![u8::MAX; cell_count];
-        GlyphBitmap::new(block.width, block.height, coverage, block.bearing)
+        let window = CellWindow::whole(block.width, block.height);
+        block
+            .fill(window)
+            .ok_or(GraphicsError::FontUnavailable { font })
+    }
+
+    fn rasterize_within(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+        area: Rect,
+    ) -> Result<GlyphBitmap, GraphicsError> {
+        Self::known(font)?;
+        let Some(block) = block(size.au(), glyph) else {
+            return Ok(GlyphBitmap::empty());
+        };
+        let Some(window) = block
+            .bounds()
+            .and_then(|bounds| CellWindow::meeting(bounds, area))
+        else {
+            return Ok(GlyphBitmap::empty());
+        };
+        block
+            .fill(window)
             .ok_or(GraphicsError::FontUnavailable { font })
     }
 
@@ -117,6 +136,20 @@ struct Block {
 }
 
 impl Block {
+    /// The solid mask of the cells of `window`.
+    fn fill(self, window: CellWindow) -> Option<GlyphBitmap> {
+        let cell_count = usize::try_from(window.columns)
+            .ok()?
+            .checked_mul(usize::try_from(window.rows).ok()?)?;
+        let coverage = vec![u8::MAX; cell_count];
+        GlyphBitmap::new(
+            window.columns,
+            window.rows,
+            coverage,
+            window.bearing(self.bearing),
+        )
+    }
+
     fn bounds(self) -> Option<Rect> {
         let width = Au::from_surface_length(self.width)?;
         let height = Au::from_surface_length(self.height)?;

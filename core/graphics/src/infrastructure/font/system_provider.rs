@@ -69,6 +69,16 @@ impl FontProvider for SystemFontProvider {
         self.inner.rasterize(font, glyph, size)
     }
 
+    fn rasterize_within(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: FontSize,
+        area: Rect,
+    ) -> Result<GlyphBitmap, GraphicsError> {
+        self.inner.rasterize_within(font, glyph, size, area)
+    }
+
     fn glyph_bounds(
         &self,
         font: FontId,

@@ -6,6 +6,7 @@ mod index;
 pub mod synthetic;
 pub mod system_provider;
 pub mod ttf_provider;
+mod window;
 
 pub use catalog::{FontCatalog, GenericFamily};
 pub use synthetic::SyntheticFontProvider;
