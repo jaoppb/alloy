@@ -80,17 +80,58 @@ fn down_triangle(
     Ok(())
 }
 
-/// `(start, thickness, length)` of each slice, one pixel thick, across a
-/// triangle as tall as its `base`: longest in the middle of it.
+/// The most slices a triangle is made of. A font size has no limit, and the
+/// list of commands must not grow with it.
+const MOST_SLICES: u16 = 256;
+
+/// `(start, thickness, length)` of each slice across a triangle as tall as its
+/// `base`: longest in the middle of it. A slice is one pixel thick, or as many
+/// whole pixels as keep them within [`MOST_SLICES`].
 fn slices(base: f32) -> impl Iterator<Item = (f32, f32, f32)> {
     let half = base / 2.0;
-    (0_u16..)
-        .map(f32::from)
+    let step = (base / f32::from(MOST_SLICES)).ceil().max(1.0);
+    (0..MOST_SLICES)
+        .map(move |index| f32::from(index) * step)
         .take_while(move |&start| start < base)
         .map(move |start| {
-            let thickness = (base - start).min(1.0);
+            let thickness = (base - start).min(step);
             let middle = start + thickness / 2.0;
             let reach = 1.0 - ((middle - half) / half).abs();
             (start, thickness, base * reach)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::float_cmp)]
+
+    use super::{MOST_SLICES, slices};
+
+    #[test]
+    fn a_triangle_of_any_size_is_a_bounded_number_of_slices_covering_it() {
+        for base in [
+            0.5_f32,
+            8.0,
+            256.0,
+            257.0,
+            65_536.0,
+            100_000.0,
+            33_554_432.0,
+        ] {
+            let cut: Vec<_> = slices(base).collect();
+            let covered: f32 = cut.iter().map(|&(_, thickness, _)| thickness).sum();
+
+            assert!(
+                cut.len() <= usize::from(MOST_SLICES),
+                "{base}: {}",
+                cut.len()
+            );
+            assert_eq!(covered, base, "{base}");
+        }
+    }
+
+    #[test]
+    fn a_small_triangle_has_one_slice_for_each_pixel() {
+        assert_eq!(slices(8.0).count(), 8);
+    }
 }
