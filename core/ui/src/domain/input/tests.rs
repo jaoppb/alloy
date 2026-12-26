@@ -193,7 +193,7 @@ fn positional_chords_bind_the_key_at_a_position() {
 
 #[test]
 fn the_default_keymap_is_built_from_valid_binding_text() {
-    let defaults = [
+    let focus = [
         "ctrl+l",
         "super+l",
         "alt+d",
@@ -201,7 +201,23 @@ fn the_default_keymap_is_built_from_valid_binding_text() {
         "super+code:l",
         "alt+code:d",
     ]
-    .map(|chord| KeymapBinding::new(chord, "focus_omnibox"));
+    .map(|chord| (chord, "focus_omnibox"));
+    let scroll = [
+        ("arrowup", "scroll_up"),
+        ("arrowdown", "scroll_down"),
+        ("arrowleft", "scroll_left"),
+        ("arrowright", "scroll_right"),
+        ("pageup", "scroll_page_up"),
+        ("pagedown", "scroll_page_down"),
+        ("shift+space", "scroll_page_up"),
+        ("space", "scroll_page_down"),
+        ("home", "scroll_to_top"),
+        ("end", "scroll_to_bottom"),
+    ];
+    let defaults = focus
+        .into_iter()
+        .chain(scroll)
+        .map(|(chord, action)| KeymapBinding::new(chord, action));
     let (keymap, rejected) = Keymap::from_bindings(defaults);
     assert!(rejected.is_empty());
     assert_eq!(keymap, Keymap::default());

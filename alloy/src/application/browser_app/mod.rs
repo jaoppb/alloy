@@ -172,7 +172,7 @@ where
 
     /// Routes a key event through the chrome and executes what it asks for.
     pub fn handle_key(&mut self, key: &KeyEvent) {
-        let effects = self.ui.handle_key(key);
+        let effects = self.ui.handle_key(&self.ui_tree, key);
         self.executor().execute_ui(effects);
     }
 

@@ -1,6 +1,6 @@
 //! A node of the UI render tree, and its recursive hit test.
 
-use graphics::Rect;
+use graphics::{Point, Rect};
 
 use super::hit_geometry::{contains, raw_edge};
 use super::hit_target::UiHitTarget;
@@ -49,22 +49,30 @@ impl UiNode {
         &self.children
     }
 
-    /// Recursively hit-tests this node and its children in local coordinate space.
+    /// Recursively hit-tests this node and its children in local coordinate
+    /// space. The content node's children are in document coordinates, `scroll`
+    /// away from its own.
     #[must_use]
-    pub fn hit_test(&self, x: f64, y: f64) -> Option<UiHitTarget> {
+    pub fn hit_test(&self, x: f64, y: f64, scroll: Point) -> Option<UiHitTarget> {
         if !contains(self.bounds, x, y) {
             return None;
         }
         let local_x = x - raw_edge(self.bounds.min_x());
         let local_y = y - raw_edge(self.bounds.min_y());
-        self.hit_test_children(local_x, local_y)
+        let shift = match self.kind {
+            UiNodeKind::Content => scroll,
+            _ => Point::ORIGIN,
+        };
+        let inner_x = local_x + raw_edge(shift.horizontal());
+        let inner_y = local_y + raw_edge(shift.vertical());
+        self.hit_test_children(inner_x, inner_y, scroll)
             .or_else(|| self.as_target())
     }
 
-    fn hit_test_children(&self, local_x: f64, local_y: f64) -> Option<UiHitTarget> {
+    fn hit_test_children(&self, local_x: f64, local_y: f64, scroll: Point) -> Option<UiHitTarget> {
         self.children
             .reverse_iter()
-            .find_map(|child| child.hit_test(local_x, local_y))
+            .find_map(|child| child.hit_test(local_x, local_y, scroll))
     }
 
     const fn as_target(&self) -> Option<UiHitTarget> {

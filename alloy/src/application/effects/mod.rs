@@ -73,6 +73,18 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
                 tracing::warn!(%error, "the address bar input was rejected");
                 self.damage.record(Damage::Chrome);
             }
+            UiEffect::ScrollBy { x, y } => {
+                let effects = self.browsing.scroll_by(x, y);
+                self.execute_browser(effects);
+            }
+            UiEffect::ScrollToTop => {
+                let effects = self.browsing.scroll_to_top();
+                self.execute_browser(effects);
+            }
+            UiEffect::ScrollToBottom => {
+                let effects = self.browsing.scroll_to_bottom();
+                self.execute_browser(effects);
+            }
             UiEffect::FollowLink(region) => {
                 let effects = self.browsing.follow_link(region);
                 self.execute_browser(effects);

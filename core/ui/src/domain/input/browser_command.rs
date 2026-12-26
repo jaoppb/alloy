@@ -16,15 +16,57 @@ use super::keymap_error::KeymapError;
 pub enum BrowserCommand {
     /// Move focus to the address bar and select its text.
     FocusOmnibox,
+    ScrollUp,
+    ScrollDown,
+    ScrollLeft,
+    ScrollRight,
+    ScrollPageUp,
+    ScrollPageDown,
+    ScrollToTop,
+    ScrollToBottom,
 }
 
 impl BrowserCommand {
+    /// Every command, for name lookup.
+    const ALL: [Self; 9] = [
+        Self::FocusOmnibox,
+        Self::ScrollUp,
+        Self::ScrollDown,
+        Self::ScrollLeft,
+        Self::ScrollRight,
+        Self::ScrollPageUp,
+        Self::ScrollPageDown,
+        Self::ScrollToTop,
+        Self::ScrollToBottom,
+    ];
+
     /// The action name scripts use for this command.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Self::FocusOmnibox => "focus_omnibox",
+            Self::ScrollUp => "scroll_up",
+            Self::ScrollDown => "scroll_down",
+            Self::ScrollLeft => "scroll_left",
+            Self::ScrollRight => "scroll_right",
+            Self::ScrollPageUp => "scroll_page_up",
+            Self::ScrollPageDown => "scroll_page_down",
+            Self::ScrollToTop => "scroll_to_top",
+            Self::ScrollToBottom => "scroll_to_bottom",
         }
+    }
+
+    /// Whether the command works only while the page has focus, so that with
+    /// the address bar focused its key edits and types as usual.
+    #[must_use]
+    pub const fn needs_page_focus(self) -> bool {
+        !matches!(self, Self::FocusOmnibox)
+    }
+
+    /// Whether holding the key runs the command again.
+    #[must_use]
+    pub const fn repeats(self) -> bool {
+        !matches!(self, Self::FocusOmnibox)
     }
 }
 
@@ -32,10 +74,10 @@ impl FromStr for BrowserCommand {
     type Err = KeymapError;
 
     fn from_str(name: &str) -> Result<Self, Self::Err> {
-        match name {
-            "focus_omnibox" => Ok(Self::FocusOmnibox),
-            unknown => Err(KeymapError::UnknownAction(ActionName::from(unknown))),
-        }
+        Self::ALL
+            .into_iter()
+            .find(|command| command.name() == name)
+            .ok_or_else(|| KeymapError::UnknownAction(ActionName::from(name)))
     }
 }
 

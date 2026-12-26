@@ -24,6 +24,8 @@ pub struct UiRenderTree {
     viewport: SurfaceSize,
     chrome_height: ChromeHeight,
     root: UiNode,
+    /// How far the page on screen is scrolled.
+    scroll: Point,
 }
 
 impl UiRenderTree {
@@ -77,6 +79,7 @@ impl UiRenderTree {
             viewport,
             chrome_height,
             root: window_node,
+            scroll: Point::ORIGIN,
         })
     }
 
@@ -102,7 +105,15 @@ impl UiRenderTree {
             viewport,
             chrome_height: theme.chrome_height(),
             root: UiNode::new(UiNodeKind::Window, Rect::default()),
+            scroll: Point::ORIGIN,
         }
+    }
+
+    /// Says how far the page on screen is scrolled. The content's link regions
+    /// are in document coordinates, so this is applied once, at the content
+    /// node.
+    pub const fn set_scroll(&mut self, scroll: Point) {
+        self.scroll = scroll;
     }
 
     /// Hit-tests a pointer position in window physical coordinates against the UI tree.
@@ -110,6 +121,6 @@ impl UiRenderTree {
     pub fn hit_test(&self, position: PhysicalPosition) -> Option<UiHitTarget> {
         let x = snapped_raw_au(position.x())?;
         let y = snapped_raw_au(position.y())?;
-        self.root.hit_test(x, y)
+        self.root.hit_test(x, y, self.scroll)
     }
 }

@@ -2,6 +2,7 @@
 
 mod input_router;
 mod modifier_policy;
+mod scroll_steps;
 mod ui_controller;
 
 #[cfg(test)]

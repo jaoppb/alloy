@@ -1,5 +1,6 @@
 //! [`UiEffect`] — what handling input asks the executor to do.
 
+use graphics::Au;
 use network::{NetworkError, Url};
 use region::RegionId;
 
@@ -18,4 +19,11 @@ pub enum UiEffect {
     SubmitRejected(NetworkError),
     /// The user activated a link; the browser owns what it points at.
     FollowLink(RegionId),
+    /// Scroll the page by a distance, positive further right and down.
+    ScrollBy {
+        x: Au,
+        y: Au,
+    },
+    ScrollToTop,
+    ScrollToBottom,
 }
