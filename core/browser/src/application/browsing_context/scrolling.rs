@@ -65,7 +65,7 @@ impl<D> BrowsingContext<D> {
     /// flight (WHATWG HTML §7.4.2.3.3). Another section is a new history entry
     /// of the same document.
     pub(super) fn jump_to(&mut self, url: Url, section: Fragment) -> Effects {
-        self.abandon_pending();
+        let mut effects = self.abandon_pending();
         self.remember_scroll();
         self.add_section_entry(&url);
         self.forget_unreachable_pages();
@@ -74,7 +74,7 @@ impl<D> BrowsingContext<D> {
         }
         let mut position = self.position.clone();
         position.jump(section);
-        let mut effects = self.reposition(position);
+        effects.extend(self.reposition(position));
         effects.push(BrowserEffect::AddressChanged(self.id, url));
         effects
     }

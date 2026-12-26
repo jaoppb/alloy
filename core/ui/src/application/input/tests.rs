@@ -595,6 +595,24 @@ fn reload_works_with_the_address_bar_focused_and_a_held_key_reloads_once() {
 }
 
 #[test]
+fn escape_stops_from_the_page_and_cancels_editing_in_the_address_bar() {
+    let tree = window_tree();
+    let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
+    let escape = named(LogicalKey::Escape, Modifiers::NONE, KeyState::Pressed);
+
+    assert_eq!(
+        effects_of(controller.handle_key(&tree, &escape)),
+        [UiEffect::Stop]
+    );
+    controller.handle_key(&tree, &typed("l", KeyCode::KEY_L, CTRL));
+    assert_eq!(
+        effects_of(controller.handle_key(&tree, &escape)),
+        [UiEffect::ChromeDamaged]
+    );
+    assert_eq!(controller.focus(), FocusTarget::Content);
+}
+
+#[test]
 fn a_held_clipboard_chord_fires_once() {
     let router = router(HostOs::Other);
     for letter in ["v", "c", "x", "a"] {

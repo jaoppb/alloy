@@ -31,6 +31,7 @@ pub(super) fn command_scroll(command: BrowserCommand, height: Au) -> UiEffect {
         | BrowserCommand::GoBack
         | BrowserCommand::GoForward
         | BrowserCommand::Reload
+        | BrowserCommand::Stop
         | BrowserCommand::Paste
         | BrowserCommand::Copy
         | BrowserCommand::Cut

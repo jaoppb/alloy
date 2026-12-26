@@ -22,6 +22,8 @@ pub enum BrowserCommand {
     GoForward,
     /// Fetch the page shown again.
     Reload,
+    /// Stop loading the page.
+    Stop,
     ScrollUp,
     ScrollDown,
     ScrollLeft,
@@ -46,11 +48,12 @@ pub enum BrowserCommand {
 
 impl BrowserCommand {
     /// Every command, for name lookup.
-    const ALL: [Self; 18] = [
+    const ALL: [Self; 19] = [
         Self::FocusOmnibox,
         Self::GoBack,
         Self::GoForward,
         Self::Reload,
+        Self::Stop,
         Self::ScrollUp,
         Self::ScrollDown,
         Self::ScrollLeft,
@@ -75,6 +78,7 @@ impl BrowserCommand {
             Self::GoBack => "go_back",
             Self::GoForward => "go_forward",
             Self::Reload => "reload",
+            Self::Stop => "stop",
             Self::ScrollUp => "scroll_up",
             Self::ScrollDown => "scroll_down",
             Self::ScrollLeft => "scroll_left",

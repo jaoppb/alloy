@@ -7,7 +7,25 @@ use crate::domain::{Retention, StylesheetRequest};
 #[derive(Clone, Debug)]
 struct Slot {
     request: StylesheetRequest,
-    answer: Option<Answer>,
+    state: SlotState,
+}
+
+#[derive(Clone, Debug)]
+enum SlotState {
+    /// Asked for and on its way.
+    Awaiting,
+    /// Failed, stopped or let go: nothing is coming until it is asked again.
+    Unanswered,
+    Answered(Answer),
+}
+
+impl Slot {
+    const fn answered(&self) -> Option<&Answer> {
+        match &self.state {
+            SlotState::Answered(answer) => Some(answer),
+            SlotState::Awaiting | SlotState::Unanswered => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -26,8 +44,45 @@ impl StylesheetSlots {
     pub(crate) fn await_answer(&mut self, request: StylesheetRequest) {
         self.0.push(Slot {
             request,
-            answer: None,
+            state: SlotState::Awaiting,
         });
+    }
+
+    /// Records that nothing came for `request`.
+    pub(crate) fn fail(&mut self, request: &StylesheetRequest) {
+        let waiting = self
+            .0
+            .iter_mut()
+            .find(|slot| matches!(slot.state, SlotState::Awaiting) && slot.request == *request);
+        if let Some(slot) = waiting {
+            slot.state = SlotState::Unanswered;
+        }
+    }
+
+    /// The requests whose sheet is still on its way.
+    pub(crate) fn awaited(&self) -> impl Iterator<Item = &StylesheetRequest> {
+        self.0
+            .iter()
+            .filter(|slot| matches!(slot.state, SlotState::Awaiting))
+            .map(|slot| &slot.request)
+    }
+
+    /// Gives up every sheet on its way.
+    pub(crate) fn stop(&mut self) {
+        for slot in &mut self.0 {
+            if matches!(slot.state, SlotState::Awaiting) {
+                slot.state = SlotState::Unanswered;
+            }
+        }
+    }
+
+    /// Marks every unanswered sheet as on its way again.
+    pub(crate) fn ask_again(&mut self) {
+        for slot in &mut self.0 {
+            if matches!(slot.state, SlotState::Unanswered) {
+                slot.state = SlotState::Awaiting;
+            }
+        }
     }
 
     /// Records the `sheet` of `bytes` of source that answered `request`.
@@ -38,7 +93,7 @@ impl StylesheetSlots {
         bytes: usize,
         retention: Retention,
     ) {
-        let answer = Some(Answer {
+        let state = SlotState::Answered(Answer {
             sheet,
             bytes,
             retention,
@@ -46,12 +101,12 @@ impl StylesheetSlots {
         let waiting = self
             .0
             .iter_mut()
-            .find(|slot| slot.answer.is_none() && slot.request == *request);
+            .find(|slot| slot.answered().is_none() && slot.request == *request);
         match waiting {
-            Some(slot) => slot.answer = answer,
+            Some(slot) => slot.state = state,
             None => self.0.push(Slot {
                 request: request.clone(),
-                answer,
+                state,
             }),
         }
     }
@@ -59,7 +114,7 @@ impl StylesheetSlots {
     /// Every sheet that arrived, in document order.
     pub(crate) fn composed(&self) -> StyleSheetSet {
         let mut composed = StyleSheetSet::new();
-        for answer in self.0.iter().filter_map(|slot| slot.answer.as_ref()) {
+        for answer in self.0.iter().filter_map(Slot::answered) {
             composed.absorb(answer.sheet.clone());
         }
         composed
@@ -69,11 +124,10 @@ impl StylesheetSlots {
     pub(crate) fn discard_unkept(&mut self) {
         for slot in &mut self.0 {
             let unkept = slot
-                .answer
-                .as_ref()
+                .answered()
                 .is_some_and(|answer| answer.retention == Retention::Discard);
             if unkept {
-                slot.answer = None;
+                slot.state = SlotState::Unanswered;
             }
         }
     }
@@ -82,14 +136,14 @@ impl StylesheetSlots {
     pub(crate) fn unanswered(&self) -> impl Iterator<Item = &StylesheetRequest> {
         self.0
             .iter()
-            .filter(|slot| slot.answer.is_none())
+            .filter(|slot| slot.answered().is_none())
             .map(|slot| &slot.request)
     }
 
     pub(crate) fn source_bytes(&self) -> usize {
         self.0
             .iter()
-            .filter_map(|slot| slot.answer.as_ref())
+            .filter_map(Slot::answered)
             .fold(0, |sum, answer| sum.saturating_add(answer.bytes))
     }
 }

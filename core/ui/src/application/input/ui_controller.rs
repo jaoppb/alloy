@@ -126,6 +126,7 @@ impl UiController {
             Some(UiInput::Command(BrowserCommand::GoBack)) => UiEffect::GoBack.into(),
             Some(UiInput::Command(BrowserCommand::GoForward)) => UiEffect::GoForward.into(),
             Some(UiInput::Command(BrowserCommand::Reload)) => UiEffect::Reload.into(),
+            Some(UiInput::Command(BrowserCommand::Stop)) => UiEffect::Stop.into(),
             Some(UiInput::Command(command)) if command.scrolls() => {
                 command_scroll(command, page_height(tree)).into()
             }

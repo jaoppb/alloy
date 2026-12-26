@@ -268,6 +268,7 @@ fn the_default_keymap_is_built_from_valid_binding_text() {
         .chain(scroll)
         .chain(history)
         .chain(reload)
+        .chain([("escape", "stop")])
         .map(|(chord, action)| KeymapBinding::new(chord, action));
     let (keymap, rejected) = Keymap::from_bindings(HostOs::Other, defaults);
     assert!(rejected.is_empty());

@@ -13,19 +13,19 @@ use crate::domain::{
 };
 use crate::infrastructure::MarkupDiscoverer;
 
-type TestContext = BrowsingContext<MarkupDiscoverer>;
+pub(super) type TestContext = BrowsingContext<MarkupDiscoverer>;
 
-const STYLED: &str = r#"<title>styled</title><link rel="stylesheet" href="one.css"><link rel="stylesheet" href="two.css"><img src="p.png">"#;
+pub(super) const STYLED: &str = r#"<title>styled</title><link rel="stylesheet" href="one.css"><link rel="stylesheet" href="two.css"><img src="p.png">"#;
 
-fn context() -> TestContext {
+pub(super) fn context() -> TestContext {
     BrowsingContext::new(MarkupDiscoverer)
 }
 
-fn page(path: &str) -> Url {
+pub(super) fn page(path: &str) -> Url {
     Url::parse(&format!("http://example.com/{path}")).unwrap()
 }
 
-fn no_store() -> ResponseHeaders {
+pub(super) fn no_store() -> ResponseHeaders {
     let mut headers = HeaderMap::new();
     headers.set(
         HeaderName::new("cache-control").unwrap(),
@@ -34,7 +34,7 @@ fn no_store() -> ResponseHeaders {
     ResponseHeaders::new(headers)
 }
 
-fn requests(effects: &Effects) -> Vec<(FetchRequest, NavigationId)> {
+pub(super) fn requests(effects: &Effects) -> Vec<(FetchRequest, NavigationId)> {
     effects
         .as_slice()
         .iter()
@@ -45,7 +45,7 @@ fn requests(effects: &Effects) -> Vec<(FetchRequest, NavigationId)> {
         .collect()
 }
 
-fn asked(effects: &Effects) -> Vec<String> {
+pub(super) fn asked(effects: &Effects) -> Vec<String> {
     requests(effects)
         .iter()
         .map(|(request, _)| request.url().path().to_string())
@@ -54,7 +54,7 @@ fn asked(effects: &Effects) -> Vec<String> {
 
 /// Answers the document fetch in `effects` with `markup`; returns what the page
 /// asks for.
-fn land(
+pub(super) fn land(
     context: &mut TestContext,
     effects: &Effects,
     markup: &str,
@@ -67,7 +67,7 @@ fn land(
     context.complete(result.with_headers(headers))
 }
 
-fn visit(context: &mut TestContext, path: &str, markup: &str) -> Effects {
+pub(super) fn visit(context: &mut TestContext, path: &str, markup: &str) -> Effects {
     let effects = context.navigate(page(path));
     land(context, &effects, markup, ResponseHeaders::default())
 }
@@ -78,7 +78,7 @@ fn picture(side: u32) -> Framebuffer {
 }
 
 /// The answer to one subresource request: a sheet of one rule, or a picture.
-fn answer(
+pub(super) fn answer(
     context: &mut TestContext,
     (request, navigation): &(FetchRequest, NavigationId),
     headers: ResponseHeaders,
@@ -97,13 +97,13 @@ fn answer(
     context.complete(result.with_headers(headers));
 }
 
-fn answer_all(context: &mut TestContext, effects: &Effects) {
+pub(super) fn answer_all(context: &mut TestContext, effects: &Effects) {
     for request in requests(effects) {
         answer(context, &request, ResponseHeaders::default());
     }
 }
 
-fn image_of(effects: &Effects) -> ImageId {
+pub(super) fn image_of(effects: &Effects) -> ImageId {
     requests(effects)
         .iter()
         .find_map(|(request, _)| match request {

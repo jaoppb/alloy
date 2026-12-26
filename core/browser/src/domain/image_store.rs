@@ -163,6 +163,23 @@ impl ImageStore {
         *entry = StoredImage::Failed;
     }
 
+    /// Whether some image is still on its way.
+    #[must_use]
+    pub fn is_loading(&self) -> bool {
+        self.images
+            .values()
+            .any(|stored| matches!(stored, StoredImage::Loading))
+    }
+
+    /// Gives up every image on its way: each counts as failed.
+    pub fn fail_loading(&mut self) {
+        for stored in self.images.values_mut() {
+            if matches!(stored, StoredImage::Loading) {
+                *stored = StoredImage::Failed;
+            }
+        }
+    }
+
     /// Forgets `id`, letting go of its pixels.
     pub fn forget(&mut self, id: ImageId) {
         let removed = self.images.remove(&id);

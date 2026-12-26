@@ -191,6 +191,10 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
                 let effects = self.browsing.reload();
                 self.execute_browser(effects);
             }
+            UiEffect::Stop => {
+                let effects = self.browsing.stop();
+                self.execute_browser(effects);
+            }
             UiEffect::FollowLink(region) => {
                 let effects = self.browsing.follow_link(region);
                 self.execute_browser(effects);

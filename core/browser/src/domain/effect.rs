@@ -98,6 +98,12 @@ impl IntoIterator for Effects {
     }
 }
 
+impl Extend<BrowserEffect> for Effects {
+    fn extend<T: IntoIterator<Item = BrowserEffect>>(&mut self, iter: T) {
+        self.0.extend(iter);
+    }
+}
+
 impl<'a> IntoIterator for &'a Effects {
     type Item = &'a BrowserEffect;
     type IntoIter = std::slice::Iter<'a, BrowserEffect>;
