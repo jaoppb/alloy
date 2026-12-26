@@ -1,6 +1,6 @@
 //! Turning pending damage into a presented frame.
 
-use browser::LinkTargets;
+use browser::{LayoutReport, LinkTargets, PageLayout};
 use graphics::{FontProvider, RenderBackend};
 use region::ContentRegion;
 use ui::{Theme, UiRenderTree};
@@ -89,7 +89,8 @@ where
                 links
             }
         };
-        self.browsing.layout_completed(links);
+        let report = LayoutReport::new(links, PageLayout::default());
+        self.browsing.layout_completed(report);
         self.ui_tree = ui_tree_for(self.viewport, &self.theme, self.browsing.content_regions());
     }
 }

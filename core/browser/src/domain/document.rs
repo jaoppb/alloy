@@ -14,6 +14,7 @@ use crate::domain::{ImageBudgetExceeded, ImageStore, SubresourceRequest, Subreso
 #[derive(Debug)]
 pub struct Document {
     tree: DomTree,
+    url: Option<Url>,
     base_url: Option<Url>,
     sheets: StyleSheetSet,
     images: ImageStore,
@@ -23,19 +24,20 @@ impl Document {
     /// A page loaded from the network, resolving relative references against
     /// its effective `base_url` (`<base href>` already applied).
     #[must_use]
-    pub fn loaded(tree: DomTree, base_url: Url) -> Self {
-        Self::with_base(tree, Some(base_url))
+    pub fn loaded(tree: DomTree, url: Url, base_url: Url) -> Self {
+        Self::with_base(tree, Some(url), Some(base_url))
     }
 
     /// A generated page with no URL of its own, such as the error page.
     #[must_use]
     pub fn generated(tree: DomTree) -> Self {
-        Self::with_base(tree, None)
+        Self::with_base(tree, None, None)
     }
 
-    fn with_base(tree: DomTree, base_url: Option<Url>) -> Self {
+    fn with_base(tree: DomTree, url: Option<Url>, base_url: Option<Url>) -> Self {
         Self {
             tree,
+            url,
             base_url,
             sheets: StyleSheetSet::new(),
             images: ImageStore::new(),
@@ -49,6 +51,17 @@ impl Document {
     }
 
     /// Where relative references resolve; `None` for a generated page.
+    /// The document's own address; `<base href>` does not move it.
+    #[must_use]
+    pub const fn url(&self) -> Option<&Url> {
+        self.url.as_ref()
+    }
+
+    /// The same document at another of its own addresses (a section jump).
+    pub fn move_to(&mut self, url: Url) {
+        self.url = Some(url);
+    }
+
     #[must_use]
     pub const fn base_url(&self) -> Option<&Url> {
         self.base_url.as_ref()

@@ -21,6 +21,10 @@ pub enum BrowserEffect {
     ContentDamaged(ContextId),
     /// The shown document names the window `DocumentTitle` (#84).
     TitleChanged(ContextId, DocumentTitle),
+    /// The page moved and nothing else changed.
+    PageScrolled(ContextId),
+    /// The document's address changed without a load (a section jump).
+    AddressChanged(ContextId, Url),
 }
 
 impl BrowserEffect {
@@ -31,7 +35,9 @@ impl BrowserEffect {
             Self::NavigationStarted(context, _)
             | Self::DocumentLoaded(context, _)
             | Self::ContentDamaged(context)
-            | Self::TitleChanged(context, _) => *context,
+            | Self::TitleChanged(context, _)
+            | Self::PageScrolled(context)
+            | Self::AddressChanged(context, _) => *context,
             Self::Fetch(_, navigation) => navigation.context(),
         }
     }

@@ -87,14 +87,17 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
         for effect in effects {
             match effect {
                 BrowserEffect::NavigationStarted(_, url)
-                | BrowserEffect::DocumentLoaded(_, url) => {
+                | BrowserEffect::DocumentLoaded(_, url)
+                | BrowserEffect::AddressChanged(_, url) => {
                     self.ui.reset_to_url(&url);
                     self.damage.record(Damage::Chrome);
                 }
                 BrowserEffect::Fetch(request, navigation) => {
                     self.fetcher.execute(request, navigation);
                 }
-                BrowserEffect::ContentDamaged(_) => self.damage.record(Damage::Content),
+                BrowserEffect::ContentDamaged(_) | BrowserEffect::PageScrolled(_) => {
+                    self.damage.record(Damage::Content);
+                }
                 BrowserEffect::TitleChanged(_, title) => self.title.record(title),
             }
         }
