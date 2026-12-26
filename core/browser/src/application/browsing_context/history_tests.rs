@@ -312,6 +312,20 @@ fn a_redirected_return_no_longer_shares_its_sections() {
 }
 
 #[test]
+fn a_redirected_return_opens_at_its_own_section_not_the_old_offset() {
+    let mut context = visiting(&["a"]);
+    lay_out(&mut context, 1000);
+    context.scroll_by(Au::ZERO, au(500));
+    visit(&mut context, "b");
+
+    let back = context.go_back();
+    land_at(&mut context, &back, &page("login#x"));
+    lay_out_with_section(&mut context, 300);
+
+    assert_eq!(scrolled_to(&context), down(300));
+}
+
+#[test]
 fn a_returned_page_is_held_where_it_was_left_while_it_grows() {
     let mut context = visiting(&["a"]);
     lay_out(&mut context, 1000);

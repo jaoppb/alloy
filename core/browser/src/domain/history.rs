@@ -69,10 +69,12 @@ impl HistoryEntry {
     }
 
     /// Takes what a fresh load of this entry answered with. A different
-    /// resource (a redirect) is `document`, no longer the one it shared.
+    /// resource (a redirect) is `document`, no longer the one it shared, and
+    /// the offset saved for the old one does not apply to it.
     pub(crate) fn reload_as(&mut self, address: Url, title: DocumentTitle, document: DocumentKey) {
         if self.address.without_fragment() != address.without_fragment() {
             self.document = document;
+            self.offset = None;
         }
         self.address = address;
         self.title = Some(title);
