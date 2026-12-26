@@ -1,11 +1,12 @@
 //! [`Url`] — a validated, normalised absolute HTTP URL.
 //!
-//! Parsing is deliberately narrow: `http` and `https` only, no userinfo, no
-//! fragment kept, dot segments removed, scheme and host lowercased, the port
-//! always resolved to a concrete number. Two spellings of the same resource
-//! therefore compare equal — which is what makes
-//! [`RedirectTrail`](crate::infrastructure::redirect::RedirectTrail)'s cycle
-//! detection sound rather than approximate.
+//! Parsing is deliberately narrow: `http` and `https` only, no userinfo, dot
+//! segments removed, scheme and host lowercased, the port always resolved to a
+//! concrete number. Two spellings of the same address therefore compare equal.
+//!
+//! The fragment is kept, for the browser, but never travels on the wire: whoever
+//! identifies a *resource* (the request line, redirect cycles, fixtures) uses
+//! [`Url::without_fragment`].
 //!
 //! No `&text[a..b]` anywhere in this file: the strict lint set denies
 //! `string_slice` and `indexing_slicing`, so every split is `split_once`,
@@ -16,6 +17,7 @@ use core::fmt;
 use crate::domain::authority::{Authority, Host, Port};
 use crate::domain::defect::UrlDefect;
 use crate::domain::error::NetworkError;
+use crate::domain::fragment::Fragment;
 use crate::domain::phase::ProtocolPhase;
 use crate::domain::scheme::Scheme;
 use crate::domain::target::{Path, Query, RequestTarget};
@@ -26,12 +28,11 @@ pub struct Url {
     scheme: Scheme,
     authority: Authority,
     target: RequestTarget,
+    fragment: Option<Fragment>,
 }
 
 impl Url {
     /// Parse an absolute URL.
-    ///
-    /// The fragment is dropped — it never travels on the wire.
     ///
     /// # Errors
     ///
@@ -47,14 +48,15 @@ impl Url {
     fn parse_parts(raw: &str) -> Result<Self, UrlDefect> {
         let (scheme_text, rest) = raw.split_once("://").ok_or(UrlDefect::MissingScheme)?;
         let scheme = Scheme::parse(scheme_text)?;
-        let without_fragment = strip_fragment(rest);
-        let (authority_text, target_text) = split_authority(without_fragment);
+        let (rest, fragment) = split_fragment(rest);
+        let (authority_text, target_text) = split_authority(rest);
         let authority = parse_authority(authority_text, scheme)?;
         let target = parse_target(target_text)?;
         Ok(Self {
             scheme,
             authority,
             target,
+            fragment,
         })
     }
 
@@ -65,7 +67,26 @@ impl Url {
             scheme,
             authority,
             target,
+            fragment: None,
         }
+    }
+
+    /// The fragment, without its `#`; `Some` and empty for a bare `#`.
+    #[must_use]
+    pub const fn fragment(&self) -> Option<&Fragment> {
+        self.fragment.as_ref()
+    }
+
+    /// The address of the resource itself, as it goes on the wire.
+    #[must_use]
+    pub fn without_fragment(&self) -> Self {
+        self.clone().with_fragment(None)
+    }
+
+    /// The same address pointing at `fragment`.
+    pub(crate) fn with_fragment(mut self, fragment: Option<Fragment>) -> Self {
+        self.fragment = fragment;
+        self
     }
 
     /// The scheme.
@@ -120,16 +141,21 @@ impl Url {
     /// The canonical text of this URL.
     #[must_use]
     pub fn to_text(&self) -> String {
-        format!(
+        let resource = format!(
             "{}://{}{}",
             self.scheme,
             self.authority.to_header_text(self.scheme),
             self.target.to_text()
-        )
+        );
+        match &self.fragment {
+            Some(fragment) => format!("{resource}#{fragment}"),
+            None => resource,
+        }
     }
 
     /// Resolve a reference — a `Location` header, an `href` — against this URL
-    /// as its base (RFC 3986 §5.2).
+    /// as its base (RFC 3986 §5.2). The result has the reference's fragment,
+    /// never the base's.
     ///
     /// # Errors
     ///
@@ -142,19 +168,22 @@ impl Url {
     }
 
     fn join_parts(&self, reference: &str) -> Result<Self, UrlDefect> {
-        let trimmed = reference.trim();
-        let without_fragment = strip_fragment(trimmed);
-        if without_fragment.is_empty() {
+        let (resource, fragment) = split_fragment(reference.trim());
+        Ok(self.join_resource(resource)?.with_fragment(fragment))
+    }
+
+    fn join_resource(&self, reference: &str) -> Result<Self, UrlDefect> {
+        if reference.is_empty() {
             return Ok(self.clone());
         }
-        if is_absolute(without_fragment) {
-            return Self::parse_parts(without_fragment);
+        if is_absolute(reference) {
+            return Self::parse_parts(reference);
         }
-        if let Some(network_path) = without_fragment.strip_prefix("//") {
+        if let Some(network_path) = reference.strip_prefix("//") {
             let scheme = self.scheme.as_str();
             return Self::parse_parts(&format!("{scheme}://{network_path}"));
         }
-        self.merge(without_fragment)
+        self.merge(reference)
     }
 
     fn merge(&self, reference: &str) -> Result<Self, UrlDefect> {
@@ -197,10 +226,10 @@ fn is_absolute(reference: &str) -> bool {
             .all(|character| character.is_ascii_alphanumeric())
 }
 
-fn strip_fragment(text: &str) -> &str {
+fn split_fragment(text: &str) -> (&str, Option<Fragment>) {
     match text.split_once('#') {
-        Some((before, _)) => before,
-        None => text,
+        Some((before, after)) => (before, Some(Fragment::new(after))),
+        None => (text, None),
     }
 }
 

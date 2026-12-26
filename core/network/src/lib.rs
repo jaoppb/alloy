@@ -74,7 +74,7 @@ pub mod infrastructure;
 ///
 /// `4` (#465): `NetworkError::PolicyDenied` gains the denied `url`, and
 /// `NetworkError::policy_denied` takes it first.
-pub const PORT_SCHEMA_VERSION: u32 = 4;
+pub const PORT_SCHEMA_VERSION: u32 = 5;
 
 /// The content codings [`decode_payload`](infrastructure::decode::decode_payload)
 /// can undo — exactly what the request's `Accept-Encoding` advertises.
@@ -96,6 +96,7 @@ pub use domain::defect::{
     DecodeDefect, FramingDefect, MalformedPart, RedirectDefect, UrlDefect, WireLimit,
 };
 pub use domain::error::NetworkError;
+pub use domain::fragment::Fragment;
 pub use domain::header_map::{HeaderMap, HeaderName, HeaderValue};
 pub use domain::media_type::{Charset, MediaType, MediaTypeName};
 pub use domain::method::Method;

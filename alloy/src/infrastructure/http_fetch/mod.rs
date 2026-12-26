@@ -64,7 +64,9 @@ impl<T: HttpTransport, P: RequestPolicy, D: ImageDecoder> HttpFetcher<T, P, D> {
         let body = response
             .body()
             .as_str()
-            .ok_or_else(|| AlloyError::NonTextualStylesheet { url: url.clone() })?
+            .ok_or_else(|| AlloyError::NonTextualStylesheet {
+                url: url.to_string(),
+            })?
             .to_owned();
         tracing::debug!(
             %url,
