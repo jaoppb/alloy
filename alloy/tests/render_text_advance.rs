@@ -22,3 +22,19 @@ fn line_height_letter_spacing_and_word_spacing_change_the_picture() {
         assert!(png(declaration) != control, "{declaration}");
     }
 }
+
+#[test]
+fn break_all_and_uppercase_change_the_picture() {
+    let broken = png("width:40px;word-break:break-all");
+    assert!(broken != png("width:40px"), "break-all");
+    // The test face draws every letter alike, so only a case mapping that
+    // changes how many there are shows.
+    let straße = |declaration: &str| {
+        let page = format!("<div style='{declaration}'>straße</div>");
+        run_render(&page, 400, 200).expect("renders")
+    };
+    assert!(
+        straße("text-transform:uppercase") != straße(""),
+        "uppercase"
+    );
+}

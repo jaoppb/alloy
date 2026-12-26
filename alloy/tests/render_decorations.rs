@@ -307,3 +307,18 @@ fn a_shape_marker_is_atomic_so_the_line_starts_at_the_text() {
         "{underlines:?}"
     );
 }
+
+#[test]
+fn a_line_broken_at_a_soft_hyphen_is_underlined_with_its_hyphen() {
+    let body = "<div style='width:80px;text-decoration:underline'>abcd\u{ad}efgh</div>";
+
+    assert_eq!(across(body), vec![(0, 60), (0, 48)]);
+}
+
+#[test]
+fn a_word_broken_inside_is_underlined_on_each_line() {
+    let body =
+        "<div style='width:48px;word-break:break-all;text-decoration:underline'>abcdef</div>";
+
+    assert_eq!(across(body), vec![(0, 48), (0, 24)]);
+}
