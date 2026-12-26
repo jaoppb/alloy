@@ -27,6 +27,9 @@ pub enum WindowEvent {
     CloseRequested,
     /// The pointer moved within the window, in physical pixels.
     PointerMoved { position: PhysicalPosition },
+    /// The pointer left the window: it is over nothing of ours until it moves
+    /// again. A button held keeps reporting movement where the host does so.
+    PointerLeft,
     /// A pointer button changed state. `modifiers` are those held at that
     /// moment.
     PointerButton {

@@ -47,6 +47,7 @@ pub fn map_window_event(
                 position: PhysicalPosition::new(position.x, position.y),
             })
         }
+        winit::event::WindowEvent::CursorLeft { .. } => Some(WindowEvent::PointerLeft),
         winit::event::WindowEvent::MouseInput { state, button, .. } => {
             Some(WindowEvent::PointerButton {
                 button: map_mouse_button(button),
@@ -92,7 +93,6 @@ pub fn map_window_event(
             | winit::event::Ime::Disabled,
         )
         | winit::event::WindowEvent::CursorEntered { .. }
-        | winit::event::WindowEvent::CursorLeft { .. }
         | winit::event::WindowEvent::PinchGesture { .. }
         | winit::event::WindowEvent::PanGesture { .. }
         | winit::event::WindowEvent::DoubleTapGesture { .. }

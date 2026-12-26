@@ -75,6 +75,7 @@ pub const fn describes_window_event(event: &WindowEvent) -> &'static str {
         WindowEvent::Resized(_) => "resized",
         WindowEvent::CloseRequested => "close_requested",
         WindowEvent::PointerMoved { .. } => "pointer_moved",
+        WindowEvent::PointerLeft => "pointer_left",
         WindowEvent::PointerButton { .. } => "pointer_button",
         WindowEvent::Key(_) => "key",
         WindowEvent::TextCommitted(_) => "text_committed",
@@ -111,6 +112,7 @@ fn check_event_vocabulary_coverage() {
         },
         WindowEvent::RedrawRequested,
         WindowEvent::FocusLost,
+        WindowEvent::PointerLeft,
     ];
     for event in &events {
         assert!(!describes_window_event(event).is_empty());
