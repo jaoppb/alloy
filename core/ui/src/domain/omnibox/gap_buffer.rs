@@ -214,6 +214,24 @@ impl GapBuffer {
         self.gap_end = old_len;
     }
 
+    /// Moves the cursor to `offset`, a character boundary of the text; any
+    /// other offset leaves it where it is.
+    pub fn move_to(&mut self, offset: usize) {
+        while self.gap_start > offset {
+            self.move_left();
+        }
+        while self.gap_start < offset && self.gap_end < self.data.len() {
+            self.move_right();
+        }
+    }
+
+    /// Deletes from `offset` up to the cursor.
+    pub fn delete_back_to(&mut self, offset: usize) {
+        if self.text_before_cursor().is_char_boundary(offset) {
+            self.gap_start = offset;
+        }
+    }
+
     /// Clear all text and reset the gap across the entire allocated buffer.
     pub const fn clear(&mut self) {
         self.gap_start = 0;

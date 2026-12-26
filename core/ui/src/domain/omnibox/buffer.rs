@@ -149,6 +149,18 @@ impl OmniboxBuffer {
         self.gap_buffer.move_end();
     }
 
+    /// Moves the cursor to `position`.
+    pub fn move_to(&mut self, position: CursorPosition) {
+        self.gap_buffer.move_to(position.byte_offset());
+    }
+
+    /// Replaces the bytes `range` with `text`, leaving the cursor after it.
+    pub fn replace(&mut self, range: core::ops::Range<usize>, text: &str) {
+        self.gap_buffer.move_to(range.end);
+        self.gap_buffer.delete_back_to(range.start);
+        self.insert_text(text);
+    }
+
     /// Clear all text and reset cursor to zero.
     pub const fn clear(&mut self) {
         self.gap_buffer.clear();

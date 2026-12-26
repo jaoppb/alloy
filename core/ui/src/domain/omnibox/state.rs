@@ -1,48 +1,49 @@
 //! Omnibox interactive state machine aggregate.
 
+use core::ops::Range;
 use std::borrow::Cow;
 
+use graphics::Au;
 use network::Url;
 
 use super::buffer::{CursorPosition, OmniboxBuffer};
 use super::edit_gate::{EditGate, EditTicket};
+use super::text_edit::{EditJournal, EditKind, Snapshot, TextEdit};
+use super::{Motion, text_units};
 
 /// Interactive state machine for the browser address bar.
+///
+/// The selection runs from the anchor to the caret, which is the buffer's
+/// cursor.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OmniboxState {
     is_focused: bool,
-    is_all_selected: bool,
+    anchor: Option<usize>,
     is_invalid: bool,
     buffer: OmniboxBuffer,
     active_url: Option<Url>,
     edits: EditGate,
+    /// Grows whenever the caret is placed by hand.
+    run: u64,
+    /// How far the text is scrolled out of the box to the left.
+    scroll: Au,
+    journal: EditJournal,
 }
 
 impl OmniboxState {
     /// Create a new resting omnibox state.
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            is_focused: false,
-            is_all_selected: false,
-            is_invalid: false,
-            buffer: OmniboxBuffer::new(),
-            active_url: None,
-            edits: EditGate::default(),
-        }
+        Self::default()
     }
 
     /// Create an omnibox state initialised with the active page's URL.
     #[must_use]
     pub fn with_url(url: Url) -> Self {
-        let buffer = OmniboxBuffer::from_text(&url.to_text());
         Self {
-            is_focused: false,
-            is_all_selected: false,
-            is_invalid: false,
-            buffer,
+            buffer: OmniboxBuffer::from_text(&url.to_text()),
             active_url: Some(url),
-            edits: EditGate::default(),
+            ..Self::default()
         }
     }
 
@@ -54,8 +55,18 @@ impl OmniboxState {
 
     /// Whether the entire buffer text is currently selected.
     #[must_use]
-    pub const fn is_all_selected(&self) -> bool {
-        self.is_all_selected
+    pub fn is_all_selected(&self) -> bool {
+        self.selection()
+            .is_some_and(|range| range == (0..self.buffer.len()))
+    }
+
+    /// The selected bytes; empty when the anchor is at the caret, `None`
+    /// without an anchor.
+    #[must_use]
+    pub fn selection(&self) -> Option<Range<usize>> {
+        let caret = self.caret();
+        self.anchor
+            .map(|anchor| anchor.min(caret)..anchor.max(caret))
     }
 
     /// Whether the last submit of the current text was rejected.
@@ -88,18 +99,40 @@ impl OmniboxState {
         self.buffer.cursor_position()
     }
 
+    const fn caret(&self) -> usize {
+        self.buffer.cursor_position().byte_offset()
+    }
+
+    /// How far the text is scrolled out of the box to the left.
+    #[must_use]
+    pub const fn scroll(&self) -> Au {
+        self.scroll
+    }
+
+    pub const fn set_scroll(&mut self, scroll: Au) {
+        self.scroll = scroll;
+    }
+
+    /// Hands over what the undo history is owed.
+    pub fn take_journal(&mut self) -> EditJournal {
+        std::mem::take(&mut self.journal)
+    }
+
     /// Grant focus to the omnibox.
     pub const fn focus(&mut self) {
         self.edits.close();
         self.is_focused = true;
     }
 
-    /// Remove focus from the omnibox, clear selection and drop the rejected mark.
-    pub const fn blur(&mut self) {
+    /// Remove focus from the omnibox, clear selection, drop the rejected mark
+    /// and end the undo history.
+    pub fn blur(&mut self) {
         self.edits.close();
         self.is_focused = false;
-        self.is_all_selected = false;
+        self.anchor = None;
         self.is_invalid = false;
+        self.scroll = Au::ZERO;
+        self.journal.end();
     }
 
     /// Mark the current text as rejected, until it changes or editing ends.
@@ -108,16 +141,74 @@ impl OmniboxState {
         self.is_invalid = true;
     }
 
-    /// Select all text in the buffer.
-    pub const fn select_all(&mut self) {
-        self.is_all_selected = true;
+    /// Select all text with the caret at its start, so that the start shows.
+    pub fn select_all(&mut self) {
+        self.set_selection(self.buffer.len(), 0);
     }
 
     /// Select all text because the user asked to, which a paste still on its
-    /// way must not replace.
-    pub const fn select_all_by_user(&mut self) {
+    /// way must not replace. The caret goes to the end.
+    pub fn select_all_by_user(&mut self) {
+        self.select(0, self.buffer.len());
+    }
+
+    /// Selects from `anchor` to `caret`, as a mouse does.
+    pub fn select(&mut self, anchor: usize, caret: usize) {
         self.edits.close();
-        self.select_all();
+        self.run = self.run.saturating_add(1);
+        self.set_selection(anchor, caret);
+    }
+
+    /// A place kept from before the text changed (a drag that outlives a page
+    /// load) is brought back inside it.
+    fn set_selection(&mut self, anchor: usize, caret: usize) {
+        let text = self.buffer.text();
+        let inside = |offset: usize| {
+            let offset = offset.min(text.len());
+            (0..=offset)
+                .rev()
+                .find(|&at| text.is_char_boundary(at))
+                .unwrap_or(0)
+        };
+        let (anchor, caret) = (inside(anchor), inside(caret));
+        self.anchor = Some(anchor);
+        self.buffer.move_to(CursorPosition::new(caret));
+    }
+
+    /// Puts the caret at `offset` with nothing selected.
+    pub fn place_caret(&mut self, offset: usize) {
+        self.select(offset, offset);
+        self.anchor = None;
+    }
+
+    /// Moves the caret to `offset`, selecting from where the selection began.
+    pub fn extend_to(&mut self, offset: usize) {
+        let anchor = self.anchor.unwrap_or_else(|| self.caret());
+        self.select(anchor, offset);
+    }
+
+    /// The word, or run of punctuation, at `offset`.
+    #[must_use]
+    pub fn word_at(&self, offset: usize) -> Range<usize> {
+        text_units::word_at(&self.buffer.text(), offset)
+    }
+
+    /// Moves the caret one character or further. Left and Right only collapse
+    /// a selection, to its own end of that side.
+    pub fn move_caret(&mut self, motion: Motion) {
+        let selected = self.selection().filter(|range| !range.is_empty());
+        let destination = match (motion, selected) {
+            (Motion::Left, Some(range)) => range.start,
+            (Motion::Right, Some(range)) => range.end,
+            _ => motion.destination(&self.buffer.text(), self.caret()),
+        };
+        self.place_caret(destination);
+    }
+
+    /// Moves the caret and extends the selection with it.
+    pub fn extend(&mut self, motion: Motion) {
+        let destination = motion.destination(&self.buffer.text(), self.caret());
+        self.extend_to(destination);
     }
 
     /// A ticket for a paste the user asked for now.
@@ -130,7 +221,7 @@ impl OmniboxState {
     pub fn paste(&mut self, ticket: EditTicket, text: &str) -> bool {
         let admitted = self.edits.admits(ticket);
         if admitted {
-            self.replace_selection(text);
+            self.replace_selected_or_at_caret(text, EditKind::Whole);
         }
         admitted
     }
@@ -144,107 +235,131 @@ impl OmniboxState {
         let still_there = self.selected_text().as_deref() == Some(text);
         let removed = self.edits.admits(ticket) && still_there;
         if removed {
-            self.replace_selection("");
+            self.replace_selected_or_at_caret("", EditKind::Whole);
         }
         removed
     }
 
-    /// The whole text, when all of it is selected and there is any.
+    /// The selected text, when there is any.
     #[must_use]
     pub fn selected_text(&self) -> Option<Cow<'_, str>> {
-        let text = self.is_all_selected.then(|| self.buffer.text())?;
-        (!text.is_empty()).then_some(text)
+        let range = self.selection().filter(|range| !range.is_empty())?;
+        match self.buffer.text() {
+            Cow::Borrowed(text) => text.get(range).map(Cow::Borrowed),
+            Cow::Owned(text) => text.get(range).map(|part| Cow::Owned(part.to_owned())),
+        }
     }
 
     /// Clear text selection.
     pub const fn clear_selection(&mut self) {
-        self.is_all_selected = false;
+        self.anchor = None;
     }
 
     /// Insert text into the omnibox, replacing any active selection.
     pub fn insert_text(&mut self, text: &str) {
         self.edits.close();
-        self.replace_selection(text);
+        self.replace_selected_or_at_caret(text, EditKind::Typing);
     }
 
-    fn replace_selection(&mut self, text: &str) {
-        self.change_text(|state| {
-            state.take_selection();
-            state.buffer.insert_text(text);
-        });
+    fn replace_selected_or_at_caret(&mut self, text: &str, kind: EditKind) {
+        let caret = self.caret();
+        let range = self.selection().unwrap_or(caret..caret);
+        self.change(range, text, kind);
     }
 
-    /// Backspace deletion, removing all text if selected or one char preceding caret.
+    /// Backspace: the selection, else what precedes the caret.
     pub fn backspace(&mut self) {
-        self.edits.close();
-        self.change_text(|state| {
-            if !state.take_selection() {
-                state.buffer.backspace();
-            }
-        });
+        let start = text_units::backspace_start(&self.buffer.text(), self.caret());
+        self.erase_selection_or(start..self.caret(), EditKind::Erasing);
     }
 
-    /// Forward delete, removing all text if selected or one char following caret.
+    /// Forward delete: the selection, else the character after the caret.
     pub fn delete(&mut self) {
+        let end = text_units::next_grapheme(&self.buffer.text(), self.caret());
+        self.erase_selection_or(self.caret()..end, EditKind::Erasing);
+    }
+
+    /// Deletes the selection, else from the caret to where `motion` goes.
+    pub fn delete_to(&mut self, motion: Motion) {
+        let caret = self.caret();
+        let destination = motion.destination(&self.buffer.text(), caret);
+        let range = caret.min(destination)..caret.max(destination);
+        self.erase_selection_or(range, EditKind::Whole);
+    }
+
+    fn erase_selection_or(&mut self, range: Range<usize>, kind: EditKind) {
         self.edits.close();
-        self.change_text(|state| {
-            if !state.take_selection() {
-                state.buffer.delete();
-            }
+        let selected = self.selection().filter(|selected| !selected.is_empty());
+        let Some(selected) = selected else {
+            return self.change(range, "", kind);
+        };
+        self.change(selected, "", EditKind::Whole);
+    }
+
+    /// The one way the user changes the text: it is remembered for undo, and a
+    /// changed text is no longer the rejected one.
+    fn change(&mut self, range: Range<usize>, text: &str, kind: EditKind) {
+        let before = self.snapshot();
+        self.buffer.replace(range, text);
+        self.anchor = None;
+        let after = self.snapshot();
+        if before.text == after.text {
+            return;
+        }
+        self.is_invalid = false;
+        self.journal.record(TextEdit {
+            kind,
+            run: self.run,
+            before,
+            after,
         });
     }
 
-    /// Runs `edit`, dropping the rejected mark if it changed the text.
-    fn change_text(&mut self, edit: impl FnOnce(&mut Self)) {
-        let before = self.buffer.text().into_owned();
-        edit(self);
-        self.is_invalid = self.is_invalid && self.buffer.text() == before;
-    }
-
-    /// Removes selected text, answering whether there was a selection.
-    const fn take_selection(&mut self) -> bool {
-        if !self.is_all_selected {
-            return false;
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            text: self.buffer.text().into_owned(),
+            anchor: self.anchor,
+            caret: self.caret(),
         }
-        self.buffer.clear();
-        self.is_all_selected = false;
-        true
     }
 
-    /// Move cursor left, clearing selection and placing cursor at start if selected.
+    /// Puts the bar back as it was before `edit`.
+    pub fn revert(&mut self, edit: &TextEdit) {
+        self.restore(&edit.before);
+    }
+
+    /// Makes `edit` again.
+    pub fn apply(&mut self, edit: &TextEdit) {
+        self.restore(&edit.after);
+    }
+
+    fn restore(&mut self, snapshot: &Snapshot) {
+        self.edits.close();
+        self.run = self.run.saturating_add(1);
+        self.is_invalid = self.is_invalid && self.buffer.text() == snapshot.text;
+        self.buffer.set_text(&snapshot.text);
+        self.buffer.move_to(CursorPosition::new(snapshot.caret));
+        self.anchor = snapshot.anchor;
+    }
+
+    /// Move cursor left, or to the start of a selection.
     pub fn move_left(&mut self) {
-        self.edits.close();
-        if self.is_all_selected {
-            self.is_all_selected = false;
-            self.buffer.move_start();
-            return;
-        }
-        self.buffer.move_left();
+        self.move_caret(Motion::Left);
     }
 
-    /// Move cursor right, clearing selection and placing cursor at end if selected.
+    /// Move cursor right, or to the end of a selection.
     pub fn move_right(&mut self) {
-        self.edits.close();
-        if self.is_all_selected {
-            self.is_all_selected = false;
-            self.buffer.move_end();
-            return;
-        }
-        self.buffer.move_right();
+        self.move_caret(Motion::Right);
     }
 
     /// Move cursor to the start of the buffer.
     pub fn move_start(&mut self) {
-        self.edits.close();
-        self.is_all_selected = false;
-        self.buffer.move_start();
+        self.move_caret(Motion::Start);
     }
 
     /// Move cursor to the end of the buffer.
     pub fn move_end(&mut self) {
-        self.edits.close();
-        self.is_all_selected = false;
-        self.buffer.move_end();
+        self.move_caret(Motion::End);
     }
 
     /// Reset the buffer with the canonical URL and clear focus and selection state.
@@ -270,6 +385,7 @@ impl OmniboxState {
         }
         self.buffer.set_text(&url.to_text());
         self.select_all();
+        self.journal.end();
     }
 
     /// Whether the text differs from the active URL's.

@@ -38,11 +38,15 @@ pub enum BrowserCommand {
     Cut,
     /// Select the whole address.
     SelectAll,
+    /// Take back the last edit of the address.
+    Undo,
+    /// Make an edit taken back again.
+    Redo,
 }
 
 impl BrowserCommand {
     /// Every command, for name lookup.
-    const ALL: [Self; 16] = [
+    const ALL: [Self; 18] = [
         Self::FocusOmnibox,
         Self::GoBack,
         Self::GoForward,
@@ -59,6 +63,8 @@ impl BrowserCommand {
         Self::Copy,
         Self::Cut,
         Self::SelectAll,
+        Self::Undo,
+        Self::Redo,
     ];
 
     /// The action name scripts use for this command.
@@ -81,6 +87,8 @@ impl BrowserCommand {
             Self::Copy => "copy",
             Self::Cut => "cut",
             Self::SelectAll => "select_all",
+            Self::Undo => "undo",
+            Self::Redo => "redo",
         }
     }
 
@@ -90,7 +98,7 @@ impl BrowserCommand {
     pub const fn works_with(self, focus: FocusTarget) -> bool {
         match self {
             Self::FocusOmnibox | Self::GoBack | Self::GoForward | Self::Reload => true,
-            Self::Paste | Self::Copy | Self::Cut | Self::SelectAll => {
+            Self::Paste | Self::Copy | Self::Cut | Self::SelectAll | Self::Undo | Self::Redo => {
                 matches!(focus, FocusTarget::Omnibox)
             }
             _ => matches!(focus, FocusTarget::Content),
@@ -116,7 +124,7 @@ impl BrowserCommand {
     /// Whether holding the key runs the command again.
     #[must_use]
     pub const fn repeats(self) -> bool {
-        self.scrolls()
+        self.scrolls() || matches!(self, Self::Undo | Self::Redo)
     }
 }
 

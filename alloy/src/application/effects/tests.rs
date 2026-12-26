@@ -7,8 +7,10 @@ use browser::{
     BrowsingContext, FetchPayload, FetchRequest, FetchResult, LoadedDocument, MarkupDiscoverer,
     NavigationId,
 };
+use history::UndoManager;
 use network::Url;
 use platform::HostOs;
+use ui::TextEdit;
 use ui::{Keymap, UiController, UiEffect, UiEffects};
 use window::WindowTitle;
 
@@ -31,6 +33,7 @@ impl FetchExecutor for RecordingFetcher {
 
 /// The state an executor borrows.
 struct Fixture {
+    edits: UndoManager<TextEdit>,
     browsing: BrowsingContext<MarkupDiscoverer>,
     ui: UiController,
     damage: PendingDamage,
@@ -46,6 +49,7 @@ impl Fixture {
             damage: PendingDamage::default(),
             title: PendingTitle::default(),
             fetcher: RecordingFetcher::default(),
+            edits: UndoManager::default(),
         }
     }
 
@@ -56,6 +60,7 @@ impl Fixture {
             &mut self.damage,
             &mut self.title,
             &self.fetcher,
+            &mut self.edits,
         )
     }
 }

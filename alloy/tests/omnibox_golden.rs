@@ -69,8 +69,8 @@ fn unfocused_omnibox_emits_expected_display_command_sequence() {
     let commands: Vec<_> = display_list.iter().collect();
     assert_eq!(
         commands.len(),
-        3,
-        "unfocused non-empty omnibox must emit exactly 3 commands"
+        5,
+        "unfocused non-empty omnibox must emit exactly 5 commands"
     );
 
     // Command 0: Chrome background rectangle
@@ -110,8 +110,10 @@ fn unfocused_omnibox_emits_expected_display_command_sequence() {
         other => panic!("expected DrawRect for input box, got {other:?}"),
     }
 
-    // Command 2: Text run with buffer text
-    match commands[2] {
+    // Commands 2 to 4: the text run, clipped to the box
+    assert!(matches!(commands[2], DisplayCommand::PushClip { .. }));
+    assert!(matches!(commands[4], DisplayCommand::PopClip));
+    match commands[3] {
         DisplayCommand::DrawText {
             glyphs,
             color,
@@ -146,8 +148,8 @@ fn focused_omnibox_emits_active_border_and_caret() {
     let commands: Vec<_> = display_list.iter().collect();
     assert_eq!(
         commands.len(),
-        5,
-        "focused non-empty omnibox must emit exactly 5 commands"
+        7,
+        "focused non-empty omnibox must emit exactly 7 commands"
     );
 
     // Command 0: Chrome background
@@ -188,8 +190,8 @@ fn focused_omnibox_emits_active_border_and_caret() {
         other => panic!("expected DrawRect for inner input box, got {other:?}"),
     }
 
-    // Command 3: Text run
-    match commands[3] {
+    // Command 4: Text run
+    match commands[4] {
         DisplayCommand::DrawText {
             glyphs,
             color,
@@ -204,8 +206,8 @@ fn focused_omnibox_emits_active_border_and_caret() {
         other => panic!("expected DrawText, got {other:?}"),
     }
 
-    // Command 4: Vertical cursor bar (caret)
-    match commands[4] {
+    // Command 5: Vertical cursor bar (caret)
+    match commands[5] {
         DisplayCommand::DrawRect {
             rect,
             color,
@@ -321,8 +323,8 @@ fn empty_omnibox_command_sequences() {
     let focused_list = focused_builder.build().expect("build list");
     assert_eq!(
         focused_list.len(),
-        4,
-        "focused empty omnibox must emit background, focus border, input box and caret"
+        6,
+        "focused empty omnibox must emit background, focus border, input box and the clipped caret"
     );
 }
 
@@ -477,7 +479,7 @@ fn custom_theme_styling_and_dynamic_colors_rendered_into_display_list() {
     let display_list = builder.build().expect("build succeeds");
 
     let commands: Vec<_> = display_list.iter().collect();
-    assert_eq!(commands.len(), 5);
+    assert_eq!(commands.len(), 7);
 
     // Command 0: custom chrome background
     match commands[0] {
@@ -497,14 +499,14 @@ fn custom_theme_styling_and_dynamic_colors_rendered_into_display_list() {
         other => panic!("expected DrawRect for inner input, got {other:?}"),
     }
 
-    // Command 3: custom text color
-    match commands[3] {
+    // Command 4: custom text color
+    match commands[4] {
         DisplayCommand::DrawText { color, .. } => assert_eq!(*color, custom_text_color),
         other => panic!("expected DrawText for text, got {other:?}"),
     }
 
-    // Command 4: custom caret color
-    match commands[4] {
+    // Command 5: custom caret color
+    match commands[5] {
         DisplayCommand::DrawRect { color, .. } => assert_eq!(*color, custom_caret_color),
         other => panic!("expected DrawRect for caret, got {other:?}"),
     }
@@ -523,3 +525,41 @@ fn custom_theme_styling_and_dynamic_colors_rendered_into_display_list() {
 /// id; a drift would draw the omnibox with a font the provider never registered.
 #[test]
 fn the_chrome_font_is_the_default_page_font() {}
+
+/// Paints `state` 320 wide and compares it with the golden image `name`.
+fn assert_bar_golden(state: &OmniboxState, name: &str) {
+    let frame =
+        rasterize_omnibox(state, 320, Arc::new(deterministic_font_provider())).expect("render");
+    assert_matches_golden(&frame, &golden_path(name));
+}
+
+fn focused_on(address: &str) -> OmniboxState {
+    let mut state = OmniboxState::with_url(Url::parse(address).expect("valid url"));
+    state.focus();
+    state
+}
+
+#[test]
+fn a_selected_part_of_the_address_is_painted_behind_its_text() {
+    let mut state = focused_on("https://example.com/");
+    state.select(8, 15);
+
+    assert_bar_golden(&state, "omnibox_selected_part.png");
+}
+
+#[test]
+fn a_wholly_selected_address_is_painted_whole() {
+    let mut state = focused_on("https://example.com/");
+    state.select_all_by_user();
+
+    assert_bar_golden(&state, "omnibox_selected_all.png");
+}
+
+#[test]
+fn a_long_address_stays_in_the_box_scrolled_to_its_caret() {
+    let mut state = focused_on("https://example.com/a/path/that/is/much/longer/than/the/box");
+    state.move_end();
+    state.select_all_by_user();
+
+    assert_bar_golden(&state, "omnibox_long_address.png");
+}

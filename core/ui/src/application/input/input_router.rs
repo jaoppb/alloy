@@ -94,6 +94,9 @@ impl InputRouter {
     fn edit_or_typed(&self, event: &KeyEvent) -> Option<UiInput> {
         let modifiers = event.modifiers();
         if let Some(edit) = EditKey::from_logical(event.logical()) {
+            if let Some(caret) = self.policy.caret_key(edit, modifiers) {
+                return Some(UiInput::Edit(caret));
+            }
             // A submit is an action, not an edit: an auto-repeat does not repeat it.
             let repeated_submit = edit == EditKey::Enter && !event.state().is_pressed();
             return (!repeated_submit && self.permits(modifiers, AltMeaning::Command))

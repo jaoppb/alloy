@@ -156,6 +156,10 @@ impl Session {
         self.press(logical, None, Modifiers::NONE);
     }
 
+    fn shift(&mut self, logical: LogicalKey) {
+        self.press(logical, None, Modifiers::NONE.with_shift());
+    }
+
     fn answer(&mut self) {
         self.clipboard.answer();
         self.settle();
@@ -448,4 +452,36 @@ fn without_a_clipboard_cut_keeps_the_address() {
     pump(&mut system, &mut presenter, &mut app);
 
     assert_eq!(app.ui.omnibox().text(), PAGE);
+}
+
+#[test]
+fn copy_cut_and_paste_act_on_the_selected_part() {
+    let mut session = Session::editing(HeldAnswers::default());
+    session.named(LogicalKey::End);
+    for _ in 0..4 {
+        session.shift(LogicalKey::ArrowLeft);
+    }
+
+    session.ctrl("c");
+    assert_eq!(session.clipboard.contents().as_deref(), Some("com/"));
+    session.ctrl("x");
+    session.answer();
+    assert_eq!(session.text(), "http://example.");
+    session.ctrl("z");
+    session.named(LogicalKey::End);
+    session.ctrl("v");
+    session.answer();
+    assert_eq!(session.text(), "http://example.com/com/");
+}
+
+#[test]
+fn copy_and_cut_leave_the_clipboard_alone_without_a_selection() {
+    let mut session = Session::editing(HeldAnswers::holding("kept"));
+    session.named(LogicalKey::End);
+
+    session.ctrl("c");
+    session.ctrl("x");
+    session.answer();
+
+    assert_eq!(session.clipboard.contents().as_deref(), Some("kept"));
 }

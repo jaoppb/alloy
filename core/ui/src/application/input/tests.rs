@@ -9,10 +9,11 @@ use window::{
 };
 
 use super::{InputRouter, UiController};
+use crate::application::omnibox::BarLayout;
 use crate::domain::input::{
     BrowserCommand, FocusTarget, Keymap, KeymapBinding, UiEffect, UiEffects, UiInput,
 };
-use crate::domain::omnibox::EditKey;
+use crate::domain::omnibox::{EditKey, Motion};
 use crate::domain::render_tree::UiRenderTree;
 use crate::domain::theme::OmniboxTheme;
 
@@ -152,7 +153,7 @@ fn macos_option_composes_text_while_cmd_is_a_command() {
 }
 
 #[test]
-fn macos_option_backspace_is_not_an_edit() {
+fn macos_option_backspace_deletes_a_word() {
     let backspace = key(
         LogicalKey::Backspace,
         KeyCode::BACKSPACE,
@@ -161,8 +162,8 @@ fn macos_option_backspace_is_not_an_edit() {
         KeyState::Pressed,
     );
     assert_eq!(
-        router(HostOs::MacOs).route_key(&backspace, FocusTarget::Content),
-        None
+        router(HostOs::MacOs).route_key(&backspace, FocusTarget::Omnibox),
+        Some(UiInput::Edit(EditKey::DeleteTo(Motion::WordLeft)))
     );
 }
 
@@ -258,7 +259,10 @@ fn named_editing_keys_edit_unless_a_command_modifier_is_held() {
         route(&backspace(Modifiers::NONE.with_shift())),
         Some(UiInput::Edit(EditKey::Backspace))
     );
-    assert_eq!(route(&backspace(CTRL)), None);
+    assert_eq!(
+        route(&backspace(CTRL)),
+        Some(UiInput::Edit(EditKey::DeleteTo(Motion::WordLeft)))
+    );
     assert_eq!(route(&backspace(ALT)), None);
     assert_eq!(
         route(&backspace(ALT_GRAPH)),
@@ -328,7 +332,7 @@ fn clicking_the_chrome_focuses_the_omnibox() {
     let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
     let tree = tree_with(link_region());
     assert_eq!(
-        controller.handle_press(&tree, chrome_position(), core::time::Duration::ZERO),
+        press(&mut controller, &tree, chrome_position()),
         UiEffects::from(UiEffect::ChromeDamaged)
     );
     assert_eq!(controller.focus(), FocusTarget::Omnibox);
@@ -339,8 +343,8 @@ fn clicking_a_link_asks_the_browser_to_follow_it_and_takes_focus_from_the_omnibo
     let region = link_region();
     let tree = tree_with(region);
     let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
-    controller.handle_press(&tree, chrome_position(), core::time::Duration::ZERO);
-    let effect = controller.handle_press(&tree, content_position(20.0), core::time::Duration::ZERO);
+    press(&mut controller, &tree, chrome_position());
+    let effect = press(&mut controller, &tree, content_position(20.0));
     let expected = UiEffects::from(UiEffect::ChromeDamaged).then(UiEffect::FollowLink(region.id()));
     assert_eq!(
         effect, expected,
@@ -354,7 +358,7 @@ fn clicking_a_link_without_address_editing_only_follows_it() {
     let region = link_region();
     let tree = tree_with(region);
     let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
-    let effect = controller.handle_press(&tree, content_position(20.0), core::time::Duration::ZERO);
+    let effect = press(&mut controller, &tree, content_position(20.0));
     assert_eq!(effect, UiEffects::from(UiEffect::FollowLink(region.id())));
 }
 
@@ -363,12 +367,11 @@ fn clicking_empty_page_content_only_moves_focus() {
     let tree = tree_with(link_region());
     let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
     assert_eq!(
-        controller.handle_press(&tree, content_position(300.0), core::time::Duration::ZERO),
+        press(&mut controller, &tree, content_position(300.0)),
         UiEffects::none()
     );
-    controller.handle_press(&tree, chrome_position(), core::time::Duration::ZERO);
-    let effect =
-        controller.handle_press(&tree, content_position(300.0), core::time::Duration::ZERO);
+    press(&mut controller, &tree, chrome_position());
+    let effect = press(&mut controller, &tree, content_position(300.0));
     assert_eq!(effect, UiEffects::from(UiEffect::ChromeDamaged));
     assert_eq!(controller.focus(), FocusTarget::Content);
 }
@@ -570,11 +573,7 @@ fn a_scroll_command_on_a_button_needs_page_focus() {
     let pressed = controller.handle_button(&tree, PointerButton::Middle, Modifiers::NONE);
     assert_eq!(effects_of(pressed), [scroll_by(0, 40)]);
 
-    controller.handle_press(
-        &tree,
-        PhysicalPosition::new(100.0, 10.0),
-        core::time::Duration::ZERO,
-    );
+    press(&mut controller, &tree, PhysicalPosition::new(100.0, 10.0));
     let pressed = controller.handle_button(&tree, PointerButton::Middle, Modifiers::NONE);
     assert!(effects_of(pressed).is_empty());
 }
@@ -613,4 +612,101 @@ fn a_held_clipboard_chord_fires_once() {
             "{letter}"
         );
     }
+}
+
+/// A press with no modifiers, at time zero, over the block test font.
+fn press(
+    controller: &mut UiController,
+    tree: &UiRenderTree,
+    position: PhysicalPosition,
+) -> UiEffects {
+    let font = graphics::SyntheticFontProvider::new();
+    let width = graphics::Au::from_whole_px(800).unwrap();
+    let layout = BarLayout::new(&OmniboxTheme::DEFAULT, width, &font);
+    controller.handle_press(
+        tree,
+        position,
+        Modifiers::NONE,
+        core::time::Duration::ZERO,
+        &layout,
+    )
+}
+
+fn edit_of(host: HostOs, logical: LogicalKey, modifiers: Modifiers) -> Option<UiInput> {
+    let event = named(logical, modifiers, KeyState::Pressed);
+    InputRouter::new(Keymap::for_host(host), host).route_key(&event, FocusTarget::Omnibox)
+}
+
+#[test]
+fn each_host_moves_and_deletes_by_word_with_its_own_key() {
+    let option = ALT;
+    let command = Modifiers::NONE.with_super_key();
+    let cases = [
+        (
+            HostOs::Other,
+            LogicalKey::ArrowRight,
+            CTRL,
+            EditKey::Move(Motion::WordEnd),
+        ),
+        (
+            HostOs::Windows,
+            LogicalKey::ArrowRight,
+            CTRL,
+            EditKey::Move(Motion::NextWord),
+        ),
+        (
+            HostOs::MacOs,
+            LogicalKey::ArrowRight,
+            option,
+            EditKey::Move(Motion::WordEnd),
+        ),
+        (
+            HostOs::MacOs,
+            LogicalKey::ArrowLeft,
+            command,
+            EditKey::Move(Motion::Start),
+        ),
+        (
+            HostOs::MacOs,
+            LogicalKey::ArrowRight,
+            command.with_shift(),
+            EditKey::Select(Motion::End),
+        ),
+        (
+            HostOs::MacOs,
+            LogicalKey::Backspace,
+            option,
+            EditKey::DeleteTo(Motion::WordLeft),
+        ),
+        (
+            HostOs::Windows,
+            LogicalKey::Delete,
+            CTRL,
+            EditKey::DeleteTo(Motion::NextWord),
+        ),
+    ];
+
+    for (host, logical, modifiers, edit) in cases {
+        assert_eq!(
+            edit_of(host, logical.clone(), modifiers),
+            Some(UiInput::Edit(edit)),
+            "{host:?} {logical:?}"
+        );
+    }
+}
+
+#[test]
+fn a_modifier_that_is_no_text_key_leaves_the_caret_alone() {
+    let alt_gr_arrow = CTRL.with_alt_graph();
+
+    assert_eq!(edit_of(HostOs::MacOs, LogicalKey::ArrowRight, CTRL), None);
+    assert_eq!(
+        edit_of(HostOs::Other, LogicalKey::Home, ALT),
+        None,
+        "Alt+Home is a browser's, not the field's"
+    );
+    assert_eq!(
+        edit_of(HostOs::Other, LogicalKey::ArrowRight, alt_gr_arrow),
+        Some(UiInput::Edit(EditKey::ArrowRight))
+    );
 }

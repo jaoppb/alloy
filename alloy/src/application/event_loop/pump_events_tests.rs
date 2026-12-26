@@ -55,7 +55,7 @@ fn folded(batch: &[WindowEvent]) -> Vec<String> {
 fn describe(input: &OrderedInput) -> String {
     match input {
         OrderedInput::Resized(viewport) => format!("resize {}", viewport.width()),
-        OrderedInput::Press(position) => format!("click {}", position.x()),
+        OrderedInput::Press(position, _) => format!("click {}", position.x()),
         OrderedInput::Drag(position) => format!("drag {}", position.x()),
         OrderedInput::Release(position) => format!("release {}", position.x()),
         OrderedInput::PointerLost => "lost".to_owned(),

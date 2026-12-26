@@ -50,7 +50,7 @@ impl OmniboxController {
 
     /// Whether the entire buffer text is currently selected.
     #[must_use]
-    pub const fn is_all_selected(&self) -> bool {
+    pub fn is_all_selected(&self) -> bool {
         self.state.is_all_selected()
     }
 
@@ -79,6 +79,8 @@ impl OmniboxController {
             UiInput::Command(BrowserCommand::Paste) => self.request_paste(),
             UiInput::Command(BrowserCommand::Copy) => self.copy_selection(),
             UiInput::Command(BrowserCommand::Cut) => self.request_cut(),
+            UiInput::Command(BrowserCommand::Undo) => self.if_focused(UiEffect::Undo),
+            UiInput::Command(BrowserCommand::Redo) => self.if_focused(UiEffect::Redo),
             // The rest are the page's (`UiController`).
             UiInput::Command(_) => UiEffect::None,
             UiInput::Insert(text) => self.handle_text_input(text.as_str()),
@@ -112,7 +114,18 @@ impl OmniboxController {
         UiEffect::ChromeDamaged
     }
 
-    const fn select_all(&mut self) -> UiEffect {
+    pub(crate) const fn state_mut(&mut self) -> &mut OmniboxState {
+        &mut self.state
+    }
+
+    fn if_focused(&self, effect: UiEffect) -> UiEffect {
+        if !self.state.is_focused() {
+            return UiEffect::None;
+        }
+        effect
+    }
+
+    fn select_all(&mut self) -> UiEffect {
         if !self.state.is_focused() {
             return UiEffect::None;
         }
@@ -143,7 +156,7 @@ impl OmniboxController {
     }
 
     /// Grants focus to the omnibox and selects all existing text.
-    pub const fn focus(&mut self) -> UiEffect {
+    pub fn focus(&mut self) -> UiEffect {
         self.state.focus();
         self.state.select_all();
         UiEffect::ChromeDamaged
@@ -199,7 +212,15 @@ impl OmniboxController {
             EditKey::ArrowRight => self.execute_move_right(),
             EditKey::Home => self.execute_move_start(),
             EditKey::End => self.execute_move_end(),
+            EditKey::Move(motion) => self.edited(|state| state.move_caret(motion)),
+            EditKey::Select(motion) => self.edited(|state| state.extend(motion)),
+            EditKey::DeleteTo(motion) => self.edited(|state| state.delete_to(motion)),
         }
+    }
+
+    fn edited(&mut self, edit: impl FnOnce(&mut OmniboxState)) -> UiEffect {
+        edit(&mut self.state);
+        UiEffect::ChromeDamaged
     }
 
     fn execute_backspace(&mut self) -> UiEffect {

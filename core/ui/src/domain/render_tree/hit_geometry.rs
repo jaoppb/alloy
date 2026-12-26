@@ -10,7 +10,7 @@ use graphics::{AU_PER_PX, Au, Rect};
 /// A pointer coordinate in whole pixels, as raw `Au` — `None` when it is not
 /// finite and so lies inside no area.
 #[must_use]
-pub(super) fn snapped_raw_au(pixels: f64) -> Option<f64> {
+pub fn snapped_raw_au(pixels: f64) -> Option<f64> {
     pixels
         .is_finite()
         .then(|| pixels.round() * f64::from(AU_PER_PX))

@@ -119,6 +119,10 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
 - **#280 — held pointer** (ADR-0027 amendment): `core/ui`'s `PointerCapture` keeps a primary-button press on what was
   pressed until the release, outside the window too, and ticks while it is held; the loop only forwards. The time comes
   from `alloy`'s `Clock` port, so tests set it.
+- **#516 — editing the address bar** (ADR-0035): the selection runs from an anchor to the caret, which stands between
+  grapheme clusters; words are letters, digits and `_`. Mouse, Shift and the host's word key select; long text is
+  clipped and scrolled (`omnibox::BarView`, read by both the painter and the pointer). Undo and redo go through
+  `alloy`'s `UndoManager` from `core/history`, which also holds the session history. No suggestions or context menu.
 - **#109 — `core/ui`** (epic #110, ADR-0026): the render tree, hit testing, theme, omnibox and `OmniboxClassifier` moved
   out of `alloy` (and `network`) into `core/ui`, with no re-export left behind. `core/region` holds the ids `ui` and
   `browser` share; `arch-lint.toml` (`ui-isolated`, `region-isolated`) keeps the two siblings apart.
@@ -273,6 +277,7 @@ to; hardcoding user-facing policy into Rust violates the core pattern.
 | `core/browser`               | `browser`       | Pure browsing context: `BrowsingContext`, `NavigationId` supersession, `RegionId` link regions, error page, subresource discovery, `ImageStore` — returns `BrowserEffect`s, never spawns a thread (ADR-0026) |
 | `core/ui`                    | `ui`            | Browser chrome: `UiRenderTree` + hit testing, theme, omnibox (state, controller, painter, `OmniboxClassifier`). Sibling of `browser`, sees the page only as `region::ContentRegion`s (ADR-0026) |
 | `core/region`                | `region`        | Leaf shared by `ui` and `browser`: `ContextId`, `LayoutEpoch`, `RegionId`, `ContentRegion` — so neither depends on the other (ADR-0026) |
+| `core/history`               | `history`       | Leaf: `Timeline` (bounded entries and the one shown) and `UndoManager` of `Reversible` commands (ADR-0035) |
 | `core/clipboard`             | `clipboard`     | `Clipboard` port, headless `MemoryClipboard`, system adapters (PRD-012, ADR-0033)                                          |
 | `core/wayland-clipboard`     | `wayland-clipboard` | Safe wrapper over `smithay-clipboard`: the only hand-written `unsafe` (ADR-0018 amendment, ADR-0033)                  |
 | `core/css`                   | `css`           | Parser, selectors, cascade, box model / inline formatting / Flexbox layout (v0.5 B0–B4)                                   |

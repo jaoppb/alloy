@@ -17,12 +17,16 @@ description = "The browser chrome as a widget domain: UI render tree, hit testin
 clipboard = { path = "../clipboard", default-features = false }
 # Domain types and the display-list builder only; the rasterizer stays off.
 graphics = { path = "../graphics", default-features = false }
+# The command trait the address bar's edits implement (ADR-0035).
+history = { path = "../history" }
 # `Url`, `NetworkError`; the sockets and TLS stay off.
 network = { path = "../network", default-features = false }
 platform = { path = "../platform" }
 region = { path = "../region" }
 thiserror = { workspace = true }
 tracing = { workspace = true }
+# Grapheme clusters: where a caret may stand.
+unicode-segmentation = { workspace = true }
 # Event vocabulary only (`SurfaceSize`, `PhysicalPosition`, `LogicalKey`, `InputText`); no winit.
 window = { path = "../window", default-features = false }
 

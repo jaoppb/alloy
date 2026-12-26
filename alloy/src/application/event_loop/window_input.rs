@@ -12,7 +12,7 @@ use crate::application::wheel::Wheel;
 pub enum OrderedInput {
     Resized(SurfaceSize),
     /// A primary-button press, where the pointer was at that moment.
-    Press(PhysicalPosition),
+    Press(PhysicalPosition, ButtonPress),
     /// The pointer moved with the primary button down.
     Drag(PhysicalPosition),
     /// The primary button came up.

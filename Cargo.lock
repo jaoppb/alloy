@@ -53,6 +53,7 @@ dependencies = [
  "dom",
  "engine",
  "graphics",
+ "history",
  "html",
  "network",
  "platform",
@@ -2391,11 +2392,13 @@ version = "0.1.0"
 dependencies = [
  "clipboard",
  "graphics",
+ "history",
  "network",
  "platform",
  "region",
  "thiserror 2.0.17",
  "tracing",
+ "unicode-segmentation",
  "window",
 ]
 

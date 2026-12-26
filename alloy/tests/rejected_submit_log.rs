@@ -76,8 +76,15 @@ fn a_rejected_submit_warns_with_the_cause_and_not_the_typed_text() {
         ui.handle_text_committed(typed),
         ui.handle_key(&tree, &enter),
     ];
-    let mut executor =
-        EffectExecutor::new(&mut browsing, &mut ui, &mut damage, &mut title, &NoFetch);
+    let mut edits = history::UndoManager::default();
+    let mut executor = EffectExecutor::new(
+        &mut browsing,
+        &mut ui,
+        &mut damage,
+        &mut title,
+        &NoFetch,
+        &mut edits,
+    );
     for effect in effects {
         executor.execute_ui(effect);
     }

@@ -38,7 +38,7 @@ const SHARED_BINDINGS: [(&str, &str); 23] = [
     ("ctrl+f5", "reload"),
 ];
 
-const MACOS_BINDINGS: [(&str, &str); 16] = [
+const MACOS_BINDINGS: [(&str, &str); 20] = [
     ("cmd+[", "go_back"),
     ("cmd+]", "go_forward"),
     ("cmd+code:[", "go_back"),
@@ -56,9 +56,13 @@ const MACOS_BINDINGS: [(&str, &str); 16] = [
     ("cmd+code:x", "cut"),
     ("cmd+a", "select_all"),
     ("cmd+code:a", "select_all"),
+    ("cmd+z", "undo"),
+    ("cmd+code:z", "undo"),
+    ("cmd+shift+z", "redo"),
+    ("cmd+shift+code:z", "redo"),
 ];
 
-const OTHER_BINDINGS: [(&str, &str); 16] = [
+const OTHER_BINDINGS: [(&str, &str); 22] = [
     ("alt+left", "go_back"),
     ("alt+right", "go_forward"),
     ("ctrl+r", "reload"),
@@ -76,6 +80,12 @@ const OTHER_BINDINGS: [(&str, &str); 16] = [
     ("ctrl+code:x", "cut"),
     ("ctrl+a", "select_all"),
     ("ctrl+code:a", "select_all"),
+    ("ctrl+z", "undo"),
+    ("ctrl+code:z", "undo"),
+    ("ctrl+shift+z", "redo"),
+    ("ctrl+shift+code:z", "redo"),
+    ("ctrl+y", "redo"),
+    ("ctrl+code:y", "redo"),
 ];
 
 /// Chord → [`BrowserCommand`]. Resolved in Rust on every key press; a script
