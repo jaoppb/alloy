@@ -1,6 +1,8 @@
 //! The document a context currently shows, with the sheets fetched and the
 //! images requested for it.
 
+use std::cell::OnceCell;
+
 use css::StyleSheetSet;
 use dom::DomTree;
 use graphics::ImageId;
@@ -19,8 +21,9 @@ pub struct Document {
     tree: DomTree,
     url: Option<Url>,
     base_url: Option<Url>,
-    /// The sheets that arrived, composed from `stylesheets`.
-    sheets: StyleSheetSet,
+    /// The sheets that arrived, composed from `stylesheets` when next read, so
+    /// that answering many of them composes once.
+    sheets: OnceCell<StyleSheetSet>,
     stylesheets: StylesheetSlots,
     images: ImageStore,
     requested_images: Vec<ImageRequest>,
@@ -49,7 +52,7 @@ impl Document {
             tree,
             url,
             base_url,
-            sheets: StyleSheetSet::new(),
+            sheets: OnceCell::new(),
             stylesheets: StylesheetSlots::default(),
             images: ImageStore::new(),
             requested_images: Vec::new(),
@@ -85,8 +88,8 @@ impl Document {
 
     /// The external stylesheets absorbed so far, at author precedence.
     #[must_use]
-    pub const fn sheets(&self) -> &StyleSheetSet {
-        &self.sheets
+    pub fn sheets(&self) -> &StyleSheetSet {
+        self.sheets.get_or_init(|| self.stylesheets.composed())
     }
 
     /// The images this document requested, with what became of each.
@@ -161,7 +164,7 @@ impl Document {
         retention: Retention,
     ) {
         self.stylesheets.answer(request, sheet, bytes, retention);
-        self.sheets = self.stylesheets.composed();
+        self.sheets.take();
     }
 
     /// The bytes of HTML and CSS source behind the page.
@@ -174,7 +177,7 @@ impl Document {
     /// Lets go of what is not to be kept, as the page is left.
     pub fn discard_unkept(&mut self) {
         self.stylesheets.discard_unkept();
-        self.sheets = self.stylesheets.composed();
+        self.sheets.take();
         for id in self.unkept_images.drain(..) {
             self.images.forget(id);
         }
