@@ -10,7 +10,8 @@ use region::ContextId;
 use super::BrowsingContext;
 use crate::domain::{
     BrowserEffect, DocumentRequest, Effects, FetchFailure, FetchPayload, FetchRequest, FetchResult,
-    ImageState, LinkTarget, LinkTargets, LoadedDocument, NavigationId, SubresourceRequest,
+    ImageState, LayoutReport, LinkTarget, LinkTargets, LoadedDocument, NavigationId, PageLayout,
+    SubresourceRequest,
 };
 use crate::infrastructure::MarkupDiscoverer;
 
@@ -80,6 +81,10 @@ fn load(context: &mut TestContext, markup: &str, at: &Url) -> NavigationId {
 /// The links of a layout, in paint order.
 fn links(hrefs: &[&str]) -> LinkTargets {
     hrefs.iter().map(|href| link(href)).collect()
+}
+
+fn report(links: LinkTargets) -> LayoutReport {
+    LayoutReport::new(links, PageLayout::default())
 }
 
 fn link(href: &str) -> LinkTarget {
@@ -405,8 +410,8 @@ fn a_completed_layout_mints_regions_under_a_new_epoch_each_time() {
     let mut context = context();
     load(&mut context, "<body>hi</body>", &page("a.html"));
 
-    let first = context.layout_completed(links(&["/a"]));
-    let second = context.layout_completed(links(&["/a"]));
+    let first = context.layout_completed(report(links(&["/a"])));
+    let second = context.layout_completed(report(links(&["/a"])));
 
     assert_ne!(first, second);
     assert_eq!(context.content_regions().count(), 1);
@@ -420,7 +425,7 @@ fn following_a_link_resolves_against_the_base_and_supersedes_what_is_in_flight()
         r#"<head><base href="https://cdn.example/app/"></head><body>x</body>"#,
         &url("https://example.com/index.html"),
     );
-    context.layout_completed(links(&["docs.html"]));
+    context.layout_completed(report(links(&["docs.html"])));
     let region = context.content_regions().next().unwrap().id();
     let target = url("https://cdn.example/app/docs.html");
 
@@ -446,26 +451,10 @@ fn following_a_link_resolves_against_the_base_and_supersedes_what_is_in_flight()
 }
 
 #[test]
-fn following_an_in_page_anchor_does_nothing() {
-    let mut context = context();
-    load(&mut context, "<body>x</body>", &page("a.html"));
-    context.layout_completed(links(&["#section"]));
-    let region = context.content_regions().next().unwrap().id();
-    let before = context.current_navigation();
-
-    assert!(context.follow_link(region).is_empty());
-    assert_eq!(
-        context.current_navigation(),
-        before,
-        "no navigation started"
-    );
-}
-
-#[test]
 fn a_link_followed_with_a_stale_layout_epoch_is_ignored() {
     let mut context = context();
     load(&mut context, "<body>old</body>", &page("old.html"));
-    context.layout_completed(links(&["/old-target"]));
+    context.layout_completed(report(links(&["/old-target"])));
     let stale = context.content_regions().next().unwrap().id();
     // The document is swapped but nothing has laid it out yet.
     load(&mut context, "<body>new</body>", &page("new.html"));
@@ -484,7 +473,7 @@ fn a_link_followed_with_a_stale_layout_epoch_is_ignored() {
 fn a_document_swap_forgets_the_old_documents_regions() {
     let mut context = context();
     load(&mut context, "<body>old</body>", &page("old.html"));
-    context.layout_completed(links(&["/a", "/b"]));
+    context.layout_completed(report(links(&["/a", "/b"])));
 
     load(&mut context, "<body>new</body>", &page("new.html"));
 
@@ -494,7 +483,7 @@ fn a_document_swap_forgets_the_old_documents_regions() {
 #[test]
 fn a_link_followed_before_any_document_is_ignored() {
     let mut context = context();
-    context.layout_completed(links(&["/a"]));
+    context.layout_completed(report(links(&["/a"])));
     let region = context.content_regions().next().unwrap().id();
 
     assert!(context.follow_link(region).is_empty());
@@ -504,9 +493,9 @@ fn a_link_followed_before_any_document_is_ignored() {
 fn a_region_from_before_a_relayout_does_not_follow_the_new_layouts_link_at_its_index() {
     let mut context = context();
     load(&mut context, "<body>x</body>", &page("a.html"));
-    context.layout_completed(links(&["/before"]));
+    context.layout_completed(report(links(&["/before"])));
     let before = context.content_regions().next().unwrap().id();
-    context.layout_completed(links(&["/after"]));
+    context.layout_completed(report(links(&["/after"])));
 
     assert!(context.follow_link(before).is_empty());
 }

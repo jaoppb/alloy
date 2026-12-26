@@ -21,7 +21,7 @@
 use crate::domain::cursor::CursorIcon;
 use crate::domain::event::{PointerButton, WindowEvent};
 use crate::domain::key_event::KeyEvent;
-use crate::domain::scroll::{ScrollDelta, ScrollOffset};
+use crate::domain::scroll::{ScrollDelta, ScrollMovement};
 use crate::domain::surface::{PhysicalPosition, SurfaceSize};
 use crate::domain::text::InputText;
 use crate::infrastructure::keyboard::{KeyInput, KeyboardState, Origin};
@@ -66,7 +66,10 @@ pub fn map_window_event(
             InputText::new(text).map(WindowEvent::TextCommitted)
         }
         winit::event::WindowEvent::MouseWheel { delta, .. } => {
-            map_scroll_delta(delta).map(WindowEvent::Scroll)
+            map_scroll_delta(delta).map(|delta| WindowEvent::Scroll {
+                delta,
+                modifiers: keyboard.held(),
+            })
         }
         winit::event::WindowEvent::RedrawRequested => Some(WindowEvent::RedrawRequested),
 
@@ -136,10 +139,10 @@ pub const fn map_cursor_icon(icon: CursorIcon) -> winit::window::CursorIcon {
 fn map_scroll_delta(delta: winit::event::MouseScrollDelta) -> Option<ScrollDelta> {
     match delta {
         winit::event::MouseScrollDelta::LineDelta(x, y) => {
-            ScrollOffset::new(-f64::from(x), -f64::from(y)).map(ScrollDelta::Lines)
+            ScrollMovement::new(-f64::from(x), -f64::from(y)).map(ScrollDelta::Lines)
         }
         winit::event::MouseScrollDelta::PixelDelta(position) => {
-            ScrollOffset::new(-position.x, -position.y).map(ScrollDelta::Pixels)
+            ScrollMovement::new(-position.x, -position.y).map(ScrollDelta::Pixels)
         }
     }
 }

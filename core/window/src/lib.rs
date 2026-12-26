@@ -18,7 +18,7 @@
 //!   [`SurfaceSize`] / [`ScaleFactor`] / [`PhysicalPosition`], [`FrameView`],
 //!   [`WindowAttributes`] / [`WindowTitle`] / [`WindowId`], the keyboard
 //!   vocabulary ([`KeyEvent`], [`LogicalKey`], [`KeyCode`], [`Modifiers`],
-//!   [`InputText`]), [`CursorIcon`], [`ScrollDelta`] / [`ScrollOffset`], and the typed [`WindowError`] /
+//!   [`InputText`]), [`CursorIcon`], [`ScrollDelta`] / [`ScrollMovement`], and the typed [`WindowError`] /
 //!   [`WindowOperation`].
 //! - [`application`] — the two ports ([`WindowSystem`], [`Presenter`],
 //!   [`PumpStatus`]) and the [`conformance`] suite.
@@ -92,7 +92,11 @@ pub mod infrastructure;
 /// `4 -> 5`: `WindowEvent::Scroll` is now `Scroll(ScrollDelta)`, which keeps
 /// lines apart from physical pixels and holds only finite values (issue #183).
 /// The sign flipped too: positive is now further down and further right.
-pub const PORT_SCHEMA_VERSION: u32 = 5;
+///
+/// `5 -> 6`: `WindowEvent::Scroll` is now `Scroll { delta, modifiers }`, since
+/// Shift + wheel cannot be known otherwise (issue #371), and `ScrollOffset` is
+/// renamed `ScrollMovement`: it is a distance, not a position.
+pub const PORT_SCHEMA_VERSION: u32 = 6;
 
 pub use application::conformance;
 pub use application::{Presenter, PumpStatus, WindowSystem};
@@ -106,7 +110,7 @@ pub use domain::key::KeyCode;
 pub use domain::key_event::{KeyEvent, KeyState};
 pub use domain::logical_key::LogicalKey;
 pub use domain::modifiers::Modifiers;
-pub use domain::scroll::{ScrollDelta, ScrollOffset};
+pub use domain::scroll::{ScrollDelta, ScrollMovement};
 pub use domain::surface::{PhysicalPosition, ScaleFactor, SurfaceSize};
 pub use domain::text::InputText;
 pub use infrastructure::{HeadlessWindowSystem, RecordingPresenter};

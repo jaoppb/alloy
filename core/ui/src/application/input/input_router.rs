@@ -4,7 +4,7 @@ use platform::HostOs;
 use window::{InputText, KeyEvent, Modifiers};
 
 use super::modifier_policy::{AltMeaning, ModifierPolicy};
-use crate::domain::input::{Keymap, UiInput};
+use crate::domain::input::{FocusTarget, Keymap, UiInput};
 use crate::domain::omnibox::EditKey;
 
 /// Decides what each key event means.
@@ -35,22 +35,26 @@ impl InputRouter {
 
     /// The input `event` stands for, or `None` when it stands for none.
     ///
-    /// For a press or auto-repeat, in order: (1) a keymap binding wins, so
+    /// For a press or auto-repeat, in order: (1) a keymap binding wins (unless
+    /// its command needs page focus and `focus` is elsewhere), so
     /// Ctrl+AltGr+L stays bindable; (2) `AltGr` + text inserts; (3) on Windows,
     /// exactly Ctrl+Alt + text inserts (the left Ctrl+Alt Windows accepts as
     /// `AltGr`); (4) Ctrl, Super or Alt without `AltGr` drops the press;
     /// (5) otherwise a named editing key edits and text inserts. Shift never
-    /// blocks. A release never produces input, and a held binding fires once.
+    /// blocks. A release never produces input, and a held binding fires once
+    /// unless its command repeats.
     #[must_use]
-    pub fn route_key(&self, event: &KeyEvent) -> Option<UiInput> {
+    pub fn route_key(&self, event: &KeyEvent, focus: FocusTarget) -> Option<UiInput> {
         if event.state().is_released() {
             return None;
         }
-        if let Some(command) = self.keymap.resolve(event) {
-            return event
-                .state()
-                .is_pressed()
-                .then_some(UiInput::Command(command));
+        let bound = self
+            .keymap
+            .resolve(event)
+            .filter(|command| !command.needs_page_focus() || matches!(focus, FocusTarget::Content));
+        if let Some(command) = bound {
+            let fires = event.state().is_pressed() || command.repeats();
+            return fires.then_some(UiInput::Command(command));
         }
         self.composed_text(event)
             .or_else(|| self.edit_or_typed(event))

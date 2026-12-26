@@ -6,10 +6,13 @@ mod document_request;
 mod effect;
 mod fetch;
 mod image_store;
+mod layout_report;
 mod link;
 mod link_target;
 mod navigation;
 mod regions;
+mod scroll;
+mod section_targets;
 mod shared_frames;
 mod stats;
 mod subresource;
@@ -22,10 +25,13 @@ pub use fetch::{FetchFailure, FetchPayload, FetchRequest, FetchResult, LoadedDoc
 pub use image_store::{
     ImageBudget, ImageBudgetExceeded, ImageState, ImageStore, StoreSnapshot, image_id_of,
 };
-pub use link::LinkDestination;
+pub use layout_report::LayoutReport;
+pub use link::resolve_link;
 pub use link_target::{LinkTarget, LinkTargets};
 pub use navigation::{NavigationId, Navigations};
 pub use regions::{ContentRegions, RegionError};
+pub use scroll::{AxisLock, PageLayout, ScrollLocks, ScrollOffset, ScrollPosition};
+pub use section_targets::SectionTargets;
 pub(crate) use stats::Accepted;
 pub use stats::ContextStats;
 pub use subresource::{ImageRequest, StylesheetRequest, SubresourceRequest, Subresources};

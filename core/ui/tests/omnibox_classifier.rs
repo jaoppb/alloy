@@ -35,13 +35,13 @@ fn explicit_schemes_are_resolved_directly() {
 }
 
 #[test]
-fn explicit_scheme_drops_fragment_per_url_contract() {
+fn explicit_scheme_keeps_the_fragment() {
     let destination = classifier()
         .classify("https://example.com/page?query=1#fragment")
         .unwrap();
     assert_eq!(
         destination.url().to_text(),
-        "https://example.com/page?query=1"
+        "https://example.com/page?query=1#fragment"
     );
 }
 

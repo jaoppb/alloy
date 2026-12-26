@@ -1,9 +1,5 @@
 //! [`Keymap`] — chord → command bindings, as data.
 
-// One allow for the file: `BrowserCommand` has a single variant today, so the
-// map's values are zero-sized; it gains more with #115 and #50.
-#![allow(clippy::zero_sized_map_values)]
-
 use std::collections::HashMap;
 
 use window::KeyEvent;
@@ -13,13 +9,23 @@ use super::{BrowserCommand, KeyChord, KeymapBinding, KeymapError};
 /// What Alloy binds out of the box, in the same text a script supplies: by
 /// logical key, and by position for layouts whose logical key is not Latin.
 /// No Ctrl+Alt chord, so Windows' left Ctrl+Alt (`AltGr`) still types.
-const DEFAULT_BINDINGS: [(&str, &str); 6] = [
+const DEFAULT_BINDINGS: [(&str, &str); 16] = [
     ("ctrl+l", "focus_omnibox"),
     ("super+l", "focus_omnibox"),
     ("alt+d", "focus_omnibox"),
     ("ctrl+code:l", "focus_omnibox"),
     ("super+code:l", "focus_omnibox"),
     ("alt+code:d", "focus_omnibox"),
+    ("arrowup", "scroll_up"),
+    ("arrowdown", "scroll_down"),
+    ("arrowleft", "scroll_left"),
+    ("arrowright", "scroll_right"),
+    ("pageup", "scroll_page_up"),
+    ("pagedown", "scroll_page_down"),
+    ("shift+space", "scroll_page_up"),
+    ("space", "scroll_page_down"),
+    ("home", "scroll_to_top"),
+    ("end", "scroll_to_bottom"),
 ];
 
 /// Chord → [`BrowserCommand`]. Resolved in Rust on every key press; a script

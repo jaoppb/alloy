@@ -1,0 +1,232 @@
+//! Where the page is scrolled to, and the one rule that settles it against a
+//! layout (#371).
+//!
+//! [`ScrollPosition::settled`] is pure: the painter calls it before rastering
+//! and the browsing context when it adopts the layout, so the two cannot
+//! disagree.
+
+use graphics::{Au, Point, Size};
+use network::Fragment;
+
+use crate::domain::section_targets::SectionTargets;
+
+/// How far the viewport's top left corner is into the document. Kept in `Au`, so
+/// fractional touchpad pixels add up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScrollOffset {
+    x: Au,
+    y: Au,
+}
+
+impl ScrollOffset {
+    pub const TOP_LEFT: Self = Self {
+        x: Au::ZERO,
+        y: Au::ZERO,
+    };
+
+    #[must_use]
+    pub const fn new(x: Au, y: Au) -> Self {
+        Self { x, y }
+    }
+
+    #[must_use]
+    pub const fn x(self) -> Au {
+        self.x
+    }
+
+    #[must_use]
+    pub const fn y(self) -> Au {
+        self.y
+    }
+
+    /// The offset rounded to whole pixels, as it is drawn and hit-tested.
+    #[must_use]
+    pub const fn snapped(self) -> Self {
+        Self::new(whole_pixels(self.x), whole_pixels(self.y))
+    }
+}
+
+const fn whole_pixels(value: Au) -> Au {
+    let pixel = graphics::AU_PER_PX;
+    let nearest = value.raw().saturating_add(pixel / 2).div_euclid(pixel);
+    Au::from_raw(nearest.saturating_mul(pixel))
+}
+
+/// What `overflow` on the viewport does to one axis (CSS Overflow L3 §3.3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AxisLock {
+    #[default]
+    Free,
+    /// The user cannot scroll it; a section link still can.
+    Hidden,
+    /// Nothing scrolls it.
+    Clip,
+}
+
+/// The lock of each axis.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScrollLocks {
+    x: AxisLock,
+    y: AxisLock,
+}
+
+impl ScrollLocks {
+    #[must_use]
+    pub const fn new(x: AxisLock, y: AxisLock) -> Self {
+        Self { x, y }
+    }
+}
+
+/// What scrolling needs to know about one layout.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PageLayout {
+    page: Size,
+    viewport: Size,
+    locks: ScrollLocks,
+    targets: SectionTargets,
+}
+
+impl PageLayout {
+    #[must_use]
+    pub const fn new(
+        page: Size,
+        viewport: Size,
+        locks: ScrollLocks,
+        targets: SectionTargets,
+    ) -> Self {
+        Self {
+            page,
+            viewport,
+            locks,
+            targets,
+        }
+    }
+
+    /// The size of the part of the page the viewport shows at once.
+    #[must_use]
+    pub const fn viewport(&self) -> Size {
+        self.viewport
+    }
+
+    /// The furthest the page scrolls on each axis.
+    #[must_use]
+    pub const fn end(&self) -> ScrollOffset {
+        ScrollOffset::new(
+            overflow(self.page.width(), self.viewport.width()),
+            overflow(self.page.height(), self.viewport.height()),
+        )
+    }
+}
+
+const fn overflow(page: Au, viewport: Au) -> Au {
+    page.saturating_sub(viewport).larger(Au::ZERO)
+}
+
+/// The offset of one document, and the section it is being held at.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ScrollPosition {
+    offset: ScrollOffset,
+    target: Option<Fragment>,
+}
+
+impl ScrollPosition {
+    /// The top of a new document that is to show `target`.
+    #[must_use]
+    pub const fn at_top(target: Option<Fragment>) -> Self {
+        Self {
+            offset: ScrollOffset::TOP_LEFT,
+            target,
+        }
+    }
+
+    #[must_use]
+    pub const fn offset(&self) -> ScrollOffset {
+        self.offset
+    }
+
+    /// The offset `page` is shown at: the section's place if there is one to
+    /// hold, else where the user left it, kept inside the page.
+    #[must_use]
+    pub fn settled(&self, page: &PageLayout) -> ScrollOffset {
+        let wanted = self.target_offset(page).unwrap_or(self.offset);
+        let end = page.end();
+        ScrollOffset::new(
+            kept_inside(wanted.x, end.x, page.locks.x),
+            kept_inside(wanted.y, end.y, page.locks.y),
+        )
+    }
+
+    /// The target's top left. `x` moves only for a target out of sight.
+    fn target_offset(&self, page: &PageLayout) -> Option<ScrollOffset> {
+        let place: Point = page.targets.find(self.target.as_ref()?)?;
+        let left = self.offset.x;
+        let shown = left..left.saturating_add(page.viewport.width());
+        let x = if shown.contains(&place.horizontal()) {
+            left
+        } else {
+            place.horizontal()
+        };
+        Some(ScrollOffset::new(x, place.vertical()))
+    }
+
+    /// Goes back to `offset`, letting go of any section.
+    pub fn restore(&mut self, offset: ScrollOffset) {
+        self.offset = offset;
+        self.target = None;
+    }
+
+    /// Takes the offset `page` is shown at.
+    pub fn settle(&mut self, page: &PageLayout) {
+        self.offset = self.settled(page);
+    }
+
+    /// Goes to `target` and holds it until the user scrolls.
+    pub fn jump(&mut self, target: Fragment) {
+        self.target = Some(target);
+    }
+
+    /// The user moved by a distance: the section is let go.
+    pub fn move_by(&mut self, x: Au, y: Au, page: &PageLayout) {
+        let end = page.end();
+        let moved = ScrollOffset::new(
+            self.offset.x.saturating_add(x),
+            self.offset.y.saturating_add(y),
+        );
+        self.move_to(moved, end, page);
+    }
+
+    /// The user went to the top; `x` stays.
+    pub fn move_to_top(&mut self, page: &PageLayout) {
+        self.move_to(ScrollOffset::new(self.offset.x, Au::ZERO), page.end(), page);
+    }
+
+    /// The user went to the bottom; `x` stays.
+    pub fn move_to_bottom(&mut self, page: &PageLayout) {
+        let end = page.end();
+        self.move_to(ScrollOffset::new(self.offset.x, end.y), end, page);
+    }
+
+    fn move_to(&mut self, wanted: ScrollOffset, end: ScrollOffset, page: &PageLayout) {
+        self.target = None;
+        self.offset = ScrollOffset::new(
+            user_axis(self.offset.x, wanted.x, end.x, page.locks.x),
+            user_axis(self.offset.y, wanted.y, end.y, page.locks.y),
+        );
+    }
+}
+
+/// Where a locked or free axis may rest.
+const fn kept_inside(wanted: Au, end: Au, lock: AxisLock) -> Au {
+    match lock {
+        AxisLock::Clip => Au::ZERO,
+        AxisLock::Free | AxisLock::Hidden => wanted.larger(Au::ZERO).smaller(end),
+    }
+}
+
+/// Where the user's scroll leaves an axis at `current`.
+const fn user_axis(current: Au, wanted: Au, end: Au, lock: AxisLock) -> Au {
+    match lock {
+        AxisLock::Free => kept_inside(wanted, end, lock),
+        AxisLock::Hidden | AxisLock::Clip => current,
+    }
+}

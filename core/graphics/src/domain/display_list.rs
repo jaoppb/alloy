@@ -7,6 +7,7 @@
 
 use crate::domain::command::DisplayCommand;
 use crate::domain::command_index::CommandIndex;
+use crate::domain::unit::Au;
 
 /// A sanitized, immutable sequence of drawing instructions.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -30,6 +31,15 @@ impl DisplayList {
     /// guarantee this crate offers conditional.
     pub(crate) const fn from_sanitized(commands: Vec<DisplayCommand>) -> Self {
         Self { commands }
+    }
+
+    /// A copy drawn `horizontal` and `vertical` further on. Moving by whole
+    /// pixels moves the drawn pixels and changes none of them, which is what
+    /// lets a strip of a scrolled page be rastered on its own surface.
+    #[must_use]
+    pub fn translated(&self, horizontal: Au, vertical: Au) -> Self {
+        let moved = |command: &DisplayCommand| command.translated(horizontal, vertical);
+        Self::from_sanitized(self.commands.iter().map(moved).collect())
     }
 
     #[must_use]

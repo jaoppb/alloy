@@ -23,6 +23,8 @@ mod failure_tests;
 #[cfg(test)]
 mod keyboard_tests;
 #[cfg(test)]
+mod scroll_tests;
+#[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod tests;
@@ -43,6 +45,7 @@ use crate::application::keymap::resolve_keymap;
 use crate::application::loop_stats::LoopStats;
 use crate::application::pending_title::PendingTitle;
 use crate::application::ports::{FetchExecutor, IdlePause, KeymapSource};
+use crate::application::wheel::Wheel;
 use crate::error::AlloyError;
 
 /// One browser session: browsing context, chrome, pending damage and the
@@ -172,7 +175,7 @@ where
 
     /// Routes a key event through the chrome and executes what it asks for.
     pub fn handle_key(&mut self, key: &KeyEvent) {
-        let effects = self.ui.handle_key(key);
+        let effects = self.ui.handle_key(&self.ui_tree, key);
         self.executor().execute_ui(effects);
     }
 
@@ -185,6 +188,17 @@ where
     /// Dispatches a primary-button press at `position` through the chrome.
     pub fn handle_click(&mut self, position: PhysicalPosition) {
         let effects = self.ui.handle_click(&self.ui_tree, position);
+        self.executor().execute_ui(effects);
+    }
+
+    /// Scrolls the page for a wheel or touchpad movement.
+    pub(crate) fn handle_wheel(&mut self, wheel: &Wheel) {
+        let effects = self.ui.handle_scroll(
+            &self.ui_tree,
+            wheel.delta(),
+            wheel.modifiers(),
+            wheel.pointer(),
+        );
         self.executor().execute_ui(effects);
     }
 
@@ -222,7 +236,7 @@ where
             return;
         }
         self.viewport = viewport;
-        self.ui_tree = ui_tree_for(viewport, &self.theme, self.browsing.content_regions());
+        self.rebuild_ui_tree();
         self.damage.record(Damage::Viewport);
     }
 

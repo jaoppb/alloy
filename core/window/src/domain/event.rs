@@ -10,6 +10,7 @@
 //! (`ADR-0011` item 3).
 
 use crate::domain::key_event::KeyEvent;
+use crate::domain::modifiers::Modifiers;
 use crate::domain::scroll::ScrollDelta;
 use crate::domain::surface::{PhysicalPosition, SurfaceSize};
 use crate::domain::text::InputText;
@@ -41,8 +42,12 @@ pub enum WindowEvent {
     TextCommitted(InputText),
     /// A scroll wheel or touchpad-pan gesture, in lines or physical pixels.
     /// Positive `y` is further down the page and positive `x` further right
-    /// (the DOM wheel convention); see [`ScrollDelta`].
-    Scroll(ScrollDelta),
+    /// (the DOM wheel convention); see [`ScrollDelta`]. `modifiers` are those
+    /// held at that moment; the adapter does not swap axes for any of them.
+    Scroll {
+        delta: ScrollDelta,
+        modifiers: Modifiers,
+    },
     /// The surface should be repainted and presented.
     RedrawRequested,
 }

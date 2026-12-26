@@ -33,7 +33,7 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
 - **B4 — `core/css`**: a full layout engine over the B0–B3 port skeleton — box model (`BoxEdges`, margin collapse,
   `box-sizing`), a complete inline formatting context (word segmentation, whitespace collapse, `text-align` incl.
   `justify`, baseline alignment), and Flexbox (CSS Flexbox L1 §9, single-line; multi-line `flex-wrap` documented as a
-  cut in `core/css/tests/data/MANIFEST.md` for v0.7). `css::PORT_SCHEMA_VERSION = 28` (`3` at the `I3` freeze; `4`–`10`
+  cut in `core/css/tests/data/MANIFEST.md` for v0.7). `css::PORT_SCHEMA_VERSION = 30` (`3` at the `I3` freeze; `4`–`10`
   fonts, shorthands, positioning/constraints/overflow, visual/typography/grid/logical, the PR #19 review
   round, #63, #64; `11` per-line inline fragments #134, `12` body-of-root and scroll-container facts #135, `13` `inline`
   as the initial `display` #136, `14` `<br>` #82, `15` the `NaturalSizes` port and replaced-element sizing #83,
@@ -41,7 +41,8 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `21` anonymous flex text items #234, `22` content-based flex item sizes #441, `23` `rem` against the root font
   size #221, `24` min/max sizes, flex gap and auto margins #54, `25` parsing cannot fail #191, `26` `flex`, `flex-flow`
   and `order` #66, `27` the generated `<details>` summary #92, `28` typed numeric tokens #464; `16`–`18` were never
-  published). Frozen at integration point `I3`: `docs/architecture/style-cascade-port-contract.md`.
+  published; `29` `:root`, separated `var()` values and logical border shorthands #488/#489, `30` a box for empty inline
+  elements #371). Frozen at integration point `I3`: `docs/architecture/style-cascade-port-contract.md`.
 - **B5 — `core/html`**: HTML5 tokenizer + `TreeSink`/`TokenSink` ports (PRD-008) — WHATWG §13.2.5 state machine for the
   states a real document uses, `<script>`/`<style>` raw-text mode, minimal tag-omission rules.
   `core/html/tests/data/MANIFEST.md` + `manifest_runner.rs` mirror B1's two-way consistency gate.
@@ -73,20 +74,22 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `core/runtime/rhai/benches/baselines/` and the blocking `hook-benchmark` CI job checks it.
 - **C0/C1 — `core/network`**: hand-written HTTP/1.1 client, `rustls`+`ring` TLS (the C0 spike found the pure-Rust
   RustCrypto alternative NO-GO — `docs/reports/SPIKE-C0-TLS-PROVIDER.md`), `HttpTransport`/`RequestPolicy` ports
-  (`PRD-009`). `network::PORT_SCHEMA_VERSION = 4`, frozen at `I4` (`1→2` #114: `PolicyVerdict::request_to_send` replaced
+  (`PRD-009`). `network::PORT_SCHEMA_VERSION = 5`, frozen at `I4` (`1→2` #114: `PolicyVerdict::request_to_send` replaced
   by `into_request`; `2→3` #222: `execute` takes the policy and `decide` judges every redirect `Hop`; `3→4` #465:
-  `NetworkError::PolicyDenied` names the denied `url`; `docs/architecture/http-transport-port-contract.md` §4).
+  `NetworkError::PolicyDenied` names the denied `url`; `4→5` #371: `Url` keeps its fragment;
+  `docs/architecture/http-transport-port-contract.md` §4).
 - **C2 — `core/window`**: `winit`+`softbuffer` adapter, `WindowSystem`/`Presenter` ports (`PRD-010`), headless reference
-  (`HeadlessWindowSystem`/`RecordingPresenter`). `window::PORT_SCHEMA_VERSION = 5` (`1→2`:
+  (`HeadlessWindowSystem`/`RecordingPresenter`). `window::PORT_SCHEMA_VERSION = 6` (`1→2`:
   `WindowSystem::request_redraw` added during I4; `2→3`: `TextInput`/`ControlKey` for Omnibox #44; `3→4` (#112,
   ADR-0027): one `WindowEvent::Key(KeyEvent)` per press carrying logical/physical key, `text`, `Modifiers` (incl.
   `alt_graph()`) and `Pressed | Repeated | Released`, `TextCommitted(InputText)` for IME commits only, `set_title` and
   `set_cursor`; `ControlKey` and key-produced `TextInput` are gone, no alias; `4→5` (#183): `Scroll(ScrollDelta)`,
-  `Lines | Pixels`, positive further down and right). Frozen at `I4`: a bump needs a `PRD-010` §6 note. The adapter
-  never decides shortcut versus typing — `KeyEvent::text` ignores Ctrl on Linux (Ctrl+L carries `"l"`), so a consumer
-  reads `modifiers` first; `core/ui`'s `InputRouter` + data-driven `Keymap` (#113, ADR-0027) now decide shortcut versus
-  typing; `alloy` forwards `KeyEvent`s whole (`arch-lint` `event-loop-no-key-policy`: no key type named under
-  `event_loop/`; accessor calls are left to review).
+  `Lines | Pixels`, positive further down and right; `5→6` (#371): `Scroll { delta, modifiers }`, `ScrollOffset` renamed
+  `ScrollMovement`). Frozen at `I4`: a bump needs a `PRD-010` §6 note. The adapter never decides shortcut versus typing
+  — `KeyEvent::text` ignores Ctrl on Linux (Ctrl+L carries `"l"`), so a consumer reads `modifiers` first; `core/ui`'s
+  `InputRouter` + data-driven `Keymap` (#113, ADR-0027) now decide shortcut versus typing; `alloy` forwards `KeyEvent`s
+  whole (`arch-lint` `event-loop-no-key-policy`: no key type named under `event_loop/`; accessor calls are left to
+  review).
 - **EE — `core/engine`**: `EngineError::Subsystem { subsystem: SubsystemName, .. }` generalizes the v0.2 `Dom` variant
   to cover Css/Graphics/Network/Window uniformly (`PRD-002` §4.5).
 - **P (docs/CI only)**: ADR-0018 (`unsafe` by threat surface) and ADR-0019 (single event loop) → `Accepted`; N-02
@@ -130,6 +133,10 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `BrowserEffect::TitleChanged` (first HTML `<title>`, collapsed, else the URL) is recorded by the executor in
   `PendingTitle` and applied by `pump_once` with `set_title` (#84). Not wired (no effect emitted yet): hover →
   `set_cursor` (#68).
+- **#371 — viewport scrolling** (ADR-0019 and ADR-0027 amendments): the browsing context owns the offset, the clamp, the
+  `overflow` locks of the viewport and the section a `#fragment` holds; `core/ui` turns keys and the wheel into
+  distances; `Damage::Scroll` shifts the content layer and rasters only the exposed strips (`DisplayList::translated`),
+  never a relayout. No scrollbar yet (#468).
 - **I4 — `alloy <url>`, native window rendering**: on `main` since PR #16 (`split/07`); `alloy/tests/e2e_golden.rs` is
   the mock-driven golden (`MockTransport` + `HeadlessWindowSystem`/`RecordingPresenter`), the coalescing invariants are
   unit tests in `browser_app/coalescing_tests.rs`, and the loop itself has the #115 shape above.

@@ -100,7 +100,7 @@ pub enum AlloyError {
     /// A stylesheet's body is not valid UTF-8 text. Reported rather than read
     /// as an empty sheet, so the page's styling never vanishes without a trace.
     #[error("{url} returned a stylesheet that is not valid UTF-8 text")]
-    NonTextualStylesheet { url: network::Url },
+    NonTextualStylesheet { url: String },
 }
 
 /// The error page shows the message; the cause stays in [`AlloyError`] and the log.

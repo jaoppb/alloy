@@ -32,6 +32,12 @@ impl Px {
         Self(value)
     }
 
+    /// A length the platform reported in double precision.
+    #[must_use]
+    pub const fn from_f64(value: f64) -> Self {
+        Self(convert::narrow_to_f32(value))
+    }
+
     #[must_use]
     pub const fn get(self) -> f32 {
         self.0

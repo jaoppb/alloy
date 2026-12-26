@@ -9,6 +9,7 @@ pub mod authority;
 pub mod body;
 pub mod defect;
 pub mod error;
+pub mod fragment;
 pub mod header_map;
 pub mod media_type;
 pub mod method;

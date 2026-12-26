@@ -14,10 +14,13 @@ use region::{ContentRegion, ContextId, LayoutEpoch, RegionId};
 use crate::application::SubresourceDiscoverer;
 use crate::domain::{
     BrowserEffect, ContentRegions, ContextStats, Document, DocumentRequest, Effects, FetchRequest,
-    LinkDestination, LinkTargets, NavigationId, Navigations,
+    LayoutReport, LinkTargets, NavigationId, Navigations, PageLayout, ScrollPosition, resolve_link,
 };
 
 mod completion;
+mod scrolling;
+#[cfg(test)]
+mod scrolling_tests;
 #[cfg(test)]
 mod tests;
 
@@ -26,6 +29,11 @@ pub struct BrowsingContext<D> {
     id: ContextId,
     navigations: Navigations,
     document: Option<Document>,
+    /// The navigation that installed `document`.
+    installed: NavigationId,
+    position: ScrollPosition,
+    /// The last layout of `document` that reached the screen.
+    page: Option<PageLayout>,
     regions: ContentRegions,
     discoverer: D,
     stats: ContextStats,
@@ -36,10 +44,14 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
     #[must_use]
     pub fn new(discoverer: D) -> Self {
         let id = ContextId::ROOT;
+        let navigations = Navigations::new(id);
         Self {
             id,
-            navigations: Navigations::new(id),
+            installed: navigations.latest(),
+            navigations,
             document: None,
+            position: ScrollPosition::default(),
+            page: None,
             regions: ContentRegions::new(id),
             discoverer,
             stats: ContextStats::default(),
@@ -49,7 +61,15 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
     /// Starts navigating to `url`, superseding every navigation and subresource
     /// fetch still in flight: their results will arrive stamped with an id that
     /// is no longer the latest and be dropped.
+    ///
+    /// A `url` naming a section of the document shown is jumped to instead,
+    /// with no fetch.
     pub fn navigate(&mut self, url: Url) -> Effects {
+        if let Some(section) = url.fragment().cloned()
+            && self.names_a_section_here(&url)
+        {
+            return self.jump_to(url, section);
+        }
         self.navigations.supersede();
         let navigation = self.navigations.latest();
         Effects::from_iter([
@@ -64,22 +84,31 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
     /// Follows the link `region` stands for. A region from an earlier layout is
     /// logged and ignored — never resolved against whatever now sits at its index.
     pub fn follow_link(&mut self, region: RegionId) -> Effects {
-        match self.link_destination(region) {
-            Some(LinkDestination::Navigate(target)) => {
-                tracing::info!(url = %target, "link clicked, navigating");
-                self.navigate(target)
-            }
-            Some(LinkDestination::InPageAnchor) => {
-                tracing::info!("in-page anchor clicked (no-op in v0.5)");
-                Effects::none()
-            }
-            None => Effects::none(),
-        }
+        let Some(target) = self.link_destination(region) else {
+            return Effects::none();
+        };
+        tracing::info!(url = %target, "link clicked, navigating");
+        self.navigate(target)
     }
 
-    /// Takes the link areas of a finished layout and mints the [`RegionId`]s
-    /// ([`BrowsingContext::content_regions`]) `core/ui` hit-tests, under a new epoch.
-    pub fn layout_completed(&mut self, links: LinkTargets) -> LayoutEpoch {
+    /// Takes a finished layout that is now on screen: mints the [`RegionId`]s
+    /// ([`BrowsingContext::content_regions`]) `core/ui` hit-tests, under a new
+    /// epoch, and settles the scroll offset against it.
+    pub fn layout_completed(&mut self, report: LayoutReport) -> LayoutEpoch {
+        let (links, page) = report.into_parts();
+        self.position.settle(&page);
+        self.page = Some(page);
+        self.replace_regions(links)
+    }
+
+    /// The page on screen could not be laid out: it has no links and does not
+    /// scroll. The offset is kept for the next layout.
+    pub fn layout_failed(&mut self) -> LayoutEpoch {
+        self.page = None;
+        self.replace_regions(LinkTargets::default())
+    }
+
+    fn replace_regions(&mut self, links: LinkTargets) -> LayoutEpoch {
         self.regions.replace(links);
         self.regions.epoch()
     }
@@ -115,14 +144,14 @@ impl<D> BrowsingContext<D> {
         self.stats
     }
 
-    fn link_destination(&self, region: RegionId) -> Option<LinkDestination> {
+    fn link_destination(&self, region: RegionId) -> Option<Url> {
         let href = self
             .regions
             .href(region)
             .inspect_err(|error| tracing::warn!(%error, "ignoring a click on a stale link region"))
             .ok()?;
-        let base_url = self.document.as_ref()?.base_url()?;
-        LinkDestination::resolve(base_url, href)
+        let document = self.document.as_ref()?;
+        resolve_link(document.url()?, document.base_url()?, href)
             .inspect_err(|error| tracing::warn!(href, %error, "failed to resolve link target"))
             .ok()
     }

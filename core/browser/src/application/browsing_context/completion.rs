@@ -9,7 +9,7 @@ use crate::application::{
 };
 use crate::domain::{
     Accepted, BrowserEffect, Document, DocumentTitle, Effects, FetchFailure, FetchPayload,
-    FetchRequest, FetchResult, LoadedDocument, NavigationId, Subresources,
+    FetchRequest, FetchResult, LoadedDocument, NavigationId, ScrollPosition, Subresources,
 };
 
 impl<D: SubresourceDiscoverer> BrowsingContext<D> {
@@ -25,7 +25,9 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
         }
         match result.into_payload() {
             FetchPayload::Document(Ok(loaded)) => self.load_document(loaded, navigation),
-            FetchPayload::Document(Err(failure)) => self.show_navigation_error(&failure),
+            FetchPayload::Document(Err(failure)) => {
+                self.show_navigation_error(&failure, navigation)
+            }
             FetchPayload::Stylesheet(media, Ok(text)) => self.absorb_stylesheet(&text, &media),
             FetchPayload::Stylesheet(_, Err(failure)) => log_failed("stylesheet", &failure),
             FetchPayload::Image(id, Ok(frame)) => self.accept_image(id, frame),
@@ -47,10 +49,11 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
         let found = self.discoverer.discover(&snapshot, &base_url);
         let title =
             document_title(&snapshot).unwrap_or_else(|| DocumentTitle::from_url(&navigation_url));
-        let mut document = Document::loaded(tree, base_url);
+        let section = navigation_url.fragment().cloned();
+        let mut document = Document::loaded(tree, navigation_url.clone(), base_url);
         document.mark_images_loading(&found);
         let mut effects = fetches_for(found, navigation);
-        self.install(document);
+        self.install(document, navigation, ScrollPosition::at_top(section));
         self.stats.record(Accepted::Navigation);
         effects.push(BrowserEffect::DocumentLoaded(self.id, navigation_url));
         effects.push(BrowserEffect::TitleChanged(self.id, title));
@@ -60,7 +63,11 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
 
     /// Replaces the page with a visible error document — a failed navigation
     /// must be seen, not just logged.
-    fn show_navigation_error(&mut self, failure: &FetchFailure) -> Effects {
+    fn show_navigation_error(
+        &mut self,
+        failure: &FetchFailure,
+        navigation: NavigationId,
+    ) -> Effects {
         tracing::error!(error = %failure, "navigation failed");
         self.stats.record(Accepted::NavigationError);
         let tree = match error_page(&failure.to_string()) {
@@ -73,7 +80,8 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
         // The embedded template always has a `<title>` (pinned by the
         // browsing-context tests); without one the window keeps its name.
         let title = document_title(&css::snapshot(&tree, tree.document()));
-        self.install(Document::generated(tree));
+        let document = Document::generated(tree);
+        self.install(document, navigation, ScrollPosition::default());
         let mut effects = Effects::none();
         if let Some(title) = title {
             effects.push(BrowserEffect::TitleChanged(self.id, title));
@@ -131,8 +139,11 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
 
     /// A new document starts from no sheets, images or link regions — and any
     /// region id minted for the old one stops resolving.
-    fn install(&mut self, document: Document) {
+    fn install(&mut self, document: Document, navigation: NavigationId, position: ScrollPosition) {
         self.regions.invalidate();
+        self.installed = navigation;
+        self.position = position;
+        self.page = None;
         self.document = Some(document);
     }
 

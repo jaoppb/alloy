@@ -13,22 +13,28 @@ mod frame;
 mod pixel;
 mod present_failures;
 mod scene;
+mod shift;
 
-use browser::{ImageStore, LinkTargets, error_page};
+use std::sync::Arc;
+
+use browser::{ImageStore, LayoutReport, ScrollOffset, error_page};
 use css::StyleSheetSet;
-use graphics::{DisplayListBuilder, FontProvider, RenderBackend, SurfaceSize as LayerSize};
+use graphics::{Au, DisplayListBuilder, FontProvider, RenderBackend, SurfaceSize as LayerSize};
 use tracing::trace_span;
 use ui::OmniboxPainter;
 use window::Presenter;
 
 pub use self::damage::{Damage, PendingDamage};
-use self::frame::{ComposedFrame, Layer};
+use self::frame::{Area, ComposedFrame, Layer};
 use self::present_failures::PresentFailures;
 pub use self::present_failures::Retry;
 pub use self::scene::{ChromeScene, ContentScene, Scene};
+use self::shift::RetainedPage;
 use crate::application::paint::DEFAULT_FONT;
 use crate::application::phase::PHASE;
-use crate::application::pipeline::{raster_frame, render_dom_with_links, surface_length_to_au};
+use crate::application::pipeline::{
+    draw_page, raster_frame, render_dom_with_links, surface_length_to_au,
+};
 use crate::error::AlloyError;
 
 /// What one layer holds.
@@ -99,17 +105,25 @@ pub enum Layout {
     /// The page could not be rastered; the layer shows the error card, or
     /// nothing, and has no links.
     Failed,
-    /// The document was laid out; these are its clickable links.
-    Done(LinkTargets),
+    /// The document was laid out.
+    Done(LayoutReport),
 }
 
 /// The outcome of [`Compositor::render`].
 pub struct Rendered {
     presented: Presented,
     layout: Layout,
+    unscrolled: Option<ScrollOffset>,
 }
 
 impl Rendered {
+    /// The offset still on screen, when a scroll could not be drawn and the
+    /// document's offset has to go back to it.
+    #[must_use]
+    pub const fn unscrolled(&self) -> Option<ScrollOffset> {
+        self.unscrolled
+    }
+
     #[must_use]
     pub const fn presented(&self) -> Presented {
         self.presented
@@ -131,6 +145,8 @@ pub struct Compositor<B> {
     /// The last chrome raster failed, so the next damage draws it again.
     chrome_stale: bool,
     content: LayerSlot,
+    /// What `content` was drawn from; `None` for an error card or no page.
+    retained: Option<RetainedPage>,
     frame: Option<ComposedFrame>,
     present_failures: PresentFailures,
 }
@@ -147,6 +163,7 @@ impl<B: RenderBackend> Compositor<B> {
             chrome: LayerSlot::Pending,
             chrome_stale: false,
             content: LayerSlot::Pending,
+            retained: None,
             frame: None,
             present_failures: PresentFailures::NONE,
         }
@@ -173,20 +190,35 @@ impl<B: RenderBackend> Compositor<B> {
             return Rendered {
                 presented: Presented::Unchanged,
                 layout: Layout::Untouched,
+                unscrolled: None,
             };
         }
         if damage.needs_chrome() || self.chrome_stale {
             trace_span!(target: PHASE, "chrome").in_scope(|| self.redraw_chrome(scene));
         }
+        let mut unscrolled = None;
         let layout = if damage.needs_content() {
             trace_span!(target: PHASE, "relayout").in_scope(|| self.redraw_content(scene))
         } else {
+            if damage.needs_scroll() {
+                unscrolled =
+                    trace_span!(target: PHASE, "scroll").in_scope(|| self.scroll_content(scene));
+            }
             Layout::Untouched
         };
         Rendered {
             presented: self.present(scene, presenter),
             layout,
+            unscrolled,
         }
+    }
+
+    /// How far the page in the content layer is scrolled.
+    #[must_use]
+    pub fn content_scroll(&self) -> ScrollOffset {
+        self.retained
+            .as_ref()
+            .map_or(ScrollOffset::TOP_LEFT, |retained| retained.at)
     }
 
     /// Presents the last composed frame again, with no raster work.
@@ -227,6 +259,38 @@ impl<B: RenderBackend> Compositor<B> {
         })
     }
 
+    /// Moves the content layer to the scene's offset. When neither the strips
+    /// nor the whole layer can be drawn the last good pixels stay, and the
+    /// offset they show is returned.
+    fn scroll_content<F: FontProvider + 'static>(
+        &mut self,
+        scene: &Scene<'_, F>,
+    ) -> Option<ScrollOffset> {
+        let (Some(retained), Some(layer)) = (self.retained.as_mut(), self.content.layer()) else {
+            return None;
+        };
+        let to = scene.content().scroll().settled(&retained.page).snapped();
+        if to == retained.at {
+            return None;
+        }
+        let backend = &mut self.content_backend;
+        let drawn = retained.shifted(layer, to, backend).or_else(|error| {
+            tracing::error!(%error, "a scrolled strip could not be rastered; redrawing the page");
+            retained.drawn(to, Area::whole(retained.size), backend)
+        });
+        match drawn {
+            Ok(layer) => {
+                retained.at = to;
+                self.content = LayerSlot::Raster(layer);
+                None
+            }
+            Err(error) => {
+                tracing::error!(%error, "the scrolled page could not be rastered");
+                Some(retained.at)
+            }
+        }
+    }
+
     /// Draws the error page into the content layer only: the document stays
     /// loaded, so the next content damage tries the real page again.
     fn show_error_card<F: FontProvider + 'static>(
@@ -234,6 +298,7 @@ impl<B: RenderBackend> Compositor<B> {
         scene: &Scene<'_, F>,
         cause: &AlloyError,
     ) {
+        self.retained = None;
         let Some(size) = scene.content().size() else {
             self.content = LayerSlot::Empty;
             return;
@@ -296,20 +361,36 @@ impl<B: RenderBackend> Compositor<B> {
         };
         let Some(size) = content.size() else {
             self.content = LayerSlot::Empty;
+            self.retained = None;
             return Ok(Layout::NoRows);
         };
-        let (framebuffer, links) = render_dom_with_links(
+        let drawing = draw_page(
             document.tree(),
             document.sheets().clone(),
             document.images(),
             size,
             scene.fonts(),
-            &mut self.content_backend,
         )?;
+        let page = drawing.report.page();
+        let at = content.scroll().settled(page).snapped();
+        let retained = RetainedPage {
+            page: page.clone(),
+            display_list: drawing.display_list,
+            at,
+            size,
+        };
+        let framebuffer = trace_span!(target: PHASE, "raster").in_scope(|| {
+            let backend = &mut self.content_backend;
+            backend.bind_images(Arc::new(document.images().snapshot()));
+            let back = |distance| Au::ZERO.saturating_sub(distance);
+            let moved = retained.display_list.translated(back(at.x()), back(at.y()));
+            raster_frame(backend, size, &moved)
+        })?;
         let layer = trace_span!(target: PHASE, "convert")
             .in_scope(|| Layer::from_framebuffer(&framebuffer));
         self.content = LayerSlot::Raster(layer);
-        Ok(Layout::Done(links))
+        self.retained = Some(retained);
+        Ok(Layout::Done(drawing.report))
     }
 
     fn present<F, R: Presenter>(&mut self, scene: &Scene<'_, F>, presenter: &mut R) -> Presented {

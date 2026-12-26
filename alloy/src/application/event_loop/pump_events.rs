@@ -4,6 +4,7 @@
 use window::{PhysicalPosition, PointerButton, PumpStatus, WindowEvent};
 
 use super::window_input::{OrderedInput, WindowInput};
+use crate::application::wheel::Wheel;
 
 /// Only the *last* resize counts and any number of redraw requests cost one
 /// repaint. Clicks, keys and commits are never coalesced: they keep their
@@ -39,6 +40,10 @@ impl PumpEvents {
                 pressed: true,
             } => self.click(),
             WindowEvent::Key(key) => self.input.push(OrderedInput::Key(key.clone())),
+            WindowEvent::Scroll { delta, modifiers } => {
+                let wheel = Wheel::new(*delta, *modifiers, self.pointer_position);
+                self.input.push(OrderedInput::Scroll(wheel));
+            }
             WindowEvent::TextCommitted(text) => {
                 self.input.push(OrderedInput::Committed(text.clone()));
             }

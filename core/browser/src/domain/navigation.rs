@@ -40,6 +40,8 @@ impl fmt::Display for NavigationId {
 #[derive(Clone, Copy, Debug)]
 pub struct Navigations {
     latest: NavigationId,
+    /// The highest sequence ever issued, so none is issued twice.
+    issued: u64,
 }
 
 impl Navigations {
@@ -51,12 +53,19 @@ impl Navigations {
                 context,
                 sequence: 0,
             },
+            issued: 0,
         }
     }
 
     /// Makes a fresh id the latest one, superseding everything in flight.
     pub const fn supersede(&mut self) {
-        self.latest.sequence = self.latest.sequence.saturating_add(1);
+        self.issued = self.issued.saturating_add(1);
+        self.latest.sequence = self.issued;
+    }
+
+    /// Makes `id` the current one again, dropping every navigation issued since.
+    pub const fn resume(&mut self, id: NavigationId) {
+        self.latest = id;
     }
 
     /// The id results are accepted under.
@@ -101,6 +110,21 @@ mod tests {
         navigations.supersede();
 
         assert_ne!(first, navigations.latest());
+    }
+
+    #[test]
+    fn resuming_an_earlier_id_never_lets_a_later_one_be_issued_again() {
+        let mut navigations = Navigations::new(ContextId::ROOT);
+        navigations.supersede();
+        let shown = navigations.latest();
+        navigations.supersede();
+        let abandoned = navigations.latest();
+        navigations.resume(shown);
+        assert!(navigations.is_latest(shown));
+
+        navigations.supersede();
+
+        assert!(!navigations.is_latest(abandoned));
     }
 
     #[test]

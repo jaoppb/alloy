@@ -3,7 +3,7 @@
 //! `std` bridges neither `f32 → i32` nor `f32 → u8`: there is no `TryFrom` for
 //! either direction, so `as` is the only conversion the language offers. Rather
 //! than scatter that carve-out across every value object that needs it, the
-//! crate concentrates it here — one file, three functions, each of which clamps
+//! crate concentrates it here — one file, four functions, each of which clamps
 //! into the target range *before* converting, so no call can truncate or wrap.
 //!
 //! This mirrors the existing house carve-out at
@@ -35,6 +35,14 @@ pub const fn round_and_clamp_to_i32(value: f32, minimum: i32, maximum: i32) -> i
 pub fn unit_interval_to_u8(value: f32) -> u8 {
     let scaled = value.clamp(0.0, 1.0) * f32::from(u8::MAX);
     scaled.round() as u8
+}
+
+/// Narrows an `f64` to the nearest `f32`; out of range becomes infinite, which
+/// [`crate::Au::from_px`] refuses.
+// `std` offers no `From<f64> for f32` because the narrowing rounds.
+#[allow(clippy::as_conversions, clippy::cast_possible_truncation)]
+pub const fn narrow_to_f32(value: f64) -> f32 {
+    value as f32
 }
 
 /// Widens an `i32` to the nearest `f32`.

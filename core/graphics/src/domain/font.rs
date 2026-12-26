@@ -120,6 +120,15 @@ impl GlyphRun {
         }
     }
 
+    /// The same glyphs, each pen position moved.
+    #[must_use]
+    pub fn translated(&self, horizontal: Au, vertical: Au) -> Self {
+        Self::from_glyphs(self.glyphs.iter().map(|instance| {
+            let position = instance.position().translated(horizontal, vertical);
+            GlyphInstance::new(instance.glyph(), position)
+        }))
+    }
+
     pub fn push(&mut self, glyph: GlyphInstance) {
         self.glyphs.push(glyph);
     }

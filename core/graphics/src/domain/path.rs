@@ -34,6 +34,36 @@ pub enum PathSegment {
     Close,
 }
 
+impl PathSegment {
+    const fn translated(self, horizontal: Au, vertical: Au) -> Self {
+        const fn moved(point: Point, horizontal: Au, vertical: Au) -> Point {
+            point.translated(horizontal, vertical)
+        }
+        match self {
+            Self::MoveTo { to } => Self::MoveTo {
+                to: moved(to, horizontal, vertical),
+            },
+            Self::LineTo { to } => Self::LineTo {
+                to: moved(to, horizontal, vertical),
+            },
+            Self::QuadraticTo { control, to } => Self::QuadraticTo {
+                control: moved(control, horizontal, vertical),
+                to: moved(to, horizontal, vertical),
+            },
+            Self::CubicTo {
+                first_control,
+                second_control,
+                to,
+            } => Self::CubicTo {
+                first_control: moved(first_control, horizontal, vertical),
+                second_control: moved(second_control, horizontal, vertical),
+                to: moved(to, horizontal, vertical),
+            },
+            Self::Close => Self::Close,
+        }
+    }
+}
+
 /// A first-class collection of outline segments.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Path {
@@ -71,6 +101,13 @@ impl Path {
 
     pub fn iter(&self) -> impl Iterator<Item = &PathSegment> + '_ {
         self.segments.iter()
+    }
+
+    /// The same outline, moved.
+    #[must_use]
+    pub fn translated(&self, horizontal: Au, vertical: Au) -> Self {
+        let moved = |segment: &PathSegment| segment.translated(horizontal, vertical);
+        Self::from_segments(self.segments.iter().map(moved))
     }
 }
 

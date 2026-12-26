@@ -38,11 +38,31 @@ fn a_bare_authority_gets_the_root_path_and_a_leading_query_keeps_it() {
 }
 
 #[test]
-fn a_fragment_never_reaches_the_url() {
-    assert_eq!(
-        url("http://example.com/a#section").to_text(),
-        "http://example.com/a"
-    );
+fn a_fragment_is_kept_and_stays_out_of_the_request_target() {
+    let linked = url("http://example.com/a?q=1#sec%20two");
+
+    assert_eq!(linked.to_text(), "http://example.com/a?q=1#sec%20two");
+    assert_eq!(linked.fragment().unwrap().decoded(), "sec two");
+    assert_eq!(linked.target().to_text(), "/a?q=1");
+    assert_eq!(linked.without_fragment(), url("http://example.com/a?q=1"));
+}
+
+#[test]
+fn a_bare_hash_is_an_empty_fragment() {
+    assert_eq!(url("http://example.com#").fragment().unwrap().as_str(), "");
+    assert_eq!(url("http://example.com").fragment(), None);
+}
+
+#[test]
+fn join_takes_the_reference_fragment_and_never_the_base_one() {
+    let base = url("http://example.com/dir/a?q=1#old");
+    let joined = |reference| base.join(reference).unwrap().to_text();
+
+    assert_eq!(joined("#new"), "http://example.com/dir/a?q=1#new");
+    assert_eq!(joined(""), "http://example.com/dir/a?q=1");
+    assert_eq!(joined("b"), "http://example.com/dir/b");
+    assert_eq!(joined("b#c"), "http://example.com/dir/b#c");
+    assert_eq!(joined("http://other.test/#d"), "http://other.test/#d");
 }
 
 #[test]
@@ -105,7 +125,7 @@ fn join_resolves_every_reference_form_against_the_base() {
     let base = url("https://example.com/dir/page?old=1");
     let join = |reference: &str| base.join(reference).unwrap().to_text();
     assert_eq!(join(""), "https://example.com/dir/page?old=1");
-    assert_eq!(join("#frag"), "https://example.com/dir/page?old=1");
+    assert_eq!(join("#frag"), "https://example.com/dir/page?old=1#frag");
     assert_eq!(join("http://other.org/x"), "http://other.org/x");
     assert_eq!(
         join("//cdn.example.com/a.css"),

@@ -11,6 +11,7 @@ pub mod image_sizes;
 pub mod keymap;
 pub mod loop_stats;
 mod overflow_clip;
+mod page_facts;
 pub mod paint;
 mod paint_scopes;
 pub mod pending_title;
@@ -18,6 +19,7 @@ mod phase;
 pub mod pipeline;
 pub mod ports;
 pub mod runtime_font;
+mod wheel;
 
 pub use browser_app::BrowserApp;
 pub use browser_services::BrowserServices;

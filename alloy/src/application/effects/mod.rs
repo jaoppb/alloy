@@ -73,6 +73,18 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
                 tracing::warn!(%error, "the address bar input was rejected");
                 self.damage.record(Damage::Chrome);
             }
+            UiEffect::ScrollBy { x, y } => {
+                let effects = self.browsing.scroll_by(x, y);
+                self.execute_browser(effects);
+            }
+            UiEffect::ScrollToTop => {
+                let effects = self.browsing.scroll_to_top();
+                self.execute_browser(effects);
+            }
+            UiEffect::ScrollToBottom => {
+                let effects = self.browsing.scroll_to_bottom();
+                self.execute_browser(effects);
+            }
             UiEffect::FollowLink(region) => {
                 let effects = self.browsing.follow_link(region);
                 self.execute_browser(effects);
@@ -87,7 +99,8 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
         for effect in effects {
             match effect {
                 BrowserEffect::NavigationStarted(_, url)
-                | BrowserEffect::DocumentLoaded(_, url) => {
+                | BrowserEffect::DocumentLoaded(_, url)
+                | BrowserEffect::AddressChanged(_, url) => {
                     self.ui.reset_to_url(&url);
                     self.damage.record(Damage::Chrome);
                 }
@@ -95,6 +108,7 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
                     self.fetcher.execute(request, navigation);
                 }
                 BrowserEffect::ContentDamaged(_) => self.damage.record(Damage::Content),
+                BrowserEffect::PageScrolled(_) => self.damage.record(Damage::Scroll),
                 BrowserEffect::TitleChanged(_, title) => self.title.record(title),
             }
         }

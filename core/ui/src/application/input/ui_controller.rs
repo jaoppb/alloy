@@ -1,10 +1,12 @@
 //! [`UiController`] — the chrome's input entry point.
 
+use graphics::Au;
 use network::Url;
 use platform::HostOs;
-use window::{InputText, KeyEvent, PhysicalPosition};
+use window::{InputText, KeyEvent, Modifiers, PhysicalPosition, ScrollDelta};
 
 use super::input_router::InputRouter;
+use super::scroll_steps::{command_scroll, wheel_scroll};
 use crate::application::omnibox::OmniboxController;
 use crate::domain::input::{FocusTarget, Keymap, UiEffect, UiEffects, UiInput};
 use crate::domain::render_tree::{UiHitTarget, UiRenderTree};
@@ -55,10 +57,32 @@ impl UiController {
         self.router.set_keymap(keymap);
     }
 
-    /// Routes a key event and applies what it resolves to.
-    pub fn handle_key(&mut self, event: &KeyEvent) -> UiEffects {
-        let routed = self.router.route_key(event);
-        self.apply(routed)
+    /// Routes a key event and applies what it resolves to; `tree` says how
+    /// tall a page step is.
+    pub fn handle_key(&mut self, tree: &UiRenderTree, event: &KeyEvent) -> UiEffects {
+        match self.router.route_key(event, self.focus()) {
+            Some(UiInput::Command(command)) if command.needs_page_focus() => {
+                command_scroll(command, page_height(tree)).into()
+            }
+            routed => self.apply(routed),
+        }
+    }
+
+    /// Scrolls the page for a wheel or touchpad movement, whatever has focus,
+    /// unless the pointer is over the chrome. A pointer never seen scrolls.
+    #[must_use]
+    pub fn handle_scroll(
+        &self,
+        tree: &UiRenderTree,
+        delta: ScrollDelta,
+        modifiers: Modifiers,
+        pointer: Option<PhysicalPosition>,
+    ) -> UiEffects {
+        let over = pointer.and_then(|position| tree.hit_test(position));
+        if matches!(over, Some(UiHitTarget::Omnibox | UiHitTarget::Chrome)) {
+            return UiEffects::none();
+        }
+        wheel_scroll(delta, modifiers).into()
     }
 
     /// Applies an input-method commit.
@@ -88,4 +112,11 @@ impl UiController {
             self.omnibox.handle_input(&input).into()
         })
     }
+}
+
+/// The rows the page has, or none when the window cannot hold any.
+fn page_height(tree: &UiRenderTree) -> Au {
+    let rows = tree.content_size().ok().flatten();
+    rows.and_then(|size| Au::from_surface_length(size.height()))
+        .unwrap_or(Au::ZERO)
 }

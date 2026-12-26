@@ -46,7 +46,7 @@ impl MockTransport {
     /// The same transport, also serving `response` for `url`.
     #[must_use]
     pub fn with_response(mut self, url: Url, response: HttpResponse) -> Self {
-        self.fixtures.insert(url, response);
+        self.fixtures.insert(url.with_fragment(None), response);
         self
     }
 
@@ -60,7 +60,7 @@ impl MockTransport {
     /// here rather than be silently accepted.
     pub fn with_wire_response(mut self, url: Url, wire: &[u8]) -> Result<Self, NetworkError> {
         let response = Self::parse_wire(wire)?;
-        self.fixtures.insert(url, response);
+        self.fixtures.insert(url.with_fragment(None), response);
         Ok(self)
     }
 
@@ -92,9 +92,16 @@ impl MockTransport {
     /// The fixture for one request, redirects not followed.
     fn exchange(&self, request: &HttpRequest) -> Result<HttpResponse, NetworkError> {
         let url = request.url();
-        let response = self.fixtures.get(url).cloned().ok_or_else(|| {
-            NetworkError::unreachable(url.authority().to_text(), "no fixture serves this target")
-        })?;
+        let response = self
+            .fixtures
+            .get(&url.without_fragment())
+            .cloned()
+            .ok_or_else(|| {
+                NetworkError::unreachable(
+                    url.authority().to_text(),
+                    "no fixture serves this target",
+                )
+            })?;
         if request.method().allows_response_body() {
             return Ok(response);
         }

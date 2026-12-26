@@ -4,7 +4,8 @@ use graphics::{Au, Point, Rect, Size};
 use platform::HostOs;
 use region::{ContentRegion, ContextId, LayoutEpoch, RegionId};
 use window::{
-    InputText, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers, PhysicalPosition, SurfaceSize,
+    InputText, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers, PhysicalPosition, ScrollDelta,
+    ScrollMovement, SurfaceSize,
 };
 
 use super::{InputRouter, UiController};
@@ -49,7 +50,7 @@ fn router(host: HostOs) -> InputRouter {
 }
 
 fn route(event: &KeyEvent) -> Option<UiInput> {
-    router(HostOs::Other).route_key(event)
+    router(HostOs::Other).route_key(event, FocusTarget::Content)
 }
 
 #[allow(clippy::unnecessary_wraps, reason = "compared with route_key's Option")]
@@ -81,7 +82,10 @@ fn ctrl_alt_gr_l_stays_bindable() {
     let (keymap, _) = Keymap::from_bindings([KeymapBinding::new("ctrl+altgr+l", "focus_omnibox")]);
     let router = InputRouter::new(keymap, HostOs::Other);
     let event = typed("l", KeyCode::KEY_L, chord);
-    assert_eq!(router.route_key(&event), focus_command());
+    assert_eq!(
+        router.route_key(&event, FocusTarget::Content),
+        focus_command()
+    );
 }
 
 #[test]
@@ -89,7 +93,10 @@ fn windows_ctrl_alt_types_text_even_with_a_ctrl_alt_binding() {
     let (keymap, _) = Keymap::from_bindings([KeymapBinding::new("ctrl+alt+q", "focus_omnibox")]);
     let windows = InputRouter::new(keymap, HostOs::Windows);
     let at_sign = typed("@", KeyCode::KEY_Q, CTRL_ALT);
-    assert_eq!(windows.route_key(&at_sign), insert("@"));
+    assert_eq!(
+        windows.route_key(&at_sign, FocusTarget::Content),
+        insert("@")
+    );
 }
 
 #[test]
@@ -98,7 +105,7 @@ fn ctrl_alt_text_is_dropped_off_windows() {
     let shifted = CTRL_ALT.with_shift();
     let windows = router(HostOs::Windows);
     assert_eq!(
-        windows.route_key(&typed("@", KeyCode::KEY_Q, shifted)),
+        windows.route_key(&typed("@", KeyCode::KEY_Q, shifted), FocusTarget::Content),
         insert("@"),
         "Shift never blocks",
     );
@@ -107,7 +114,10 @@ fn ctrl_alt_text_is_dropped_off_windows() {
 #[test]
 fn windows_ctrl_alt_with_super_is_not_alt_gr() {
     let event = typed("@", KeyCode::KEY_Q, CTRL_ALT.with_super_key());
-    assert_eq!(router(HostOs::Windows).route_key(&event), None);
+    assert_eq!(
+        router(HostOs::Windows).route_key(&event, FocusTarget::Content),
+        None
+    );
 }
 
 #[test]
@@ -128,11 +138,11 @@ fn shift_never_blocks_typing() {
 fn macos_option_composes_text_while_cmd_is_a_command() {
     let mac = router(HostOs::MacOs);
     let option_e = typed("é", KeyCode::KEY_E, ALT);
-    assert_eq!(mac.route_key(&option_e), insert("é"));
+    assert_eq!(mac.route_key(&option_e, FocusTarget::Content), insert("é"));
     let cmd_l = typed("l", KeyCode::KEY_L, Modifiers::NONE.with_super_key());
-    assert_eq!(mac.route_key(&cmd_l), focus_command());
+    assert_eq!(mac.route_key(&cmd_l, FocusTarget::Content), focus_command());
     let cmd_k = typed("k", KeyCode::KEY_K, Modifiers::NONE.with_super_key());
-    assert_eq!(mac.route_key(&cmd_k), None);
+    assert_eq!(mac.route_key(&cmd_k, FocusTarget::Content), None);
 }
 
 #[test]
@@ -144,7 +154,10 @@ fn macos_option_backspace_is_not_an_edit() {
         ALT,
         KeyState::Pressed,
     );
-    assert_eq!(router(HostOs::MacOs).route_key(&backspace), None);
+    assert_eq!(
+        router(HostOs::MacOs).route_key(&backspace, FocusTarget::Content),
+        None
+    );
 }
 
 #[test]
@@ -241,19 +254,19 @@ fn the_controller_focuses_types_and_ignores_unfocused_typing() {
     let mut controller = UiController::new(Keymap::default(), HostOs::Other);
     assert_eq!(controller.focus(), FocusTarget::Content);
     assert_eq!(
-        controller.handle_key(&typed("a", KeyCode::KEY_A, Modifiers::NONE)),
+        controller.handle_key(&window_tree(), &typed("a", KeyCode::KEY_A, Modifiers::NONE)),
         UiEffects::none()
     );
     assert_eq!(
-        controller.handle_key(&typed("l", KeyCode::KEY_L, CTRL)),
+        controller.handle_key(&window_tree(), &typed("l", KeyCode::KEY_L, CTRL)),
         UiEffects::from(UiEffect::ChromeDamaged)
     );
     assert_eq!(controller.focus(), FocusTarget::Omnibox);
     assert_eq!(
-        controller.handle_key(&typed("x", KeyCode::KEY_X, CTRL)),
+        controller.handle_key(&window_tree(), &typed("x", KeyCode::KEY_X, CTRL)),
         UiEffects::none()
     );
-    controller.handle_key(&typed("q", KeyCode::KEY_Q, Modifiers::NONE));
+    controller.handle_key(&window_tree(), &typed("q", KeyCode::KEY_Q, Modifiers::NONE));
     assert_eq!(controller.omnibox().text(), "q");
     controller.handle_text_committed(text("é"));
     assert_eq!(controller.omnibox().text(), "qé");
@@ -337,7 +350,7 @@ fn clicking_empty_page_content_only_moves_focus() {
 #[test]
 fn enter_in_the_omnibox_navigates_and_returns_focus_to_the_page() {
     let mut controller = UiController::new(Keymap::default(), HostOs::Other);
-    controller.handle_key(&typed("l", KeyCode::KEY_L, CTRL));
+    controller.handle_key(&window_tree(), &typed("l", KeyCode::KEY_L, CTRL));
     controller.handle_text_committed(text("example.com"));
     let enter = key(
         LogicalKey::Enter,
@@ -346,7 +359,152 @@ fn enter_in_the_omnibox_navigates_and_returns_focus_to_the_page() {
         Modifiers::NONE,
         KeyState::Pressed,
     );
-    let effects: Vec<UiEffect> = controller.handle_key(&enter).into_iter().collect();
+    let effects: Vec<UiEffect> = controller
+        .handle_key(&window_tree(), &enter)
+        .into_iter()
+        .collect();
     assert!(matches!(effects.as_slice(), [UiEffect::Navigate(_)]));
     assert_eq!(controller.focus(), FocusTarget::Content);
+}
+
+fn window_tree() -> UiRenderTree {
+    let viewport = SurfaceSize::new(800, 600).unwrap();
+    UiRenderTree::build(viewport, &OmniboxTheme::DEFAULT, []).unwrap()
+}
+
+// ---- scrolling (#371) ----
+
+fn named(logical: LogicalKey, modifiers: Modifiers, state: KeyState) -> KeyEvent {
+    let typed = matches!(logical, LogicalKey::Space).then_some(" ");
+    key(logical, KeyCode::KEY_A, typed, modifiers, state)
+}
+
+fn px(pixels: i32) -> Au {
+    Au::from_whole_px(pixels).unwrap()
+}
+
+fn scroll_by(x: i32, y: i32) -> UiEffect {
+    UiEffect::ScrollBy { x: px(x), y: px(y) }
+}
+
+fn effects_of(effects: UiEffects) -> Vec<UiEffect> {
+    effects.into_iter().collect()
+}
+
+#[test]
+fn each_default_key_scrolls_the_focused_page_and_repeats_while_held() {
+    let tree = window_tree();
+    let rows = i32::try_from(tree.content_size().unwrap().unwrap().height()).unwrap();
+    let page = rows - 40;
+    let shift = Modifiers::NONE.with_shift();
+    let expected = [
+        (LogicalKey::ArrowUp, Modifiers::NONE, scroll_by(0, -40)),
+        (LogicalKey::ArrowDown, Modifiers::NONE, scroll_by(0, 40)),
+        (LogicalKey::ArrowLeft, Modifiers::NONE, scroll_by(-40, 0)),
+        (LogicalKey::ArrowRight, Modifiers::NONE, scroll_by(40, 0)),
+        (LogicalKey::PageUp, Modifiers::NONE, scroll_by(0, -page)),
+        (LogicalKey::PageDown, Modifiers::NONE, scroll_by(0, page)),
+        (LogicalKey::Space, shift, scroll_by(0, -page)),
+        (LogicalKey::Space, Modifiers::NONE, scroll_by(0, page)),
+        (LogicalKey::Home, Modifiers::NONE, UiEffect::ScrollToTop),
+        (LogicalKey::End, Modifiers::NONE, UiEffect::ScrollToBottom),
+    ];
+    let mut controller = UiController::new(Keymap::default(), HostOs::Other);
+
+    for (logical, modifiers, effect) in expected {
+        for state in [KeyState::Pressed, KeyState::Repeated] {
+            let event = named(logical.clone(), modifiers, state);
+            let asked = effects_of(controller.handle_key(&tree, &event));
+            assert_eq!(
+                asked.as_slice(),
+                std::slice::from_ref(&effect),
+                "{logical:?} {state:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_page_step_never_moves_less_than_the_overlap() {
+    let viewport = SurfaceSize::new(800, 40).unwrap();
+    let tree = UiRenderTree::build(viewport, &OmniboxTheme::DEFAULT, [])
+        .unwrap_or_else(|_| UiRenderTree::fallback(viewport, &OmniboxTheme::DEFAULT));
+    let mut controller = UiController::new(Keymap::default(), HostOs::Other);
+    let event = named(LogicalKey::PageDown, Modifiers::NONE, KeyState::Pressed);
+
+    assert_eq!(
+        effects_of(controller.handle_key(&tree, &event)),
+        [scroll_by(0, 40)]
+    );
+}
+
+#[test]
+fn with_the_address_bar_focused_the_same_keys_edit_and_type() {
+    let tree = window_tree();
+    let mut controller = UiController::new(Keymap::default(), HostOs::Other);
+    controller.handle_key(&tree, &typed("l", KeyCode::KEY_L, CTRL));
+
+    for logical in [LogicalKey::Home, LogicalKey::Space, LogicalKey::ArrowLeft] {
+        let event = named(logical.clone(), Modifiers::NONE, KeyState::Pressed);
+        let asked = effects_of(controller.handle_key(&tree, &event));
+        assert_eq!(asked, [UiEffect::ChromeDamaged], "{logical:?}");
+    }
+    assert_eq!(controller.omnibox().text(), " ");
+}
+
+#[test]
+fn a_script_can_bind_a_scroll_command_to_another_key() {
+    let (keymap, rejected) = Keymap::from_bindings([KeymapBinding::new("j", "scroll_down")]);
+    assert!(rejected.is_empty());
+    let mut controller = UiController::new(keymap, HostOs::Other);
+    let event = typed("j", KeyCode::KEY_J, Modifiers::NONE);
+
+    assert_eq!(
+        effects_of(controller.handle_key(&window_tree(), &event)),
+        [scroll_by(0, 40)]
+    );
+}
+
+fn wheel(delta: ScrollDelta, modifiers: Modifiers, pointer: Option<f64>) -> Vec<UiEffect> {
+    let controller = UiController::new(Keymap::default(), HostOs::Other);
+    let pointer = pointer.map(|y| PhysicalPosition::new(100.0, y));
+    effects_of(controller.handle_scroll(&window_tree(), delta, modifiers, pointer))
+}
+
+fn lines(x: f64, y: f64) -> ScrollDelta {
+    ScrollDelta::Lines(ScrollMovement::new(x, y).unwrap())
+}
+
+#[test]
+fn a_line_is_a_hundred_pixels_and_pixels_are_themselves() {
+    let pixels = ScrollDelta::Pixels(ScrollMovement::new(3.0, -7.0).unwrap());
+
+    assert_eq!(
+        wheel(lines(0.0, 1.0), Modifiers::NONE, None),
+        [scroll_by(0, 100)]
+    );
+    assert_eq!(
+        wheel(lines(-0.25, 0.0), Modifiers::NONE, None),
+        [scroll_by(-25, 0)]
+    );
+    assert_eq!(
+        wheel(pixels, Modifiers::NONE, Some(300.0)),
+        [scroll_by(3, -7)]
+    );
+}
+
+#[test]
+fn shift_turns_the_wheel_sideways_and_ctrl_or_super_stops_it() {
+    let shift = Modifiers::NONE.with_shift();
+    let super_key = Modifiers::NONE.with_super_key();
+
+    assert_eq!(wheel(lines(0.0, 1.0), shift, None), [scroll_by(100, 0)]);
+    assert_eq!(wheel(lines(1.0, 2.0), shift, None), [scroll_by(100, 200)]);
+    assert!(wheel(lines(0.0, 1.0), CTRL, None).is_empty());
+    assert!(wheel(lines(0.0, 1.0), super_key, None).is_empty());
+}
+
+#[test]
+fn the_wheel_does_nothing_over_the_chrome() {
+    assert!(wheel(lines(0.0, 1.0), Modifiers::NONE, Some(10.0)).is_empty());
 }

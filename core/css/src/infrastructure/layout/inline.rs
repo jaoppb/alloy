@@ -15,6 +15,10 @@
 //! to every inline-block here). A `display: none` descendant contributes
 //! nothing.
 //!
+//! An inline box with no content of its own (`<a name="x"></a>`) is a **mark**:
+//! a zero-size piece that takes no room, breaks no line and adds no height, so
+//! it has a position (a section link's target, #371) and nothing else moves.
+//!
 //! An inline box or a text node gets one fragment per line it touches, and a
 //! text fragment carries the text on its line (`inline/emit.rs`, #134). Inline boxes
 //! carry no border or padding of their own (MANIFEST, "Inline formatting
@@ -51,6 +55,8 @@ enum PieceKind {
     Break,
     /// An atomic inline (`inline-block`): placed like a word, never split.
     Atomic,
+    /// Where an inline box with no content sits.
+    Mark,
 }
 
 /// One measured piece of an inline run, with the text it draws — `None` for
@@ -226,9 +232,13 @@ impl InlineFlow {
     ) -> Result<ContentFlow, CssError> {
         let run = core::mem::replace(&mut self.run, Run::new());
         let placements = place_run(&run.pieces, self.input.containing_width(), self.align);
+        let marks_only = placements.holds_marks_only();
         let mut emitter = Emitter::new(context, &placements, run.atoms);
         for item in &self.items {
             emitter.emit_node(item.node())?;
+        }
+        if marks_only {
+            return Ok(ContentFlow::marks(emitter.finish()));
         }
         Ok(ContentFlow::new(placements.height, emitter.finish()))
     }
@@ -340,6 +350,9 @@ fn collect<M: TextMeasurer>(
         return collect_line_break(context, styled, font_size, run).map(|()| None);
     }
     if styled.text().is_none() {
+        if run.walk.takes_content() && !has_content(context, styled)? {
+            run.pieces.push(mark(styled));
+        }
         queue_children(styled, input.with_parent_font_size(font_size), flow);
         return Ok(None);
     }
@@ -347,6 +360,30 @@ fn collect<M: TextMeasurer>(
         return Ok(None);
     }
     collect_text(context, styled, font_size, &mut run.pieces).map(|()| None)
+}
+
+/// Whether an inline box holds an element or some text that is not white space.
+fn has_content<M: TextMeasurer>(
+    context: &LayoutContext<'_, M>,
+    styled: &StyledNode,
+) -> Result<bool, CssError> {
+    for child in styled.children().iter() {
+        let text = context.node(child)?.text();
+        if text.is_none_or(|run| !run.as_str().trim().is_empty()) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+const fn mark(styled: &StyledNode) -> Piece {
+    Piece {
+        node: styled.node(),
+        kind: PieceKind::Mark,
+        metrics: TextMetrics::new(Au::ZERO, Au::ZERO),
+        white_space: styled.style().white_space(),
+        text: None,
+    }
 }
 
 fn queue_children(styled: &StyledNode, input: BlockInput, flow: &mut InlineFlow) {
@@ -691,6 +728,8 @@ struct LineFiller {
     lines: Vec<Line>,
     current: Line,
     pending_space: Option<Piece>,
+    /// Marks waiting for the piece that follows them, so each sits on its line.
+    marks: Vec<Piece>,
     limit: Au,
 }
 
@@ -700,6 +739,7 @@ impl LineFiller {
             lines: Vec::new(),
             current: Line::new(),
             pending_space: None,
+            marks: Vec::new(),
             limit,
         }
     }
@@ -709,12 +749,14 @@ impl LineFiller {
             PieceKind::Break => self.force_break(piece),
             PieceKind::Space => self.hold_space(piece),
             PieceKind::Word | PieceKind::Atomic => self.place_word(piece),
+            PieceKind::Mark => self.marks.push(piece),
         }
     }
 
     fn force_break(&mut self, piece: Piece) {
         self.pending_space = None;
         self.absorb_empty_line(piece);
+        self.flush_marks();
         self.current.end_at_forced_break();
         self.close();
     }
@@ -741,7 +783,28 @@ impl LineFiller {
             self.close();
         }
         self.flush_pending_space();
+        self.flush_marks();
         self.current.push(piece);
+    }
+
+    fn flush_marks(&mut self) {
+        for mark in core::mem::take(&mut self.marks) {
+            self.current.push(mark);
+        }
+    }
+
+    /// Marks after the last content stay on its line; a run of marks alone
+    /// makes one line with no height.
+    fn flush_trailing_marks(&mut self) {
+        if !self.current.is_empty() {
+            return self.flush_marks();
+        }
+        let Some(last) = self.lines.last_mut() else {
+            return self.flush_marks();
+        };
+        for mark in core::mem::take(&mut self.marks) {
+            last.push(mark);
+        }
     }
 
     fn overflows(&self, piece: &Piece) -> bool {
@@ -777,6 +840,7 @@ impl LineFiller {
     }
 
     fn finish(mut self) -> Vec<Line> {
+        self.flush_trailing_marks();
         if !self.current.is_empty() {
             self.close();
         }
@@ -799,6 +863,13 @@ struct Placed {
     rect: Rect,
     line: usize,
     text: Option<Rc<str>>,
+    is_mark: bool,
+}
+
+impl Placements {
+    fn holds_marks_only(&self) -> bool {
+        !self.pieces.is_empty() && self.pieces.iter().all(|placed| placed.is_mark)
+    }
 }
 
 fn place(lines: &[Line], content_width: Au, align: TextAlign) -> Placements {
@@ -843,14 +914,18 @@ impl LinePlacement {
 fn place_line(line: &Line, placement: LinePlacement, line_index: usize, placed: &mut Vec<Placed>) {
     let mut cursor = start_offset(line, placement);
     let extra = justification(line, placement);
-    for (index, piece) in line.pieces.iter().enumerate() {
+    let mut index = 0_usize;
+    for piece in &line.pieces {
+        let is_mark = piece.kind == PieceKind::Mark;
         let widened = widened_width(piece, extra, index);
+        index = index.saturating_add(usize::from(!is_mark));
         let rect = piece_rect(line, piece, Point::new(cursor, placement.top));
         placed.push(Placed {
             node: piece.node,
             rect,
             line: line_index,
             text: piece.text.clone(),
+            is_mark,
         });
         cursor = cursor.saturating_add(widened);
     }
@@ -858,6 +933,10 @@ fn place_line(line: &Line, placement: LinePlacement, line_index: usize, placed: 
 
 fn piece_rect(line: &Line, piece: &Piece, origin: Point) -> Rect {
     let metrics = piece.metrics;
+    // A mark sits at its line's top, where a link to it should scroll.
+    if piece.kind == PieceKind::Mark {
+        return rect_at(origin, Au::ZERO, Au::ZERO);
+    }
     let top = origin
         .vertical()
         .saturating_add(line.ascent)

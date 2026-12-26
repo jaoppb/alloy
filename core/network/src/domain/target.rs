@@ -176,7 +176,7 @@ fn decode_form_component(text: &str) -> String {
     String::from_utf8_lossy(&decoded).into_owned()
 }
 
-fn percent_decode_lenient(bytes: &[u8]) -> Vec<u8> {
+pub(super) fn percent_decode_lenient(bytes: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(bytes.len());
     let mut cursor = bytes.iter().copied();
     while let Some(byte) = cursor.next() {

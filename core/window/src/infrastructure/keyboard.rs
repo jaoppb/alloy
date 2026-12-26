@@ -182,6 +182,11 @@ impl KeyboardState {
         *self = Self::default();
     }
 
+    /// The modifiers held, for an event that is not a key press.
+    pub(super) fn held(&self) -> Modifiers {
+        self.modifiers(None)
+    }
+
     /// The [`KeyEvent`] for `input`, stamped with the modifiers held now.
     #[must_use]
     pub(super) fn translate(&self, input: &KeyInput) -> KeyEvent {

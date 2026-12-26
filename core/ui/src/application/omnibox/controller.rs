@@ -66,6 +66,8 @@ impl OmniboxController {
     pub fn handle_input(&mut self, input: &UiInput) -> UiEffect {
         match input {
             UiInput::Command(BrowserCommand::FocusOmnibox) => self.focus(),
+            // The rest are the page's (`UiController`).
+            UiInput::Command(_) => UiEffect::None,
             UiInput::Insert(text) => self.handle_text_input(text.as_str()),
             UiInput::Edit(key) => self.handle_edit_key(*key),
         }

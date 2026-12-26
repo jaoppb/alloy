@@ -13,8 +13,8 @@ use alloy::application::{EffectExecutor, FetchExecutor};
 use browser::{BrowsingContext, FetchRequest, MarkupDiscoverer, NavigationId};
 use platform::HostOs;
 use tracing_subscriber::fmt::MakeWriter;
-use ui::{Keymap, UiController, UiEffects};
-use window::{InputText, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers};
+use ui::{Keymap, OmniboxTheme, UiController, UiEffects, UiRenderTree};
+use window::{InputText, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers, SurfaceSize};
 
 #[derive(Clone, Default)]
 struct LogBuffer(Arc<Mutex<Vec<u8>>>);
@@ -54,6 +54,8 @@ fn a_rejected_submit_warns_with_the_cause_and_not_the_typed_text() {
             .finish(),
     )
     .unwrap();
+    let viewport = SurfaceSize::new(800, 600).unwrap();
+    let tree = UiRenderTree::build(viewport, &OmniboxTheme::DEFAULT, []).unwrap();
     let mut browsing = BrowsingContext::new(MarkupDiscoverer);
     let mut ui = UiController::new(Keymap::default(), HostOs::Other);
     let mut damage = PendingDamage::default();
@@ -70,9 +72,9 @@ fn a_rejected_submit_warns_with_the_cause_and_not_the_typed_text() {
     let typed = InputText::new("https://alice:hunter2@example.com").unwrap();
 
     let effects: [UiEffects; 3] = [
-        ui.handle_key(&focus_address),
+        ui.handle_key(&tree, &focus_address),
         ui.handle_text_committed(typed),
-        ui.handle_key(&enter),
+        ui.handle_key(&tree, &enter),
     ];
     let mut executor =
         EffectExecutor::new(&mut browsing, &mut ui, &mut damage, &mut title, &NoFetch);

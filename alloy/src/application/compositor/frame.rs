@@ -34,6 +34,36 @@ impl Layer {
         }
     }
 
+    /// What this layer shows once its view has moved `right` and `down`: the
+    /// pixel at `(x, y)` is the one that was at `(x + right, y + down)`, and
+    /// blank where there was none.
+    pub fn shifted(&self, size: LayerSize, right: i64, down: i64) -> Self {
+        let mut moved = Self::blank(size);
+        let width = pixel_count(self.width, 1).max(1);
+        let rows = moved.pixels.chunks_exact_mut(width);
+        for (row, pixels) in rows.enumerate() {
+            let from = offset_by(row, down);
+            let old = from.and_then(|from| self.pixels.chunks_exact(width).nth(from));
+            if let Some(old) = old {
+                copy_shifted(pixels, old, right);
+            }
+        }
+        moved
+    }
+
+    /// Writes `strip` over `area` of this layer.
+    pub fn paste(&mut self, strip: &Self, area: Area) {
+        let width = pixel_count(self.width, 1).max(1);
+        let strip_width = pixel_count(strip.width, 1).max(1);
+        let first_row = usize::try_from(area.y()).unwrap_or(usize::MAX);
+        let first_column = usize::try_from(area.x()).unwrap_or(usize::MAX);
+        let rows = self.pixels.chunks_exact_mut(width).skip(first_row);
+        for (row, source) in rows.zip(strip.pixels.chunks_exact(strip_width)) {
+            let into = row.iter_mut().skip(first_column);
+            into.zip(source).for_each(|(pixel, drawn)| *pixel = *drawn);
+        }
+    }
+
     /// This layer cut or padded to `size`, for a layer kept across a viewport
     /// change.
     pub fn fitted(&self, size: LayerSize) -> Self {
@@ -52,9 +82,54 @@ impl Layer {
     }
 }
 
+fn offset_by(position: usize, by: i64) -> Option<usize> {
+    let position = i64::try_from(position).ok()?;
+    usize::try_from(position.saturating_add(by)).ok()
+}
+
+fn copy_shifted(row: &mut [u32], old: &[u32], right: i64) {
+    for (column, pixel) in row.iter_mut().enumerate() {
+        let from = offset_by(column, right);
+        if let Some(kept) = from.and_then(|from| old.get(from)) {
+            *pixel = *kept;
+        }
+    }
+}
+
 fn pixel_count(width: u32, height: u32) -> usize {
     let width = usize::try_from(width).unwrap_or(usize::MAX);
     width.saturating_mul(usize::try_from(height).unwrap_or(usize::MAX))
+}
+
+/// A rectangle of a layer, in whole pixels, never empty.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Area {
+    x: u32,
+    y: u32,
+    size: LayerSize,
+}
+
+impl Area {
+    pub fn new(x: u32, y: u32, width: u32, height: u32) -> Option<Self> {
+        let size = LayerSize::new(width, height)?;
+        Some(Self { x, y, size })
+    }
+
+    pub const fn whole(size: LayerSize) -> Self {
+        Self { x: 0, y: 0, size }
+    }
+
+    pub const fn x(self) -> u32 {
+        self.x
+    }
+
+    pub const fn y(self) -> u32 {
+        self.y
+    }
+
+    pub const fn size(self) -> LayerSize {
+        self.size
+    }
 }
 
 /// The pixels of the last frame the layers composed to, kept so a

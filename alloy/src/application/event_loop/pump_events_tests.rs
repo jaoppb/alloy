@@ -57,6 +57,7 @@ fn describe(input: &OrderedInput) -> String {
         OrderedInput::Click(position) => format!("click {}", position.x()),
         OrderedInput::Key(_) => "key".to_owned(),
         OrderedInput::Committed(_) => "commit".to_owned(),
+        OrderedInput::Scroll(_) => "scroll".to_owned(),
     }
 }
 

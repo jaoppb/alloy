@@ -12,7 +12,8 @@
 
 use network::{
     AllowAllPolicy, Body, HeaderMap, HeaderName, HeaderValue, Hop, HttpRequest, HttpResponse,
-    HttpTransport, MockTransport, NetworkError, PolicyVerdict, RequestPolicy, StatusCode, Url,
+    HttpTransport, MockTransport, NetworkError, PolicyVerdict, RedirectDefect, RequestPolicy,
+    StatusCode, Url,
 };
 
 #[test]
@@ -216,4 +217,44 @@ fn a_giant_header_line_is_refused_by_the_wire_limits() {
         "a 2 MiB header line must trip the wire limits, got {:?}",
         outcome.map(|_| "unexpected Ok")
     );
+}
+
+fn follow_from(start: &str, location: &str, fixture: &str) -> Result<String, NetworkError> {
+    let answer = MockTransport::parse_wire(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")?;
+    let transport = MockTransport::new()
+        .with_response(
+            Url::parse("http://example.com/start")?,
+            redirect_to(location),
+        )
+        .with_response(Url::parse(fixture)?, answer);
+    let request = HttpRequest::get(Url::parse(start)?);
+    let response = transport.execute(&request, &AllowAllPolicy::new())?;
+    Ok(response.url().map(Url::to_text).unwrap_or_default())
+}
+
+#[test]
+fn a_redirect_keeps_the_requested_fragment_unless_it_names_its_own() {
+    let end = "http://example.com/end";
+    let start = "http://example.com/start#asked";
+
+    assert_eq!(
+        follow_from(start, "/end", end).unwrap(),
+        "http://example.com/end#asked"
+    );
+    assert_eq!(
+        follow_from(start, "/end#given", end).unwrap(),
+        "http://example.com/end#given"
+    );
+}
+
+#[test]
+fn a_redirect_to_another_fragment_of_the_same_resource_is_still_a_cycle() {
+    let error = follow_from(
+        "http://example.com/start",
+        "/start#again",
+        "http://example.com/unused",
+    )
+    .unwrap_err();
+
+    assert_eq!(error, NetworkError::redirect(RedirectDefect::Cycle));
 }
