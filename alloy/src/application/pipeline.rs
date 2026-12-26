@@ -150,6 +150,7 @@ pub fn render_dom(
         images,
         surface_size,
         MonospaceMetrics::new(),
+        &*font_provider,
         &mut backend,
     )?;
     Ok(framebuffer)
@@ -197,6 +198,7 @@ pub fn render_dom_with_links<F: FontProvider + 'static>(
         images,
         surface_size,
         measurer,
+        &**font_provider,
         backend,
     )
 }
@@ -215,9 +217,17 @@ fn render_document(
     images: &ImageStore,
     surface_size: SurfaceSize,
     measurer: impl TextMeasurer,
+    fonts: &impl FontProvider,
     backend: &mut impl RenderBackend,
 ) -> Result<(Framebuffer, LinkTargets), AlloyError> {
-    let drawing = draw_document(dom_tree, extra_sheets, images, surface_size, measurer)?;
+    let drawing = draw_document(
+        dom_tree,
+        extra_sheets,
+        images,
+        surface_size,
+        measurer,
+        fonts,
+    )?;
     let framebuffer = trace_span!(target: PHASE, "raster").in_scope(|| {
         backend.bind_images(Arc::new(images.snapshot()));
         raster_frame(backend, surface_size, &drawing.display_list)
@@ -238,7 +248,14 @@ pub(crate) fn draw_page<F: FontProvider + 'static>(
     // coerces at this one boundary, so alloy names no `dyn` itself.
     let measured_fonts = Arc::clone(font_provider);
     let measurer = FontBackedMeasurer::new(measured_fonts);
-    draw_document(dom_tree, extra_sheets, images, surface_size, measurer)
+    draw_document(
+        dom_tree,
+        extra_sheets,
+        images,
+        surface_size,
+        measurer,
+        &**font_provider,
+    )
 }
 
 /// Cascade, layout and paint of `dom_tree` in a `surface_size` viewport.
@@ -248,6 +265,7 @@ fn draw_document(
     images: &ImageStore,
     surface_size: SurfaceSize,
     measurer: impl TextMeasurer,
+    fonts: &impl FontProvider,
 ) -> Result<PageDrawing, AlloyError> {
     let (snapshot, styled_tree, constraints) =
         trace_span!(target: PHASE, "cascade").in_scope(|| {
@@ -274,7 +292,7 @@ fn draw_document(
 
     let display_list = trace_span!(target: PHASE, "paint").in_scope(|| {
         let mut builder = DisplayListBuilder::new();
-        paint_box_tree(&box_tree, &styled_tree, &mut builder)?;
+        paint_box_tree(&box_tree, &styled_tree, fonts, &mut builder)?;
         Ok::<_, AlloyError>(builder.build()?)
     })?;
     Ok(PageDrawing {

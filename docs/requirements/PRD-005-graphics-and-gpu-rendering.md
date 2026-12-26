@@ -120,3 +120,7 @@ The port is frozen at `F4` (ADR-0011 item 3); each bump of `graphics::PORT_SCHEM
   registers faces drops its size argument.
 - **7 → 8 (#71)**: `DisplayCommand::StrokeRect` and `DisplayListBuilder::stroke_rounded_rect`, the outline of a rounded
   rectangle drawn wholly inside it, and `CommandKind::StrokeRect`. A backend that does not draw it refuses it by name.
+- **8 → 9 (#57)**: `FaceMetrics::new` takes a `DecorationMetrics`, the underline and strike-through of a face (a
+  `LineMetrics` each: distance from the baseline to the line's top, and thickness), read back with `decorations()`.
+  `DecorationMetrics::new(size, underline, strikeout)` fills what the face leaves out and rounds to whole pixels, so
+  every provider answers usable lines.

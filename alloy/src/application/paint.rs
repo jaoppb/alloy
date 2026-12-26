@@ -14,20 +14,27 @@ use css::{
     EdgeSizes, ElementFontSize, FontContext, IntrinsicSize, LayoutBox, LayoutBoxTree, MarkerKind,
     NaturalSize, RootFontSize, StyledNode, StyledTree,
 };
-use graphics::{Au, Color, DisplayListBuilder, GraphicsError, Point, Px, PxRect, Rect, Size};
+use graphics::{
+    Au, Color, DisplayListBuilder, FontProvider, GraphicsError, Point, Px, PxRect, Rect, Size,
+};
 
+use crate::application::decoration::{DecoratingBoxes, DecorationKind, LineSpan};
 use crate::application::marker_paint::paint_marker;
 use crate::application::overflow_clip::OverflowClips;
 use crate::application::paint_scopes::PaintScopes;
 
-/// Paints all boxes in document order to the display list builder.
-pub fn paint_box_tree(
+/// Paints all boxes in document order to the display list builder. `fonts` is
+/// the provider the text was measured with: decorations take their position
+/// and thickness from it.
+pub fn paint_box_tree<F: FontProvider + ?Sized>(
     box_tree: &LayoutBoxTree,
     styled_tree: &StyledTree,
+    fonts: &F,
     builder: &mut DisplayListBuilder,
 ) -> Result<(), GraphicsError> {
     let clips = OverflowClips::new(box_tree, styled_tree);
     let mut scopes = PaintScopes::new(styled_tree);
+    let mut decorations = DecoratingBoxes::new(styled_tree, fonts);
     let root_font_size = styled_tree.root_font_size();
     // A list item's clip waits until its outside marker, which it does not
     // cut, is painted (issue #71).
@@ -41,7 +48,13 @@ pub fn paint_box_tree(
             waiting = None;
         }
         scopes.enter(styled_node, builder)?;
-        paint_single_box(laid_out, styled_node, root_font_size, builder)?;
+        paint_single_box(
+            laid_out,
+            styled_node,
+            root_font_size,
+            &mut decorations,
+            builder,
+        )?;
         // The box's decorations are behind it now; what follows is inside it.
         if let (None, Some(region)) = (laid_out.text(), clips.own(laid_out)) {
             let clip = (laid_out.node(), rect_to_px_rect(region));
@@ -63,10 +76,11 @@ fn has_outside_marker(node: &StyledNode, styled_tree: &StyledTree) -> bool {
         .is_some_and(StyledNode::is_outside_marker)
 }
 
-fn paint_single_box(
+fn paint_single_box<'tree, F: FontProvider + ?Sized>(
     laid_out: &LayoutBox,
-    styled_node: &StyledNode,
+    styled_node: &'tree StyledNode,
     root_font_size: RootFontSize,
+    decorations: &mut DecoratingBoxes<'tree, F>,
     builder: &mut DisplayListBuilder,
 ) -> Result<(), GraphicsError> {
     if !styled_node.style().visibility().is_visible() {
@@ -78,7 +92,7 @@ fn paint_single_box(
     // own; painting background/outline here would double-paint inside the
     // owning box fragment.
     if laid_out.text().is_some() {
-        return paint_text(laid_out, styled_node, builder);
+        return paint_text(laid_out, styled_node, decorations, builder);
     }
 
     if let Some(MarkerKind::Shape(shape)) = styled_node.marker() {
@@ -389,27 +403,33 @@ fn natural_rect(natural: NaturalSize) -> PxRect {
     )
 }
 
-/// Draws the glyphs layout placed on this fragment's line (#134, ADR-0031):
-/// each run moved to the fragment's content origin, in the face it names.
-fn paint_text(
+/// Draws the glyphs layout placed on this fragment's line (#134, ADR-0031) —
+/// each run moved to the fragment's content origin, in the face it names —
+/// between the decoration lines of the boxes around it (CSS Text Decoration L3
+/// §5.1): underlines, overlines, glyphs, line-throughs.
+fn paint_text<'tree, F: FontProvider + ?Sized>(
     laid_out: &LayoutBox,
-    styled_node: &StyledNode,
+    styled_node: &'tree StyledNode,
+    decorations: &mut DecoratingBoxes<'tree, F>,
     builder: &mut DisplayListBuilder,
 ) -> Result<(), GraphicsError> {
     let Some(text) = laid_out.text() else {
         return Ok(());
     };
-    let color = styled_node.style().color().to_graphics();
-    if color.is_transparent() {
-        return Ok(());
-    }
-
+    let boxes = decorations.around(styled_node)?;
     let content = laid_out.content();
-    for run in text.runs() {
-        let glyphs = run.glyphs().translated(content.min_x(), content.min_y());
-        builder.draw_text(glyphs, color, run.font(), run.size())?;
+    let line = LineSpan::new(&content, content.min_y().saturating_add(text.baseline()));
+
+    boxes.draw(DecorationKind::Underline, line, builder)?;
+    boxes.draw(DecorationKind::Overline, line, builder)?;
+    let color = styled_node.style().color().to_graphics();
+    if !color.is_transparent() {
+        for run in text.runs() {
+            let glyphs = run.glyphs().translated(content.min_x(), content.min_y());
+            builder.draw_text(glyphs, color, run.font(), run.size())?;
+        }
     }
-    Ok(())
+    boxes.draw(DecorationKind::LineThrough, line, builder)
 }
 
 fn rect_to_px_rect(rect: Rect) -> PxRect {

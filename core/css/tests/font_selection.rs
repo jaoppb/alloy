@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 
 use css::{ComputedText, FontBackedMeasurer, ShapedRun, TextMeasurer, TextRun};
 use graphics::{
-    Au, FaceMetrics, FontId, FontProvider, FontRequest, FontSize, GlyphBitmap, GlyphId,
-    GraphicsError, Rect,
+    Au, DecorationMetrics, FaceMetrics, FontId, FontProvider, FontRequest, FontSize, GlyphBitmap,
+    GlyphId, GraphicsError, Rect,
 };
 
 const NORMAL: FontId = FontId::new(1);
@@ -80,7 +80,12 @@ impl FontProvider for Faces {
         } else {
             size.au()
         };
-        Ok(FaceMetrics::new(ascent, Au::ZERO, Au::ZERO))
+        Ok(FaceMetrics::new(
+            ascent,
+            Au::ZERO,
+            Au::ZERO,
+            DecorationMetrics::new(size, None, None),
+        ))
     }
 
     fn glyph_for_char(&self, font: FontId, character: char) -> Result<GlyphId, GraphicsError> {

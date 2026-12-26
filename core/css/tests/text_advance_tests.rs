@@ -14,6 +14,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::float_cmp)]
 
+use css::ColorOrCurrent;
 use css::NumericType;
 use css::domain::color::CssColor;
 use css::domain::computed::text_advance::{
@@ -361,7 +362,11 @@ fn text_decoration_style_and_color_parsing() {
 
     assert_eq!(
         parse_text_decoration_color(&[Token::Ident("red".into())]),
-        Some(CssColor::rgb(255, 0, 0))
+        Some(CssColor::rgb(255, 0, 0).into())
+    );
+    assert_eq!(
+        parse_text_decoration_color(&[Token::Ident("currentColor".into())]),
+        Some(ColorOrCurrent::CurrentColor)
     );
 }
 
@@ -384,7 +389,7 @@ fn text_decoration_shorthand_parsing() {
         Some(
             TextDecoration::initial()
                 .with_line(TextDecorationLine::UNDERLINE)
-                .with_color(red)
+                .with_color(red.into())
                 .with_style(TextDecorationStyle::Wavy)
         )
     );
@@ -418,7 +423,7 @@ fn text_decoration_shorthand_accepts_a_functional_colour() {
         Some(
             TextDecoration::initial()
                 .with_line(TextDecorationLine::UNDERLINE)
-                .with_color(CssColor::rgb(255, 0, 0))
+                .with_color(CssColor::rgb(255, 0, 0).into())
                 .with_style(TextDecorationStyle::Dotted)
         )
     );
@@ -624,7 +629,10 @@ fn text_advance_style_cascade_apply_and_reset() {
         &[Token::Ident("red".into())],
     )
     .unwrap();
-    assert_eq!(style.text_decoration().color(), CssColor::rgb(255, 0, 0));
+    assert_eq!(
+        style.text_decoration().color(),
+        ColorOrCurrent::Color(CssColor::rgb(255, 0, 0))
+    );
 
     // apply text-decoration-style
     style = apply_at_root(

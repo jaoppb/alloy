@@ -189,6 +189,121 @@ impl<'run> IntoIterator for &'run GlyphRun {
     }
 }
 
+/// One decoration line a face asks for, at one size.
+///
+/// `position` is the distance from the baseline to the top edge of the line:
+/// below the baseline for an underline, above it for a strike-through.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LineMetrics {
+    position: Au,
+    thickness: Au,
+}
+
+impl LineMetrics {
+    #[must_use]
+    pub const fn new(position: Au, thickness: Au) -> Self {
+        Self {
+            position,
+            thickness,
+        }
+    }
+
+    #[must_use]
+    pub const fn position(self) -> Au {
+        self.position
+    }
+
+    #[must_use]
+    pub const fn thickness(self) -> Au {
+        self.thickness
+    }
+
+    /// What is drawn for `asked` at `size`: a missing or zero value takes
+    /// `fallback`'s, a value out of all proportion is held to the size (a font
+    /// file is hostile input), and both are rounded to whole pixels, the
+    /// thickness to one at least.
+    fn settled(size: Au, asked: Option<Self>, fallback: Self) -> Self {
+        let asked = asked.unwrap_or_default();
+        let position = non_zero_or(asked.position, fallback.position);
+        let thickness = non_zero_or(asked.thickness.larger(Au::ZERO), fallback.thickness);
+        let reach = Au::ZERO.saturating_sub(size);
+        Self {
+            position: whole_pixels(position.larger(reach).smaller(size)),
+            thickness: whole_pixels(thickness.smaller(size)).larger(Au::from_raw(AU_PER_PX)),
+        }
+    }
+}
+
+/// The underline and strike-through of a face at one size (issue #57). An
+/// overline has no metrics of its own: it sits on the ascent with the
+/// underline's thickness.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DecorationMetrics {
+    underline: LineMetrics,
+    strikeout: LineMetrics,
+}
+
+impl DecorationMetrics {
+    /// The lines of a face at `size`, from what its tables say. Missing or
+    /// zero values are a thickness of 1/16 of the size, an underline 1/10 of
+    /// it below the baseline and a strike-through 3/10 above. Text of no size
+    /// has no lines.
+    #[must_use]
+    pub fn new(
+        size: FontSize,
+        underline: Option<LineMetrics>,
+        strikeout: Option<LineMetrics>,
+    ) -> Self {
+        let size = size.au();
+        if size == Au::ZERO {
+            return Self::default();
+        }
+        let thickness = fraction(size, 1, 16);
+        Self {
+            underline: LineMetrics::settled(
+                size,
+                underline,
+                LineMetrics::new(fraction(size, 1, 10), thickness),
+            ),
+            strikeout: LineMetrics::settled(
+                size,
+                strikeout,
+                LineMetrics::new(fraction(size, 3, 10), thickness),
+            ),
+        }
+    }
+
+    #[must_use]
+    pub const fn underline(self) -> LineMetrics {
+        self.underline
+    }
+
+    #[must_use]
+    pub const fn strikeout(self) -> LineMetrics {
+        self.strikeout
+    }
+}
+
+fn non_zero_or(value: Au, fallback: Au) -> Au {
+    if value == Au::ZERO {
+        return fallback;
+    }
+    value
+}
+
+/// `size * numerator / denominator`, `denominator` never zero here.
+fn fraction(size: Au, numerator: i32, denominator: i32) -> Au {
+    let scaled = size.raw().saturating_mul(numerator);
+    Au::from_raw(scaled.checked_div(denominator).unwrap_or(0))
+}
+
+/// `value` rounded to the nearest whole pixel, halves up.
+fn whole_pixels(value: Au) -> Au {
+    let half = AU_PER_PX.checked_div(2).unwrap_or(0);
+    let pixels = value.raw().saturating_add(half).div_euclid(AU_PER_PX);
+    Au::from_raw(pixels.saturating_mul(AU_PER_PX))
+}
+
 /// The vertical measurements of a face at one size — `PRD-005` B3.
 ///
 /// `ascent` and `descent` are both non-negative magnitudes (distance above and
@@ -199,16 +314,29 @@ pub struct FaceMetrics {
     ascent: Au,
     descent: Au,
     line_gap: Au,
+    decorations: DecorationMetrics,
 }
 
 impl FaceMetrics {
     #[must_use]
-    pub const fn new(ascent: Au, descent: Au, line_gap: Au) -> Self {
+    pub const fn new(
+        ascent: Au,
+        descent: Au,
+        line_gap: Au,
+        decorations: DecorationMetrics,
+    ) -> Self {
         Self {
             ascent,
             descent,
             line_gap,
+            decorations,
         }
+    }
+
+    /// Where this face draws an underline and a strike-through.
+    #[must_use]
+    pub const fn decorations(self) -> DecorationMetrics {
+        self.decorations
     }
 
     #[must_use]

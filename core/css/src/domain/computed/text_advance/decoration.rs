@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use crate::domain::color::CssColor;
+use crate::domain::color::ColorOrCurrent;
 
 /// Decorative lines added to text (CSS Text Decoration L3 §2.1).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -136,7 +136,7 @@ impl fmt::Display for TextDecorationStyle {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TextDecoration {
     line: TextDecorationLine,
-    color: CssColor,
+    color: ColorOrCurrent,
     style: TextDecorationStyle,
 }
 
@@ -145,7 +145,7 @@ impl TextDecoration {
     pub const fn initial() -> Self {
         Self {
             line: TextDecorationLine::NONE,
-            color: CssColor::BLACK,
+            color: ColorOrCurrent::CurrentColor,
             style: TextDecorationStyle::Solid,
         }
     }
@@ -156,7 +156,7 @@ impl TextDecoration {
     }
 
     #[must_use]
-    pub const fn color(self) -> CssColor {
+    pub const fn color(self) -> ColorOrCurrent {
         self.color
     }
 
@@ -171,7 +171,7 @@ impl TextDecoration {
     }
 
     #[must_use]
-    pub const fn with_color(self, color: CssColor) -> Self {
+    pub const fn with_color(self, color: ColorOrCurrent) -> Self {
         Self { color, ..self }
     }
 
