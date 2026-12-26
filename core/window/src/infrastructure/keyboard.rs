@@ -268,6 +268,7 @@ const fn map_named_key(key: NamedKey) -> LogicalKey {
         NamedKey::CapsLock => LogicalKey::CapsLock,
         NamedKey::BrowserBack => LogicalKey::BrowserBack,
         NamedKey::BrowserForward => LogicalKey::BrowserForward,
+        NamedKey::BrowserRefresh => LogicalKey::BrowserRefresh,
         other => map_function_key(other),
     }
 }

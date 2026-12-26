@@ -160,6 +160,16 @@ Added with session history (#372).
   wherever the pointer is, under the same page-focus rule as a key.
 - `go_back` and `go_forward` need no page focus and fire once while held.
 
+### Reload keys
+
+Added with reload (#373). `reload` follows the same two rules: no page focus, once while held.
+
+- F5, Ctrl+F5 and the `browserrefresh` media key on every host; Ctrl+R and Ctrl+Shift+R on Linux and Windows; Cmd+R and
+  Cmd+Shift+R on macOS. The letter chords are also bound by position (`code:r`).
+- Ctrl+F5 and the Shift chords are a plain reload: there is no cache to bypass until #510, which makes them a hard
+  reload.
+- A keymap may name `f1` to `f12`.
+
 ### Window mutation commands
 
 The same version bump adds `WindowSystem::set_title(WindowTitle)` and `WindowSystem::set_cursor(CursorIcon)`: commands

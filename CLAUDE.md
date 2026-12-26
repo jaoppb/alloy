@@ -79,17 +79,18 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `NetworkError::PolicyDenied` names the denied `url`; `4→5` #371: `Url` keeps its fragment;
   `docs/architecture/http-transport-port-contract.md` §4).
 - **C2 — `core/window`**: `winit`+`softbuffer` adapter, `WindowSystem`/`Presenter` ports (`PRD-010`), headless reference
-  (`HeadlessWindowSystem`/`RecordingPresenter`). `window::PORT_SCHEMA_VERSION = 7` (`1→2`:
+  (`HeadlessWindowSystem`/`RecordingPresenter`). `window::PORT_SCHEMA_VERSION = 8` (`1→2`:
   `WindowSystem::request_redraw` added during I4; `2→3`: `TextInput`/`ControlKey` for Omnibox #44; `3→4` (#112,
   ADR-0027): one `WindowEvent::Key(KeyEvent)` per press carrying logical/physical key, `text`, `Modifiers` (incl.
   `alt_graph()`) and `Pressed | Repeated | Released`, `TextCommitted(InputText)` for IME commits only, `set_title` and
   `set_cursor`; `ControlKey` and key-produced `TextInput` are gone, no alias; `4→5` (#183): `Scroll(ScrollDelta)`,
   `Lines | Pixels`, positive further down and right; `5→6` (#371): `Scroll { delta, modifiers }`, `ScrollOffset` renamed
-  `ScrollMovement`; `6→7` (#372): `PointerButton` carries `modifiers` and `LogicalKey` names the browser media keys).
-  Frozen at `I4`: a bump needs a `PRD-010` §6 note. The adapter never decides shortcut versus typing — `KeyEvent::text`
-  ignores Ctrl on Linux (Ctrl+L carries `"l"`), so a consumer reads `modifiers` first; `core/ui`'s `InputRouter` +
-  data-driven `Keymap` (#113, ADR-0027) now decide shortcut versus typing; `alloy` forwards `KeyEvent`s whole
-  (`arch-lint` `event-loop-no-key-policy`: no key type named under `event_loop/`; accessor calls are left to review).
+  `ScrollMovement`; `6→7` (#372): `PointerButton` carries `modifiers` and `LogicalKey` names the browser media keys;
+  `7→8` (#373): the refresh media key). Frozen at `I4`: a bump needs a `PRD-010` §6 note. The adapter never decides
+  shortcut versus typing — `KeyEvent::text` ignores Ctrl on Linux (Ctrl+L carries `"l"`), so a consumer reads
+  `modifiers` first; `core/ui`'s `InputRouter` + data-driven `Keymap` (#113, ADR-0027) now decide shortcut versus
+  typing; `alloy` forwards `KeyEvent`s whole (`arch-lint` `event-loop-no-key-policy`: no key type named under
+  `event_loop/`; accessor calls are left to review).
 - **EE — `core/engine`**: `EngineError::Subsystem { subsystem: SubsystemName, .. }` generalizes the v0.2 `Dom` variant
   to cover Css/Graphics/Network/Window uniformly (`PRD-002` §4.5).
 - **P (docs/CI only)**: ADR-0018 (`unsafe` by threat surface) and ADR-0019 (single event loop) → `Accepted`; N-02
@@ -144,8 +145,10 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
 - **#372 — session history** (ADR-0019 and ADR-0027 amendments): `core/browser`'s `SessionHistory` (50 entries of
   address, title and offset) changes only when a page lands; section entries of one document are traversed without a
   fetch; a returned page is held at its saved offset until the user scrolls. Keys are per host (`Keymap::for_host`),
-  mouse buttons are chords (`mouse:back`). No reload (#373), buttons (#499), page cache (#500) or saved history (#501)
-  yet.
+  mouse buttons are chords (`mouse:back`). No buttons (#499), page cache (#500) or saved history (#501) yet.
+- **#373 — reload**: `BrowsingContext::reload` is a traversal to the entry shown (no new entry, offset restored, a load
+  in flight superseded; nothing without an entry). F5, Ctrl+R (Cmd+R) and the refresh media key; Ctrl+F5 and
+  Ctrl/Cmd+Shift+R are the same reload until the HTTP cache (#510).
 - **I4 — `alloy <url>`, native window rendering**: on `main` since PR #16 (`split/07`); `alloy/tests/e2e_golden.rs` is
   the mock-driven golden (`MockTransport` + `HeadlessWindowSystem`/`RecordingPresenter`), the coalescing invariants are
   unit tests in `browser_app/coalescing_tests.rs`, and the loop itself has the #115 shape above.

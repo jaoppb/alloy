@@ -258,3 +258,6 @@ The browsing context keeps the session history. A navigation that fetches is onl
 page is installed under the current `NavigationId`; a superseded one leaves no entry. Back and forward fetch the entry
 again through the same supersession, except between section entries of the document on screen, which move without a
 fetch. A press of a mouse button other than the left one crosses the loop whole, like a key.
+
+Reload (#373) is a traversal to the entry shown: it supersedes a load in flight, adds no entry and restores the offset.
+With no entry it does nothing, so it never cancels the first load.

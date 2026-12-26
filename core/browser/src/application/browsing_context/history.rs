@@ -1,4 +1,5 @@
-//! Back and forward, and when a navigation enters the history (#372).
+//! Back, forward and reload, and when a navigation enters the history
+//! (#372, #373).
 //!
 //! A navigation that fetches changes the history only when its page lands;
 //! until then it is pending, and a superseded one leaves no trace.
@@ -16,7 +17,7 @@ use crate::domain::{
 pub(super) enum Commit {
     Push,
     Replace,
-    /// Return to the entry at this index.
+    /// Return to the entry at this index; a reload returns to the one shown.
     Traverse(usize),
 }
 
@@ -42,6 +43,19 @@ impl<D> BrowsingContext<D> {
     /// Goes to the entry after. Does nothing when there is none.
     pub fn go_forward(&mut self) -> Effects {
         self.go(Direction::Forward)
+    }
+
+    /// Fetches the page shown again, superseding what was in flight. No entry
+    /// is added and the page comes back at its scroll offset. Does nothing
+    /// while there is no entry, so a first load still in flight is left alone.
+    pub fn reload(&mut self) -> Effects {
+        let Some(shown) = self.history.current_index() else {
+            return Effects::none();
+        };
+        let Some(address) = self.address_of(shown) else {
+            return Effects::none();
+        };
+        self.fetch_document(address, Commit::Traverse(shown))
     }
 
     /// Fetches `url`, superseding what was in flight; `commit` is applied when

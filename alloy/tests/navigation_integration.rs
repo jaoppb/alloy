@@ -23,9 +23,9 @@ use network::{
 };
 use ui::{Keymap, OmniboxTheme};
 use window::{
-    CursorIcon, HeadlessWindowSystem, PhysicalPosition, PointerButton, PumpStatus,
-    RecordingPresenter, WindowAttributes, WindowError, WindowEvent, WindowId, WindowSystem,
-    WindowTitle,
+    CursorIcon, FunctionKey, HeadlessWindowSystem, KeyCode, KeyEvent, KeyState, LogicalKey,
+    PhysicalPosition, PointerButton, PumpStatus, RecordingPresenter, WindowAttributes, WindowError,
+    WindowEvent, WindowId, WindowSystem, WindowTitle,
 };
 
 /// The deterministic synthetic font keeps these tests independent of the
@@ -123,6 +123,91 @@ impl WindowSystem for ClickWhenReadyWindowSystem {
     fn set_cursor(&mut self, icon: CursorIcon) {
         self.inner.set_cursor(icon);
     }
+}
+
+/// Presses F5 once, on the first pump after `page_ready` is set.
+struct ReloadWhenReadyWindowSystem {
+    inner: HeadlessWindowSystem,
+    pressed: bool,
+    page_ready: Rc<Cell<bool>>,
+}
+
+impl WindowSystem for ReloadWhenReadyWindowSystem {
+    fn create_window(&mut self, attrs: &WindowAttributes) -> Result<WindowId, WindowError> {
+        self.inner.create_window(attrs)
+    }
+
+    fn pump_events(
+        &mut self,
+        sink: &mut dyn FnMut(WindowEvent),
+    ) -> Result<PumpStatus, WindowError> {
+        if self.page_ready.get() && !self.pressed {
+            self.pressed = true;
+            let f5 = FunctionKey::new(5).expect("F5 exists");
+            sink(WindowEvent::Key(KeyEvent::new(
+                LogicalKey::Function(f5),
+                KeyCode::F5,
+                KeyState::Pressed,
+            )));
+        }
+        self.inner.pump_events(sink)
+    }
+
+    fn request_redraw(&mut self) {
+        self.inner.request_redraw();
+    }
+
+    fn set_title(&mut self, title: WindowTitle) {
+        self.inner.set_title(title);
+    }
+
+    fn set_cursor(&mut self, icon: CursorIcon) {
+        self.inner.set_cursor(icon);
+    }
+}
+
+/// Issue #373: reload asks the transport for the same page a second time.
+#[test]
+fn reload_fetches_the_page_a_second_time() {
+    let url = Url::parse("http://example.com/page.html").unwrap();
+    let requested = Arc::new(Mutex::new(Vec::new()));
+    let transport = MockTransport::new()
+        .with_response(url.clone(), text_response("<!DOCTYPE html><p>page</p>"));
+    let (inner, fetch_inbox) = ThreadFetchExecutor::connected(transport, AllowAllPolicy::new());
+    let executor = RecordingExecutor {
+        inner,
+        requested: Arc::clone(&requested),
+    };
+    let services = BrowserServices::new(font_provider(), executor, fetch_inbox, SleepPause);
+    let page_ready = Rc::new(Cell::new(false));
+    let mut system = ReloadWhenReadyWindowSystem {
+        inner: HeadlessWindowSystem::new(),
+        pressed: false,
+        page_ready: Rc::clone(&page_ready),
+    };
+    let mut presenter = RecordingPresenter::new();
+    let size = window::SurfaceSize::new(200, 150).unwrap();
+    let attributes = WindowAttributes::new(WindowTitle::from("test"), size);
+    system.create_window(&attributes).unwrap();
+
+    let mut cycles = 0_usize;
+    BrowserApp::new(
+        size,
+        services,
+        compositor(),
+        Keymap::for_host(platform::HostOs::Other),
+    )
+    .run_until(&url, &mut system, &mut presenter, |stats| {
+        cycles += 1;
+        page_ready.set(first_page_laid_out(stats));
+        stats.navigations() >= 2 || cycles >= MAX_LOOP_CYCLES
+    })
+    .expect("browser loop runs");
+
+    assert_eq!(
+        *requested.lock().unwrap(),
+        [url.to_string(), url.to_string()]
+    );
 }
 
 /// How many loop cycles a test may run before it gives up. At the loop's

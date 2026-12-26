@@ -606,6 +606,7 @@ fn named_keys_map_to_their_logical_key() {
         (NamedKey::Space, LogicalKey::Space),
         (NamedKey::BrowserBack, LogicalKey::BrowserBack),
         (NamedKey::BrowserForward, LogicalKey::BrowserForward),
+        (NamedKey::BrowserRefresh, LogicalKey::BrowserRefresh),
         (NamedKey::Backspace, LogicalKey::Backspace),
         (NamedKey::Delete, LogicalKey::Delete),
         (NamedKey::Escape, LogicalKey::Escape),

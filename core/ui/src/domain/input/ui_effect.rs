@@ -29,4 +29,6 @@ pub enum UiEffect {
     /// Go to the page before in the session history.
     GoBack,
     GoForward,
+    /// Fetch the page shown again.
+    Reload,
 }

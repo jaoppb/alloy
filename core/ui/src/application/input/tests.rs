@@ -4,8 +4,8 @@ use graphics::{Au, Point, Rect, Size};
 use platform::HostOs;
 use region::{ContentRegion, ContextId, LayoutEpoch, RegionId};
 use window::{
-    InputText, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers, PhysicalPosition, PointerButton,
-    ScrollDelta, ScrollMovement, SurfaceSize,
+    FunctionKey, InputText, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers, PhysicalPosition,
+    PointerButton, ScrollDelta, ScrollMovement, SurfaceSize,
 };
 
 use super::{InputRouter, UiController};
@@ -572,4 +572,20 @@ fn a_scroll_command_on_a_button_needs_page_focus() {
     controller.handle_click(&tree, PhysicalPosition::new(100.0, 10.0));
     let pressed = controller.handle_button(&tree, PointerButton::Middle, Modifiers::NONE);
     assert!(effects_of(pressed).is_empty());
+}
+
+#[test]
+fn reload_works_with_the_address_bar_focused_and_a_held_key_reloads_once() {
+    let tree = window_tree();
+    let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
+    controller.handle_key(&tree, &typed("l", KeyCode::KEY_L, CTRL));
+
+    let pressed = typed("r", KeyCode::KEY_R, CTRL);
+    assert_eq!(
+        effects_of(controller.handle_key(&tree, &pressed)),
+        [UiEffect::Reload]
+    );
+    let f5 = LogicalKey::Function(FunctionKey::new(5).unwrap());
+    let held = named(f5, Modifiers::NONE, KeyState::Repeated);
+    assert!(effects_of(controller.handle_key(&tree, &held)).is_empty());
 }
