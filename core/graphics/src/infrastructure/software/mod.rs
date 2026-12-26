@@ -393,9 +393,15 @@ fn paint_glyph(
     let (first_row, last_row) = raster::pixel_range(area.min_y(), area.max_y(), frame.height());
     let origin_column = pixel_index(origin.horizontal());
     let origin_row = pixel_index(origin.vertical());
+    // Asked once per glyph: most glyphs are cut by no clip (#480).
+    let whole = clips.leaves_whole((first_column, last_column), (first_row, last_row));
     for row in first_row..last_row {
         for column in first_column..last_column {
-            let clipped = clips.coverage(column, row);
+            let clipped = if whole {
+                raster::FULL_COVERAGE
+            } else {
+                clips.coverage(column, row)
+            };
             paint_glyph_pixel(
                 frame,
                 clipped,
