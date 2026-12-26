@@ -364,3 +364,39 @@ fn the_saved_offset_wins_over_the_fragment_of_the_address() {
 
     assert_eq!(scrolled_to(&context), down(500));
 }
+
+#[test]
+fn a_jump_before_the_first_layout_is_kept() {
+    let mut context = visiting(&["a"]);
+
+    context.navigate(page("a#x"));
+    lay_out_with_section(&mut context, 500);
+
+    assert_eq!(scrolled_to(&context), down(500));
+}
+
+#[test]
+fn a_jump_after_a_failed_layout_is_kept() {
+    let mut context = visiting(&["a"]);
+    context.layout_failed();
+
+    context.navigate(page("a#x"));
+    lay_out_with_section(&mut context, 500);
+
+    assert_eq!(scrolled_to(&context), down(500));
+}
+
+#[test]
+fn going_back_without_a_layout_still_restores_the_saved_offset() {
+    let mut context = visiting(&["a"]);
+    lay_out(&mut context, 1000);
+    context.scroll_by(Au::ZERO, au(500));
+    context.navigate(page("a#x"));
+    context.scroll_by(Au::ZERO, au(100));
+    context.layout_failed();
+
+    context.go_back();
+    lay_out(&mut context, 1000);
+
+    assert_eq!(scrolled_to(&context), down(500));
+}
