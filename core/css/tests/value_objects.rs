@@ -291,13 +291,14 @@ fn source_span_and_stage_print_readably() {
 #[test]
 fn the_port_schema_version_and_support_registries_are_pinned() {
     assert_eq!(
-        PORT_SCHEMA_VERSION, 32,
-        "version 32 measures text at its real size in installed faces (issue #57)"
+        PORT_SCHEMA_VERSION, 33,
+        "version 33 adds list-style and the generated marker node (issue #71)"
     );
-    assert_eq!(SUPPORTED_PROPERTIES.len(), 150);
+    assert_eq!(SUPPORTED_PROPERTIES.len(), 153);
     assert!(SUPPORTED_PROPERTIES.contains(&"flex"));
     assert!(SUPPORTED_PROPERTIES.contains(&"flex-flow"));
     assert!(SUPPORTED_PROPERTIES.contains(&"order"));
+    assert!(SUPPORTED_PROPERTIES.contains(&"list-style"));
     assert!(SUPPORTED_PROPERTIES.contains(&"outline"));
     assert!(SUPPORTED_PROPERTIES.contains(&"outline-offset"));
     assert!(SUPPORTED_PROPERTIES.contains(&"outline-color"));

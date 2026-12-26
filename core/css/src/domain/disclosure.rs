@@ -71,6 +71,13 @@ impl Disclosures {
             .is_some_and(|disclosure| disclosure.summary.is_none())
     }
 
+    /// Whether `id` is a recorded `<details>` showing its content.
+    pub fn is_open(&self, id: SnapshotId) -> bool {
+        self.by_details
+            .get(&id)
+            .is_some_and(|disclosure| disclosure.is_open)
+    }
+
     /// The `<summary>` child of `id`, if it is a recorded `<details>` with one.
     pub fn summary_of(&self, id: SnapshotId) -> Option<SnapshotId> {
         self.by_details
