@@ -42,7 +42,7 @@ use browser::{BrowsingContext, FetchResult, MarkupDiscoverer};
 use graphics::{FontProvider, RenderBackend};
 use history::UndoManager;
 use network::Url;
-use platform::HostPlatform;
+use platform::{HostOs, HostPlatform};
 use ui::{Keymap, TextEdit, Theme, UiController, UiRenderTree};
 use window::{
     CursorIcon, InputText, KeyEvent, PhysicalPosition, Presenter, SurfaceSize, WindowTitle,
@@ -79,6 +79,8 @@ pub struct BrowserApp<F, X, W, B> {
     unshown_layout: Option<Layout>,
     /// Focus, key routing and the omnibox.
     ui: UiController,
+    /// Whose key rules and default bindings apply.
+    host: HostOs,
     /// The one source of chrome geometry: the chrome is painted with it and
     /// `ui_tree` is laid out from it, so clicks land where pixels are drawn.
     theme: Theme,
@@ -110,6 +112,7 @@ where
         keymap: Keymap,
     ) -> Self {
         let theme = Theme::DEFAULT;
+        let host = HostPlatform::new().os();
         let ui_tree = ui_tree_for(viewport, &theme, []);
         let mut damage = PendingDamage::default();
         // The chrome has never been rastered: the first frame needs it.
@@ -124,7 +127,8 @@ where
             compositor,
             stats: LoopStats::default(),
             unshown_layout: None,
-            ui: UiController::new(keymap, HostPlatform::new().os()),
+            ui: UiController::new(keymap, host),
+            host,
             theme,
             edits: UndoManager::default(),
             cursor: CursorIcon::Default,
@@ -138,6 +142,15 @@ where
     #[must_use]
     pub fn with_clipboard(mut self, clipboard: Box<dyn ClipboardAccess>) -> Self {
         self.clipboard = clipboard;
+        self
+    }
+
+    /// Reads keys by the rules of `host` instead of the machine's; the
+    /// bindings stay the ones given to [`Self::new`].
+    #[must_use]
+    pub const fn with_host(mut self, host: HostOs) -> Self {
+        self.host = host;
+        self.ui.set_host(host);
         self
     }
 
@@ -218,8 +231,7 @@ where
 
     /// Replaces the key bindings with what `source` supplies now (init or reload).
     pub fn reload_keymap(&mut self, source: &impl KeymapSource) {
-        self.ui
-            .set_keymap(resolve_keymap(source, HostPlatform::new().os()));
+        self.ui.set_keymap(resolve_keymap(source, self.host));
     }
 
     /// Starts navigating to `url`.

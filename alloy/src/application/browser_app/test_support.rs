@@ -11,7 +11,7 @@ use browser::{
 use graphics::{RenderBackend, SoftwareCpuBackend, SyntheticFontProvider};
 use network::Url;
 use platform::HostOs;
-use ui::Keymap;
+use ui::{Keymap, KeymapBinding};
 use window::{HeadlessWindowSystem, RecordingPresenter, SurfaceSize, WindowSystem as _};
 
 use crate::application::browser_app::BrowserApp;
@@ -21,7 +21,7 @@ use crate::application::clock::Clock;
 use crate::application::compositor::Compositor;
 use crate::application::event_loop::pump_once;
 use crate::application::fetch_channel::{FetchOutbox, fetch_channel};
-use crate::application::ports::{FetchExecutor, IdlePause};
+use crate::application::ports::{FetchExecutor, IdlePause, KeymapSource};
 use crate::composition::initial_window_attributes;
 
 /// The pages a test's fake network serves, by address. Anything else is a
@@ -130,6 +130,27 @@ impl<B> DerefMut for TestApp<B> {
     }
 }
 
+/// Supplies nothing, so that the host's own bindings apply.
+struct NoBindings;
+
+impl KeymapSource for NoBindings {
+    fn bindings(&self) -> Vec<KeymapBinding> {
+        Vec::new()
+    }
+}
+
+/// A browser that reads keys as `host` does, with its default bindings, so
+/// that a test means the same on every machine.
+pub fn app_on(host: HostOs, viewport: SurfaceSize) -> TestApp {
+    let TestApp { app, outbox } = app_over(FakeWeb::new(), viewport);
+    let mut app = TestApp {
+        app: app.with_host(host),
+        outbox,
+    };
+    app.reload_keymap(&NoBindings);
+    app
+}
+
 pub fn app_over(web: FakeWeb, viewport: SurfaceSize) -> TestApp {
     app_with_backends(web, viewport, |backend| backend)
 }
@@ -160,7 +181,8 @@ pub fn app_with_backends<B: RenderBackend>(
         services,
         compositor,
         Keymap::for_host(HostOs::Other),
-    );
+    )
+    .with_host(HostOs::Other);
     TestApp { app, outbox }
 }
 

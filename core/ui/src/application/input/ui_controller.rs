@@ -87,6 +87,11 @@ impl UiController {
         self.omnibox.finish_cut(cut).into()
     }
 
+    /// Reads keys by the rules of `host`.
+    pub const fn set_host(&mut self, host: HostOs) {
+        self.router.set_host(host);
+    }
+
     /// Replaces the key bindings (init or reload).
     pub fn set_keymap(&mut self, keymap: Keymap) {
         self.router.set_keymap(keymap);

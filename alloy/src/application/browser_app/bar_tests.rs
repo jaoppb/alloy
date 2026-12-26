@@ -9,13 +9,15 @@ use std::time::Duration;
 use graphics::{
     AU_PER_PX, Au, FontProvider as _, FontRequest, FontSize, GlyphId, SyntheticFontProvider,
 };
+use platform::HostOs;
 use window::{
     ButtonState, CursorIcon, HeadlessWindowSystem, KeyCode, KeyEvent, KeyState, LogicalKey,
-    Modifiers, PhysicalPosition, PointerButton, RecordingPresenter, WindowEvent,
+    Modifiers, PhysicalPosition, PointerButton, RecordingPresenter, WindowEvent, WindowSystem as _,
 };
 
-use super::test_support::{TestApp, loaded_window, pump};
+use super::test_support::{TestApp, app_on, load, pump};
 use crate::application::clock::Clock;
+use crate::composition::initial_window_attributes;
 
 const SHIFT: Modifiers = Modifiers::NONE.with_shift();
 const CTRL: Modifiers = Modifiers::NONE.with_control();
@@ -41,8 +43,18 @@ struct Bar {
 }
 
 impl Bar {
+    /// A loaded page under Linux key rules.
     fn new() -> Self {
-        let (mut system, mut presenter, app) = loaded_window();
+        Self::on(HostOs::Other)
+    }
+
+    fn on(host: HostOs) -> Self {
+        let attributes = initial_window_attributes().unwrap();
+        let mut system = HeadlessWindowSystem::new();
+        system.create_window(&attributes).unwrap();
+        let mut presenter = RecordingPresenter::new();
+        let mut app = app_on(host, attributes.initial_size());
+        load(&mut app, "<html><body>hi</body></html>", ADDRESS);
         let time = Rc::new(Cell::new(Duration::ZERO));
         let mut app = app.with_clock(Box::new(ManualClock(Rc::clone(&time))));
         pump(&mut system, &mut presenter, &mut app);
@@ -58,6 +70,14 @@ impl Bar {
     fn focused() -> Self {
         let mut bar = Self::new();
         bar.typed("l", KeyCode::KEY_L, CTRL);
+        bar
+    }
+
+    /// [`Self::focused`] on `host`, by its own chord, with the caret at the end.
+    fn at_the_end_on(host: HostOs, command: Modifiers) -> Self {
+        let mut bar = Self::on(host);
+        bar.typed("l", KeyCode::KEY_L, command);
+        bar.key(LogicalKey::End, Modifiers::NONE);
         bar
     }
 
@@ -318,4 +338,43 @@ fn the_pointer_is_a_text_cursor_over_the_bar_and_while_dragging_from_it() {
     assert_eq!(bar.system.cursor(), CursorIcon::Text);
     bar.button(ButtonState::Released, Modifiers::NONE);
     assert_eq!(bar.system.cursor(), CursorIcon::Default);
+}
+
+#[test]
+fn windows_moves_and_deletes_forward_to_the_start_of_the_next_word() {
+    let mut bar = Bar::at_the_end_on(HostOs::Windows, CTRL);
+    bar.key(LogicalKey::ArrowLeft, CTRL);
+    assert_eq!(bar.caret(), 15);
+
+    bar.key(LogicalKey::Home, Modifiers::NONE);
+    bar.key(LogicalKey::ArrowRight, CTRL);
+    assert_eq!(bar.caret(), 7);
+    bar.key(LogicalKey::Home, Modifiers::NONE);
+    bar.key(LogicalKey::Delete, CTRL);
+    assert_eq!(bar.text(), "example.com/");
+    bar.typed("z", KeyCode::KEY_Z, CTRL);
+    assert_eq!(bar.text(), ADDRESS);
+}
+
+#[test]
+fn macos_works_by_word_with_option_and_goes_to_the_ends_and_undoes_with_command() {
+    let option = Modifiers::NONE.with_alt();
+    let command = Modifiers::NONE.with_super_key();
+    let mut bar = Bar::at_the_end_on(HostOs::MacOs, command);
+
+    bar.key(LogicalKey::ArrowLeft, command);
+    assert_eq!(bar.caret(), 0);
+    bar.key(LogicalKey::ArrowRight, option);
+    assert_eq!(bar.caret(), 4);
+    bar.key(LogicalKey::ArrowRight, command.with_shift());
+    assert_eq!(bar.selected().as_deref(), Some("://example.com/"));
+    bar.key(LogicalKey::ArrowRight, Modifiers::NONE);
+    bar.key(LogicalKey::Backspace, CTRL);
+    assert_eq!(bar.text(), ADDRESS, "Ctrl is not the word key on macOS");
+    bar.key(LogicalKey::Backspace, option);
+    assert_eq!(bar.text(), "http://example.");
+    bar.typed("z", KeyCode::KEY_Z, command);
+    assert_eq!(bar.text(), ADDRESS);
+    bar.typed("z", KeyCode::KEY_Z, command.with_shift());
+    assert_eq!(bar.text(), "http://example.");
 }

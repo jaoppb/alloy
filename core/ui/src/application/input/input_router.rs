@@ -28,6 +28,11 @@ impl InputRouter {
         }
     }
 
+    /// Takes the modifier and word rules of `host`; the bindings do not change.
+    pub const fn set_host(&mut self, host: HostOs) {
+        self.policy = ModifierPolicy::for_host(host);
+    }
+
     /// Replaces the bindings; the router's other rules do not change.
     pub fn set_keymap(&mut self, keymap: Keymap) {
         self.keymap = keymap;

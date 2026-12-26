@@ -2,7 +2,6 @@
 //! way `winit` really delivers them (#117, `ADR-0027`).
 #![allow(clippy::unwrap_used)]
 
-use platform::{HostOs, HostPlatform};
 use window::{
     HeadlessWindowSystem, InputText, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers,
     RecordingPresenter, WindowEvent, WindowSystem as _,
@@ -200,12 +199,7 @@ fn an_editing_key_under_a_command_modifier_is_dropped() {
         )
     };
 
-    let not_the_word_key = if HostPlatform::new().os() == HostOs::MacOs {
-        Modifiers::NONE.with_control()
-    } else {
-        Modifiers::NONE.with_alt()
-    };
-    system.schedule(backspace_with(not_the_word_key));
+    system.schedule(backspace_with(Modifiers::NONE.with_alt()));
     system.schedule(backspace_with(Modifiers::NONE.with_super_key()));
     pump(&mut system, &mut presenter, &mut app);
 
