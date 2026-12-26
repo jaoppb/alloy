@@ -220,13 +220,7 @@ fn render_document(
     measurer: impl TextMeasurer,
     backend: &mut impl RenderBackend,
 ) -> Result<(Framebuffer, LinkTargets), AlloyError> {
-    let drawing = draw_document(
-        dom_tree,
-        extra_sheets,
-        images,
-        Gutter::none(surface_size),
-        measurer,
-    )?;
+    let drawing = draw_document(dom_tree, extra_sheets, images, surface_size, measurer)?;
     let framebuffer = trace_span!(target: PHASE, "raster").in_scope(|| {
         backend.bind_images(Arc::new(images.snapshot()));
         raster_frame(backend, surface_size, &drawing.display_list)
@@ -240,26 +234,28 @@ pub(crate) fn draw_page<F: FontProvider + 'static>(
     dom_tree: &dom::DomTree,
     extra_sheets: StyleSheetSet,
     images: &ImageStore,
-    room: Gutter,
+    surface_size: Gutter,
     font_provider: &Arc<F>,
 ) -> Result<PageDrawing, AlloyError> {
     // `FontBackedMeasurer` (core/css) still takes a trait object; the `Arc<F>`
     // coerces at this one boundary, so alloy names no `dyn` itself.
     let measured_fonts = Arc::clone(font_provider);
     let measurer = FontBackedMeasurer::new(measured_fonts);
-    draw_document(dom_tree, extra_sheets, images, room, measurer)
+    draw_document(dom_tree, extra_sheets, images, surface_size, measurer)
 }
 
-/// Cascade, layout and paint of `dom_tree` in `room`. The page is laid out
+/// Cascade, layout and paint of `dom_tree` in a `surface_size` viewport, or in
+/// what a [`Gutter`] leaves of one. The page is laid out
 /// again, narrower, for each scrollbar it turns out to need (#468); `@media`
 /// sees the whole width, strips included.
 fn draw_document(
     dom_tree: &dom::DomTree,
     extra_sheets: StyleSheetSet,
     images: &ImageStore,
-    room: Gutter,
+    surface_size: impl Into<Gutter>,
     measurer: impl TextMeasurer,
 ) -> Result<PageDrawing, AlloyError> {
+    let room = surface_size.into();
     let surface_size = room.surface();
     let (snapshot, styled_tree) = trace_span!(target: PHASE, "cascade").in_scope(|| {
         let snapshot = css::snapshot(dom_tree, dom_tree.document());

@@ -376,7 +376,7 @@ impl<B: RenderBackend> Compositor<B> {
             return Ok(Layout::NoRows);
         };
         let room = content.bars().map_or_else(
-            || Gutter::none(size),
+            || Gutter::from(size),
             |style| Gutter::new(size, style.theme.thickness()),
         );
         let drawing = draw_page(

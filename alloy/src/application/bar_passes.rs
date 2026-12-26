@@ -15,15 +15,17 @@ pub struct Gutter {
     thickness: u32,
 }
 
-impl Gutter {
-    /// A surface that is never given scrollbars.
-    pub const fn none(surface: SurfaceSize) -> Self {
+/// A surface that is never given scrollbars.
+impl From<SurfaceSize> for Gutter {
+    fn from(surface: SurfaceSize) -> Self {
         Self {
             surface,
             thickness: 0,
         }
     }
+}
 
+impl Gutter {
     pub fn new(surface: SurfaceSize, thickness: Au) -> Self {
         Self {
             surface,
