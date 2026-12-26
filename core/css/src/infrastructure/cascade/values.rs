@@ -24,8 +24,9 @@ use crate::domain::computed::visual::{BorderColorEdges, BorderStyleEdges};
 use crate::domain::declaration::{Declaration, DeclarationValue};
 use crate::domain::length::Length;
 use crate::infrastructure::cascade::{
-    border_side_values, flex_values, font_values, grid_values, logical_values, outline_values,
-    overflow_values, position_values, sizing_constraints_values, text_values, visual_values,
+    border_side_values, flex_values, font_values, grid_values, list_values, logical_values,
+    outline_values, overflow_values, position_values, sizing_constraints_values, text_values,
+    visual_values,
 };
 use crate::infrastructure::parser::token::Token;
 use crate::infrastructure::parser::values::{
@@ -202,6 +203,7 @@ fn apply_edge_or_flex(
                 .map(|value| style.clone().with_grid(value))
         })
         .or_else(|| outline_values::apply(style, property, tokens))
+        .or_else(|| list_values::apply(style, property, tokens))
         .or_else(|| apply_logical(style, property, tokens))
 }
 
@@ -401,6 +403,7 @@ fn reset_edge_or_flex(style: &ComputedStyle, property: &str) -> Option<ComputedS
             grid_values::reset(style.grid(), property).map(|value| style.clone().with_grid(value))
         })
         .or_else(|| outline_values::reset(style, property))
+        .or_else(|| list_values::reset(style, property))
         .or_else(|| logical_values::reset(style, property))
 }
 
@@ -493,6 +496,7 @@ fn copy_edge_or_flex(
                 .map(|value| style.clone().with_grid(value))
         })
         .or_else(|| outline_values::inherit(style, parent, property))
+        .or_else(|| list_values::inherit(style, parent, property))
         .or_else(|| logical_values::inherit(style, parent, property))
 }
 

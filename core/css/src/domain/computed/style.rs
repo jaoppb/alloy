@@ -29,6 +29,7 @@ use crate::domain::computed::flex::FlexStyle;
 use crate::domain::computed::font::FontFamilyList;
 use crate::domain::computed::grid::GridStyle;
 use crate::domain::computed::inline_style::{TextAlign, WhiteSpace};
+use crate::domain::computed::list_style::ListStyle;
 use crate::domain::computed::logical::LogicalStyle;
 use crate::domain::computed::outline::Outline;
 use crate::domain::computed::overflow::OverflowStyle;
@@ -90,6 +91,7 @@ pub struct ComputedStyle {
     visual: VisualStyle,
     text_advance: TextAdvanceStyle,
     outline: Outline,
+    list_style: ListStyle,
     /// `None` while every grid property is `initial` — the invariant
     /// [`Self::with_grid`] keeps, so the derived `PartialEq` never has to
     /// tell a `None` from a `Some` holding the initial value.
@@ -125,6 +127,7 @@ impl ComputedStyle {
             visual: VisualStyle::initial(),
             text_advance: TextAdvanceStyle::initial(),
             outline: Outline::initial(),
+            list_style: ListStyle::initial(),
             grid: None,
             logical: LogicalStyle::initial(),
         }
@@ -136,6 +139,7 @@ impl ComputedStyle {
     /// The inherited set is exactly CSS's: `color` and `font-size` /
     /// `font-family` (CSS Color L4 / CSS Fonts L4) plus `text-align` and
     /// `white-space` (CSS Text L3 §7.3, §4.1.1), plus `visibility` (CSS 2.2 §11.2),
+    /// plus the `list-style` pair (CSS Lists L3 §3),
     /// plus `writing-mode` and `direction` (CSS Writing Modes L3 §3.1, §2.1) —
     /// the writing context. Every box property is **not** inherited, which is
     /// why the box edges, the two axes, the Flexbox group and the
@@ -150,6 +154,7 @@ impl ComputedStyle {
             text_align: parent.text_align,
             white_space: parent.white_space,
             visibility: parent.visibility,
+            list_style: parent.list_style.clone(),
             text_advance: TextAdvanceStyle::inheriting_from(&parent.text_advance),
             logical: LogicalStyle::initial().with_context(parent.logical.context()),
             ..Self::initial()
@@ -269,6 +274,11 @@ impl ComputedStyle {
     }
 
     #[must_use]
+    pub fn with_list_style(self, list_style: ListStyle) -> Self {
+        Self { list_style, ..self }
+    }
+
+    #[must_use]
     pub fn with_text_advance(self, text_advance: TextAdvanceStyle) -> Self {
         Self {
             text_advance,
@@ -295,6 +305,11 @@ impl ComputedStyle {
     #[must_use]
     pub const fn display(&self) -> Display {
         self.display
+    }
+
+    #[must_use]
+    pub const fn list_style(&self) -> &ListStyle {
+        &self.list_style
     }
 
     #[must_use]

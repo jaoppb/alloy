@@ -66,7 +66,9 @@ pub mod infrastructure;
 /// - `7`: #57 — a [`FontId`] is a face only: `DrawText` and the size-dependent
 ///   [`FontProvider`] methods take a [`FontSize`]; `face`, `face_for_char` and
 ///   `rasterize_within` added (`PRD-005` §6, `ADR-0032`).
-pub const PORT_SCHEMA_VERSION: u32 = 7;
+/// - `8`: #71 — `DisplayCommand::StrokeRect`, for the hollow bullet of a list
+///   marker (`PRD-005` §6).
+pub const PORT_SCHEMA_VERSION: u32 = 8;
 
 pub use application::conformance;
 pub use application::{DisplayListBuilder, FontProvider, ImageProvider, PxRect, RenderBackend};

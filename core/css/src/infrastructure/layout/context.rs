@@ -293,6 +293,7 @@ pub struct BlockResult {
     flow: MarginFlow,
     fragments: Fragments,
     natural_height: Au,
+    first_baseline: Option<Au>,
 }
 
 /// A border-box extent — the pair every formatting context reads back.
@@ -333,6 +334,7 @@ impl BlockResult {
             flow,
             fragments,
             natural_height: Au::ZERO,
+            first_baseline: None,
         }
     }
 
@@ -341,6 +343,17 @@ impl BlockResult {
     pub const fn with_natural_height(mut self, height: Au) -> Self {
         self.natural_height = height;
         self
+    }
+
+    /// The same result, knowing the baseline of its first line from the top
+    /// of its border box.
+    pub const fn with_first_baseline(mut self, baseline: Option<Au>) -> Self {
+        self.first_baseline = baseline;
+        self
+    }
+
+    pub const fn first_baseline(&self) -> Option<Au> {
+        self.first_baseline
     }
 
     /// The content height the box's content asks for.
@@ -409,6 +422,7 @@ pub struct ContentFlow {
     trailing_margin: CollapsedMargin,
     flow: MarginFlow,
     holds: Holds,
+    first_baseline: Option<Au>,
 }
 
 /// What a flow's fragments are.
@@ -428,6 +442,7 @@ impl ContentFlow {
             trailing_margin: CollapsedMargin::ZERO,
             flow: MarginFlow::Separated,
             holds: Holds::Boxes,
+            first_baseline: None,
         }
     }
 
@@ -441,6 +456,7 @@ impl ContentFlow {
             trailing_margin: CollapsedMargin::ZERO,
             flow: MarginFlow::CollapsesThrough,
             holds: Holds::Boxes,
+            first_baseline: None,
         }
     }
 
@@ -450,6 +466,18 @@ impl ContentFlow {
             holds: Holds::Marks,
             ..Self::new(Au::ZERO, fragments)
         }
+    }
+
+    /// The same flow, knowing the baseline of its first line from its top.
+    pub const fn with_first_baseline(mut self, baseline: Option<Au>) -> Self {
+        self.first_baseline = baseline;
+        self
+    }
+
+    /// The baseline of the first line box in the flow, or `None` when it has
+    /// no line — what a list item's marker aligns with (issue #71).
+    pub const fn first_baseline(&self) -> Option<Au> {
+        self.first_baseline
     }
 
     pub fn is_marks_only(&self) -> bool {

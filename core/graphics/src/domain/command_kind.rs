@@ -6,11 +6,13 @@
 
 use core::fmt;
 
-/// One of the six declarative commands of `PRD-005:65-70`.
+/// One of the declarative commands: the six of `PRD-005:65-70` and those added
+/// since.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[non_exhaustive]
 pub enum CommandKind {
     DrawRect,
+    StrokeRect,
     DrawText,
     DrawImage,
     DrawPath,
@@ -25,6 +27,7 @@ impl CommandKind {
     pub const fn name(self) -> &'static str {
         match self {
             Self::DrawRect => "DrawRect",
+            Self::StrokeRect => "StrokeRect",
             Self::DrawText => "DrawText",
             Self::DrawImage => "DrawImage",
             Self::DrawPath => "DrawPath",

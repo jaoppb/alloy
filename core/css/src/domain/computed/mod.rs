@@ -9,6 +9,7 @@ pub mod grid;
 pub mod inline_style;
 pub mod intrinsic;
 pub(crate) mod line_width;
+pub mod list_style;
 pub mod logical;
 pub mod outline;
 pub mod overflow;
@@ -37,6 +38,7 @@ pub use grid::{
 };
 pub use inline_style::{TextAlign, WhiteSpace};
 pub use intrinsic::IntrinsicSize;
+pub use list_style::{ListStyle, ListStylePosition, ListStyleType};
 pub use logical::{
     Direction, LogicalEdges, LogicalInsets, LogicalSizing, LogicalStyle, WritingContext,
     WritingMode,

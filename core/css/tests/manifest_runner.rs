@@ -74,7 +74,7 @@ const SELECTOR_PROBES: [(&str, SelectorProbe); 20] = [
 /// One probe per `css::SUPPORTED_PROPERTIES` entry: a value inside the cut that
 /// is **different** from the value the UA sheet gives the fixture paragraph, so
 /// "the cascade honoured it" is observable rather than assumed.
-const PROPERTY_PROBES: [(&str, &str); 150] = [
+const PROPERTY_PROBES: [(&str, &str); 153] = [
     ("display", "inline"),
     ("color", "#ff0000"),
     ("background-color", "silver"),
@@ -225,6 +225,9 @@ const PROPERTY_PROBES: [(&str, &str); 150] = [
     ("outline-color", "green"),
     ("outline-width", "5px"),
     ("outline-style", "dashed"),
+    ("list-style", "square inside"),
+    ("list-style-type", "lower-roman"),
+    ("list-style-position", "inside"),
 ];
 
 /// Forms the cut declares **out**. Each must leave zero rules and at least one

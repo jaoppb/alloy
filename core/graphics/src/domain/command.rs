@@ -31,6 +31,15 @@ pub enum DisplayCommand {
         color: Color,
         corner_radius: Au,
     },
+    /// The outline of a rectangle, `width` thick and wholly inside `rect`,
+    /// optionally with rounded corners: a ring when the radius is half a
+    /// square's side.
+    StrokeRect {
+        rect: Rect,
+        color: Color,
+        corner_radius: Au,
+        width: Au,
+    },
     /// A run of already-positioned glyphs from one face at one size.
     DrawText {
         glyphs: GlyphRun,
@@ -69,6 +78,7 @@ impl DisplayCommand {
     pub const fn kind(&self) -> CommandKind {
         match self {
             Self::DrawRect { .. } => CommandKind::DrawRect,
+            Self::StrokeRect { .. } => CommandKind::StrokeRect,
             Self::DrawText { .. } => CommandKind::DrawText,
             Self::DrawImage { .. } => CommandKind::DrawImage,
             Self::DrawPath { .. } => CommandKind::DrawPath,
@@ -85,7 +95,9 @@ impl DisplayCommand {
     pub fn translated(&self, horizontal: Au, vertical: Au) -> Self {
         let mut moved = self.clone();
         match &mut moved {
-            Self::DrawRect { rect, .. } | Self::PushClip { region: rect } => {
+            Self::DrawRect { rect, .. }
+            | Self::StrokeRect { rect, .. }
+            | Self::PushClip { region: rect } => {
                 *rect = rect.translated(horizontal, vertical);
             }
             Self::DrawText { glyphs, .. } => *glyphs = glyphs.translated(horizontal, vertical),
