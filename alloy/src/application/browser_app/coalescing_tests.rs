@@ -77,7 +77,7 @@ fn fifty_image_arrivals_in_one_pump_coalesce_to_one_relayout() {
 fn a_redraw_request_repaints_the_cached_frame_without_a_relayout() {
     let (mut system, mut presenter, mut app) = loaded_window();
 
-    // First pump: the auto-seeded Resized lays out and presents once.
+    // First pump: the loaded page is laid out and presented once.
     pump(&mut system, &mut presenter, &mut app);
     assert_eq!(app.stats().relayouts(), 1);
     assert_eq!(presenter.present_count(), 1);
@@ -165,7 +165,8 @@ fn a_resize_before_any_document_counts_no_relayout() {
     let mut system = HeadlessWindowSystem::new();
     system.create_window(&attributes).unwrap();
     let mut presenter = RecordingPresenter::new();
-    // The auto-seeded Resized arrives while the navigation is still in flight.
+    // A resize to another size arrives while the navigation is still in flight.
+    system.schedule(WindowEvent::Resized(SurfaceSize::new(640, 480).unwrap()));
     let mut app = app_over(FakeWeb::new(), attributes.initial_size());
 
     pump(&mut system, &mut presenter, &mut app);
@@ -250,4 +251,47 @@ fn a_batch_of_resizes_ending_at_the_current_size_relayouts_nothing() {
     pump(&mut system, &mut presenter, &mut app);
 
     assert_eq!(app.stats().relayouts(), 1);
+}
+
+/// A click in the area a first resize opened must meet that viewport, whatever
+/// resize follows it in the same batch (#480).
+#[test]
+fn a_click_between_two_resizes_meets_the_viewport_it_happened_in() {
+    let (mut system, mut presenter, mut app) = loaded_window();
+    pump(&mut system, &mut presenter, &mut app);
+    let wide = SurfaceSize::new(1200, 600).unwrap();
+    let wider = SurfaceSize::new(1201, 600).unwrap();
+
+    system.schedule(WindowEvent::Resized(wide));
+    system.schedule(WindowEvent::PointerMoved {
+        position: window::PhysicalPosition::new(900.0, 20.0),
+    });
+    system.schedule(WindowEvent::PointerButton {
+        button: window::PointerButton::Left,
+        pressed: true,
+    });
+    system.schedule(WindowEvent::Resized(wider));
+    pump(&mut system, &mut presenter, &mut app);
+
+    assert!(app.ui.omnibox().is_focused());
+    assert_eq!(app.viewport, wider);
+}
+
+/// The pointer usually stops moving in an earlier batch than the press.
+#[test]
+fn a_press_lands_where_an_earlier_batch_left_the_pointer() {
+    let (mut system, mut presenter, mut app) = loaded_window();
+    pump(&mut system, &mut presenter, &mut app);
+
+    system.schedule(WindowEvent::PointerMoved {
+        position: window::PhysicalPosition::new(20.0, 20.0),
+    });
+    pump(&mut system, &mut presenter, &mut app);
+    system.schedule(WindowEvent::PointerButton {
+        button: window::PointerButton::Left,
+        pressed: true,
+    });
+    pump(&mut system, &mut presenter, &mut app);
+
+    assert!(app.ui.omnibox().is_focused());
 }

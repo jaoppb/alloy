@@ -90,7 +90,19 @@ fn a_press_before_the_pointer_was_ever_seen_is_ignored() {
 }
 
 #[test]
-fn only_the_last_resize_counts_and_it_keeps_its_own_place() {
+fn back_to_back_resizes_count_as_the_last_one() {
+    let batch = [
+        WindowEvent::Resized(size(1024)),
+        moved_to(1.0),
+        WindowEvent::Resized(size(640)),
+        key(),
+    ];
+
+    assert_eq!(folded(&batch), ["resize 640", "key"]);
+}
+
+#[test]
+fn resizes_with_input_between_them_both_keep_their_place() {
     let batch = [
         moved_to(1.0),
         WindowEvent::Resized(size(1024)),
@@ -99,7 +111,10 @@ fn only_the_last_resize_counts_and_it_keeps_its_own_place() {
         key(),
     ];
 
-    assert_eq!(folded(&batch), ["click 1", "resize 640", "key"]);
+    assert_eq!(
+        folded(&batch),
+        ["resize 1024", "click 1", "resize 640", "key"]
+    );
 }
 
 #[test]
