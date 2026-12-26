@@ -46,7 +46,7 @@ allow = [
 	"BSD-2-Clause",
 	"Unicode-3.0",
 	# Weak copyleft, file-level (the model most browser engines ship under) —
-	# `smartstring`, transitive via `rhai`.
+	# the workspace's own license, and `smartstring`, transitive via `rhai`.
 	"MPL-2.0",
 	# Public-domain dedication — `tiny-keccak`, transitive via `rhai` -> `ahash`.
 	"CC0-1.0",
@@ -61,10 +61,6 @@ allow = [
 	"CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
-# The workspace crates carry no `license` key (the repo ships no LICENSE file
-# yet) and are all `publish = false`. Skip license checks for those; every
-# third-party crate is still checked.
-private = { ignore = true }
 
 [bans]
 multiple-versions = "deny"

@@ -123,6 +123,12 @@ In progress when you start; the `[workflow]` rules in `tools.toml` derive the re
 pull request links, Done) from labels, milestone, blocked-by links, parent and linked pull requests, and epic cards stay
 where they are. A maintainer runs `just project-cards-check` (writes nothing) and `just project-cards-sync` locally.
 
+## License
+
+Alloy is licensed under the [Mozilla Public License 2.0](LICENSE). Contributions are accepted under the same license
+(inbound = outbound): by submitting one, you agree to license it under MPL-2.0. A new crate declares it with
+`license.workspace = true`.
+
 ## Code of Conduct
 
 This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). By participating, you're expected to uphold it.

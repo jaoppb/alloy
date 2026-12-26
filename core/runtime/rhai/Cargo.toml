@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "Rhai backend implementing the core/engine RuntimeEngine / ExecutionContext port (ADR-0002, ADR-0011). Names no domain crate — the domain bridges live in rhai-bindings (v0.5 report section 2.12)."
 
 [dependencies]

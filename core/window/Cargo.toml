@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "The replaceable WindowSystem / Presenter ports, a winit + softbuffer adapter, and a headless reference (PRD-010, ADR-0011, ADR-0018, ADR-0019)."
 
 # `ADR-0011:99-102` item 6 asks every port for a `no-<adapter>` build.
