@@ -836,6 +836,14 @@ impl BlockStack {
         if flow.is_vacant() {
             return;
         }
+        // Marks alone are no line box: they are placed and nothing else moves.
+        if flow.is_marks_only() {
+            let below = self.leading.map_or(Au::ZERO, |_| self.pending.resolve());
+            let vertical = self.cursor.saturating_add(below);
+            self.fragments
+                .absorb(flow.into_fragments().translated(Au::ZERO, vertical));
+            return;
+        }
         self.leading.get_or_insert(CollapsedMargin::ZERO);
         let vertical = self.cursor.saturating_add(self.pending.resolve());
         let height = flow.height();

@@ -416,3 +416,10 @@ A replacement resolver or layout adapter has to do the same.
   `initial` and `inherit` included, and refuse what it refuses.
 
 A replacement resolver has to do the same.
+
+### `29 → 30` — Issue #371: empty inline boxes have a position
+
+**Not additive.** An inline box whose children are nothing but white space, such as `<a name="x"></a>`, now gets a
+`LayoutBox` of zero width and height on each run it belongs to, at the top of the line it sits on. It takes no room,
+breaks no line, adds no height and leaves margin collapsing as it was. A replacement layout adapter has to report the
+same, and a consumer that counts boxes sees more of them.

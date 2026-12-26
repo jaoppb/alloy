@@ -215,7 +215,11 @@ pub mod infrastructure;
 /// merges two tokens into one, and `border-block` / `border-inline` set the
 /// style and colour with the width, refusing what `border-top` refuses.
 /// `PRD-007` §6 carries the migration note.
-pub const PORT_SCHEMA_VERSION: u32 = 29;
+///
+/// `30` changes behaviour (issue #371): an inline box with no content gets a
+/// zero-size [`LayoutBox`] where it sits on its line, so it has a position.
+/// Nothing else moves. `PRD-007` §6 carries the migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 30;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///

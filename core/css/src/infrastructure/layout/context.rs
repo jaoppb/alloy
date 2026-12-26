@@ -394,6 +394,15 @@ pub struct ContentFlow {
     leading_margin: CollapsedMargin,
     trailing_margin: CollapsedMargin,
     flow: MarginFlow,
+    holds: Holds,
+}
+
+/// What a flow's fragments are.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Holds {
+    Boxes,
+    /// Only the marks of empty inline boxes: no line box.
+    Marks,
 }
 
 impl ContentFlow {
@@ -404,6 +413,7 @@ impl ContentFlow {
             leading_margin: CollapsedMargin::ZERO,
             trailing_margin: CollapsedMargin::ZERO,
             flow: MarginFlow::Separated,
+            holds: Holds::Boxes,
         }
     }
 
@@ -416,7 +426,20 @@ impl ContentFlow {
             leading_margin: CollapsedMargin::ZERO,
             trailing_margin: CollapsedMargin::ZERO,
             flow: MarginFlow::CollapsesThrough,
+            holds: Holds::Boxes,
         }
+    }
+
+    /// A run that placed only marks, at its own top.
+    pub fn marks(fragments: Fragments) -> Self {
+        Self {
+            holds: Holds::Marks,
+            ..Self::new(Au::ZERO, fragments)
+        }
+    }
+
+    pub fn is_marks_only(&self) -> bool {
+        self.holds == Holds::Marks
     }
 
     pub fn with_margins(

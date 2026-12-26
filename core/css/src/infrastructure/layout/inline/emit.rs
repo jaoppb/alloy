@@ -112,7 +112,7 @@ impl<'run, 'tree, M: TextMeasurer> Emitter<'run, 'tree, M> {
             }
             // A missing entry already reads as "no lines", and a split inline box
             // walks its members once per run (#182).
-            if !own.by_line.is_empty() {
+            if !own.is_empty() {
                 bounds.insert(member.node(), own);
             }
         }
@@ -245,22 +245,37 @@ impl<'run> PiecesByNode<'run> {
     fn bounds_of(&self, node_id: SnapshotId) -> LineBounds {
         let mut bounds = LineBounds::new();
         for placed in self.on(node_id) {
+            if placed.is_mark {
+                bounds.add_mark(placed.line, placed.rect);
+                continue;
+            }
             bounds.add(placed.line, placed.rect);
         }
         bounds
     }
 }
 
-/// One bounding rectangle per line index, ordered top to bottom.
+/// One bounding rectangle per line index, ordered top to bottom. Marks are
+/// kept apart: they count only for a box that put nothing else on any line.
 struct LineBounds {
     by_line: BTreeMap<usize, Rect>,
+    marks: BTreeMap<usize, Rect>,
 }
 
 impl LineBounds {
     const fn new() -> Self {
         Self {
             by_line: BTreeMap::new(),
+            marks: BTreeMap::new(),
         }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.by_line.is_empty() && self.marks.is_empty()
+    }
+
+    fn add_mark(&mut self, line: usize, rect: Rect) {
+        self.marks.entry(line).or_insert(rect);
     }
 
     fn add(&mut self, line: usize, rect: Rect) {
@@ -272,13 +287,24 @@ impl LineBounds {
     }
 
     fn absorb(&mut self, other: Option<&Self>) {
-        for (line, rect) in other.into_iter().flat_map(Self::lines) {
-            self.add(line, rect);
+        let Some(other) = other else {
+            return;
+        };
+        for (line, rect) in &other.by_line {
+            self.add(*line, *rect);
+        }
+        for (line, rect) in &other.marks {
+            self.add_mark(*line, *rect);
         }
     }
 
     fn lines(&self) -> impl Iterator<Item = (usize, Rect)> + '_ {
-        self.by_line.iter().map(|(line, rect)| (*line, *rect))
+        let shown = if self.by_line.is_empty() {
+            &self.marks
+        } else {
+            &self.by_line
+        };
+        shown.iter().map(|(line, rect)| (*line, *rect))
     }
 }
 
