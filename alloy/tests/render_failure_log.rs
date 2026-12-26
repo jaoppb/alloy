@@ -102,7 +102,12 @@ fn every_survived_failure_is_logged() {
         .create_window(&WindowAttributes::new(WindowTitle::from("alloy"), size))
         .unwrap();
     let compositor = Compositor::new(LostSurface, LostSurface);
-    let mut app = BrowserApp::new(size, services, compositor, Keymap::default());
+    let mut app = BrowserApp::new(
+        size,
+        services,
+        compositor,
+        Keymap::for_host(platform::HostOs::Other),
+    );
 
     let mut cycles = 0;
     app.run_until(

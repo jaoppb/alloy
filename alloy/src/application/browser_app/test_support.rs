@@ -10,6 +10,7 @@ use browser::{
 };
 use graphics::{RenderBackend, SoftwareCpuBackend, SyntheticFontProvider};
 use network::Url;
+use platform::HostOs;
 use ui::Keymap;
 use window::{HeadlessWindowSystem, RecordingPresenter, SurfaceSize, WindowSystem as _};
 
@@ -143,7 +144,12 @@ pub fn app_with_backends<B: RenderBackend>(
         outbox: outbox.clone(),
     };
     let services = BrowserServices::new(font_provider, fetch_executor, inbox, NoPause);
-    let app = BrowserApp::new(viewport, services, compositor, Keymap::default());
+    let app = BrowserApp::new(
+        viewport,
+        services,
+        compositor,
+        Keymap::for_host(HostOs::Other),
+    );
     TestApp { app, outbox }
 }
 

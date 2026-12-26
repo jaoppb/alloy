@@ -26,4 +26,7 @@ pub enum UiEffect {
     },
     ScrollToTop,
     ScrollToBottom,
+    /// Go to the page before in the session history.
+    GoBack,
+    GoForward,
 }

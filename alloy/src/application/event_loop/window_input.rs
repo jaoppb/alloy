@@ -3,6 +3,7 @@
 
 use window::{InputText, KeyEvent, PhysicalPosition, SurfaceSize};
 
+use crate::application::button_press::ButtonPress;
 use crate::application::wheel::Wheel;
 
 /// One input whose place among the others matters. A key press and an
@@ -12,6 +13,8 @@ pub enum OrderedInput {
     Resized(SurfaceSize),
     /// A primary-button press, where the pointer was at that moment.
     Click(PhysicalPosition),
+    /// A press of any other button.
+    Button(ButtonPress),
     Key(KeyEvent),
     Committed(InputText),
     Scroll(Wheel),

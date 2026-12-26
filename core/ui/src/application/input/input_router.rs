@@ -1,7 +1,7 @@
 //! [`InputRouter`] — turns window key events into [`UiInput`] (`ADR-0027`).
 
 use platform::HostOs;
-use window::{InputText, KeyEvent, Modifiers};
+use window::{InputText, KeyEvent, Modifiers, PointerButton};
 
 use super::modifier_policy::{AltMeaning, ModifierPolicy};
 use crate::domain::input::{FocusTarget, Keymap, UiInput};
@@ -58,6 +58,21 @@ impl InputRouter {
         }
         self.composed_text(event)
             .or_else(|| self.edit_or_typed(event))
+    }
+
+    /// The input a press of a mouse `button` stands for, by the keymap alone
+    /// and under the same focus rule as a key.
+    #[must_use]
+    pub fn route_button(
+        &self,
+        button: PointerButton,
+        modifiers: Modifiers,
+        focus: FocusTarget,
+    ) -> Option<UiInput> {
+        self.keymap
+            .resolve_button(button, modifiers)
+            .filter(|command| !command.needs_page_focus() || matches!(focus, FocusTarget::Content))
+            .map(UiInput::Command)
     }
 
     /// The input an input-method commit stands for.

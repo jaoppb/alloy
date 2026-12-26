@@ -4,6 +4,7 @@
 use window::{PhysicalPosition, PointerButton, PumpStatus, WindowEvent};
 
 use super::window_input::{OrderedInput, WindowInput};
+use crate::application::button_press::ButtonPress;
 use crate::application::wheel::Wheel;
 
 /// Back-to-back resizes count as the last one and any number of redraw requests
@@ -36,9 +37,10 @@ impl PumpEvents {
             WindowEvent::RedrawRequested => self.needs_repaint = true,
             WindowEvent::PointerMoved { position } => self.pointer_position = Some(*position),
             WindowEvent::PointerButton {
-                button: PointerButton::Left,
+                button,
                 pressed: true,
-            } => self.click(),
+                modifiers,
+            } => self.press(ButtonPress::new(*button, *modifiers)),
             WindowEvent::Key(key) => self.input.push(OrderedInput::Key(key.clone())),
             WindowEvent::Scroll { delta, modifiers } => {
                 let wheel = Wheel::new(*delta, *modifiers, self.pointer_position);
@@ -51,8 +53,13 @@ impl PumpEvents {
         }
     }
 
-    /// A press before the pointer was ever seen has nowhere to land.
-    fn click(&mut self) {
+    /// The left button clicks; any other is the keymap's. A click before the
+    /// pointer was ever seen has nowhere to land.
+    fn press(&mut self, press: ButtonPress) {
+        if press.button() != PointerButton::Left {
+            self.input.push(OrderedInput::Button(press));
+            return;
+        }
         if let Some(position) = self.pointer_position {
             self.input.push(OrderedInput::Click(position));
         }

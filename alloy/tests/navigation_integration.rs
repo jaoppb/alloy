@@ -106,6 +106,7 @@ impl WindowSystem for ClickWhenReadyWindowSystem {
             sink(WindowEvent::PointerButton {
                 button: PointerButton::Left,
                 pressed: true,
+                modifiers: window::Modifiers::NONE,
             });
         }
         self.inner.pump_events(sink)
@@ -168,13 +169,18 @@ fn clicking_a_link_navigates_to_destination_page() {
     system.create_window(&attributes).unwrap();
 
     let mut cycles = 0_usize;
-    let stats = BrowserApp::new(size, services(transport), compositor(), Keymap::default())
-        .run_until(&url_a, &mut system, &mut presenter, |stats| {
-            cycles += 1;
-            page_ready.set(first_page_laid_out(stats));
-            stats.navigations() >= 2 || cycles >= MAX_LOOP_CYCLES
-        })
-        .expect("browser loop runs and navigates");
+    let stats = BrowserApp::new(
+        size,
+        services(transport),
+        compositor(),
+        Keymap::for_host(platform::HostOs::Other),
+    )
+    .run_until(&url_a, &mut system, &mut presenter, |stats| {
+        cycles += 1;
+        page_ready.set(first_page_laid_out(stats));
+        stats.navigations() >= 2 || cycles >= MAX_LOOP_CYCLES
+    })
+    .expect("browser loop runs and navigates");
 
     assert_eq!(
         stats.navigations(),
@@ -209,16 +215,21 @@ fn clicking_an_anchor_fragment_does_not_trigger_network_navigation() {
     // the chance to start (wrongly) a network navigation.
     let mut cycles = 0_usize;
     let mut cycles_since_ready = 0_usize;
-    let stats = BrowserApp::new(size, services(transport), compositor(), Keymap::default())
-        .run_until(&start_url, &mut system, &mut presenter, |stats| {
-            cycles += 1;
-            page_ready.set(first_page_laid_out(stats));
-            if page_ready.get() {
-                cycles_since_ready += 1;
-            }
-            cycles_since_ready >= 15 || cycles >= MAX_LOOP_CYCLES
-        })
-        .expect("browser loop runs");
+    let stats = BrowserApp::new(
+        size,
+        services(transport),
+        compositor(),
+        Keymap::for_host(platform::HostOs::Other),
+    )
+    .run_until(&start_url, &mut system, &mut presenter, |stats| {
+        cycles += 1;
+        page_ready.set(first_page_laid_out(stats));
+        if page_ready.get() {
+            cycles_since_ready += 1;
+        }
+        cycles_since_ready >= 15 || cycles >= MAX_LOOP_CYCLES
+    })
+    .expect("browser loop runs");
 
     assert_eq!(
         stats.navigations(),
@@ -266,13 +277,18 @@ fn unquoted_addresses_request_the_full_urls() {
     system.create_window(&attributes).unwrap();
 
     let mut cycles = 0_usize;
-    BrowserApp::new(size, services, compositor(), Keymap::default())
-        .run_until(&start_url, &mut system, &mut presenter, |stats| {
-            cycles += 1;
-            page_ready.set(first_page_laid_out(stats));
-            requested.lock().unwrap().len() >= 4 || cycles >= MAX_LOOP_CYCLES
-        })
-        .expect("browser loop runs");
+    BrowserApp::new(
+        size,
+        services,
+        compositor(),
+        Keymap::for_host(platform::HostOs::Other),
+    )
+    .run_until(&start_url, &mut system, &mut presenter, |stats| {
+        cycles += 1;
+        page_ready.set(first_page_laid_out(stats));
+        requested.lock().unwrap().len() >= 4 || cycles >= MAX_LOOP_CYCLES
+    })
+    .expect("browser loop runs");
 
     let mut urls = requested.lock().unwrap().clone();
     urls.sort();
@@ -297,11 +313,16 @@ fn navigate_once(start_url: &Url, response: HttpResponse) -> alloy::LoopStats {
     let attributes = WindowAttributes::new(WindowTitle::from("test"), size);
     system.create_window(&attributes).unwrap();
 
-    let stats = BrowserApp::new(size, services(transport), compositor(), Keymap::default())
-        .run_until(start_url, &mut system, &mut presenter, |stats| {
-            stats.navigation_errors() >= 1
-        })
-        .expect("browser loop runs");
+    let stats = BrowserApp::new(
+        size,
+        services(transport),
+        compositor(),
+        Keymap::for_host(platform::HostOs::Other),
+    )
+    .run_until(start_url, &mut system, &mut presenter, |stats| {
+        stats.navigation_errors() >= 1
+    })
+    .expect("browser loop runs");
 
     assert!(
         presenter.last_frame().is_some(),
@@ -372,12 +393,17 @@ fn a_loaded_page_names_the_window_after_its_title() {
         .unwrap();
 
     let mut cycles = 0_usize;
-    let stats = BrowserApp::new(size, services(transport), compositor(), Keymap::default())
-        .run_until(&start_url, &mut system, &mut presenter, |stats| {
-            cycles += 1;
-            first_page_laid_out(stats) || cycles >= MAX_LOOP_CYCLES
-        })
-        .expect("browser loop runs");
+    let stats = BrowserApp::new(
+        size,
+        services(transport),
+        compositor(),
+        Keymap::for_host(platform::HostOs::Other),
+    )
+    .run_until(&start_url, &mut system, &mut presenter, |stats| {
+        cycles += 1;
+        first_page_laid_out(stats) || cycles >= MAX_LOOP_CYCLES
+    })
+    .expect("browser loop runs");
 
     assert_eq!(stats.navigations(), 1);
     assert_eq!(system.title(), Some(&WindowTitle::from("x")));
@@ -429,13 +455,18 @@ fn a_redirected_page_resolves_its_image_and_link_against_the_final_url() {
         .unwrap();
 
     let mut cycles = 0_usize;
-    let stats = BrowserApp::new(size, services(transport), compositor(), Keymap::default())
-        .run_until(&start, &mut system, &mut presenter, |stats| {
-            cycles += 1;
-            page_ready.set(first_page_laid_out(stats) && stats.images_loaded() >= 1);
-            stats.navigations() >= 2 || cycles >= MAX_LOOP_CYCLES
-        })
-        .expect("browser loop runs");
+    let stats = BrowserApp::new(
+        size,
+        services(transport),
+        compositor(),
+        Keymap::for_host(platform::HostOs::Other),
+    )
+    .run_until(&start, &mut system, &mut presenter, |stats| {
+        cycles += 1;
+        page_ready.set(first_page_laid_out(stats) && stats.images_loaded() >= 1);
+        stats.navigations() >= 2 || cycles >= MAX_LOOP_CYCLES
+    })
+    .expect("browser loop runs");
 
     assert_eq!(stats.images_loaded(), 1);
     assert_eq!(stats.navigations(), 2);
