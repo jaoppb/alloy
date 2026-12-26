@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# The release process's own checks and steps (#324, ADR-0030). `tools release` (tools.toml) does the version
+# arithmetic, the tag and the archives; this script holds what it does not: the consistency check, the decision
+# to release, and publishing the archives of several targets.
+#
+#   ci/release.sh check     the workspace version has a changelog section and matches the closed milestones
+#   ci/release.sh decide    CI: whether this run releases, and which commit (writes release, tag, commit)
+#   ci/release.sh publish   CI: archive the built binaries, tag and publish the GitHub Release
+set -euo pipefail
+
+TAG_PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$'
+TARGETS=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc)
+
+die() {
+    echo "release: $*" >&2
+    exit 1
+}
+
+# The `[workspace.package]` version of the Cargo.toml on stdin.
+workspace_version() {
+    awk '
+        /^\[/ { in_package = ($0 == "[workspace.package]") }
+        in_package && /^version *=/ { split($0, parts, "\""); print parts[2]; exit }
+    '
+}
+
+# The highest `vX.Y.Z` milestone tools.toml declares closed, without the `v`.
+closed_milestone() {
+    sed -nE 's/^ *\{ *title = "v([0-9]+\.[0-9]+\.[0-9]+)".*state = "closed".*/\1/p' tools.toml | sort -V | tail -n 1
+}
+
+check() {
+    local version closed
+    version=$(workspace_version <Cargo.toml)
+    [[ -n $version ]] || die "Cargo.toml has no [workspace.package] version"
+    grep -qE "^## \[${version//./\\.}\]( |$)" CHANGELOG.md ||
+        die "CHANGELOG.md has no '## [$version]' section for the workspace version"
+    # A release candidate closes no milestone.
+    if [[ $version != *-rc.* ]]; then
+        closed=$(closed_milestone)
+        [[ $version == "$closed" ]] ||
+            die "workspace version $version differs from the highest closed milestone in tools.toml (v${closed:-none})"
+    fi
+    echo "release: version $version agrees with CHANGELOG.md and tools.toml"
+}
+
+output() {
+    echo "$1=$2" >>"${GITHUB_OUTPUT:-/dev/stdout}"
+}
+
+tag_exists() {
+    local status=0
+    git ls-remote --exit-code origin "refs/tags/$1" >/dev/null || status=$?
+    [[ $status -eq 0 || $status -eq 2 ]] || die "cannot query the tags on origin"
+    [[ $status -eq 0 ]]
+}
+
+resolve_commit() {
+    git rev-parse --verify --quiet --end-of-options "$1^{commit}" ||
+        git rev-parse --verify --quiet --end-of-options "origin/$1^{commit}" ||
+        die "cannot resolve '$1' to a commit"
+}
+
+skip() {
+    echo "::notice::$*"
+    output release false
+}
+
+release_commit() {
+    output release true
+    output tag "$1"
+    output commit "$2"
+}
+
+# A push releases only when it changed the version and the tag is missing, so a later unrelated Cargo.toml
+# change never releases under a version an earlier commit bumped.
+decide_push() {
+    local before after tag
+    git cat-file -e "${BEFORE:?}^{commit}" 2>/dev/null ||
+        { skip "cannot compare with the commit before this push; to release, run this workflow by hand"; return; }
+    before=$(git show "$BEFORE:Cargo.toml" | workspace_version)
+    after=$(git show "${AFTER:?}:Cargo.toml" | workspace_version)
+    [[ $before != "$after" ]] || { skip "this push did not change the version $after"; return; }
+    tag="v$after"
+    [[ $tag =~ $TAG_PATTERN ]] || { skip "'$after' is not a release version"; return; }
+    if tag_exists "$tag"; then
+        skip "tag $tag already exists"
+        return
+    fi
+    release_commit "$tag" "$AFTER"
+}
+
+# The manual recovery: an existing tag is released as it is, a missing one at TAG_REF (else this run's commit).
+decide_dispatch() {
+    local tag=${TAG_INPUT:?} ref=${REF_INPUT:-}
+    [[ $tag =~ $TAG_PATTERN ]] || die "'$tag' is not vX.Y.Z or vX.Y.Z-rc.N"
+    if [[ -z $ref ]]; then
+        ref=${AFTER:?}
+        ! tag_exists "$tag" || ref="refs/tags/$tag"
+    fi
+    release_commit "$tag" "$(resolve_commit "$ref")"
+}
+
+decide() {
+    case ${EVENT:?} in
+        push) decide_push ;;
+        workflow_dispatch) decide_dispatch ;;
+        *) die "unknown event '$EVENT'" ;;
+    esac
+}
+
+# Archives every target into $2 from the binaries in $3/bin-<target>/, with the files of the release commit
+# checked out at $4.
+package() {
+    local tag=$1 out=$2 binaries=$3 tree=$4 target binary config
+    for target in "${TARGETS[@]}"; do
+        binary=alloy
+        config="$tree/tools.toml"
+        if [[ $target == *-windows-* ]]; then
+            # `[release.package]` names one file per binary; Windows adds the suffix.
+            binary=alloy.exe
+            config="$tree/tools.windows.toml"
+            sed 's#release/alloy"#release/alloy.exe"#' "$tree/tools.toml" >"$config"
+        fi
+        mkdir -p "$tree/target/$target/release"
+        install -m 755 "$binaries/bin-$target/$binary" "$tree/target/$target/release/$binary"
+        tools --config "$config" release package "$tag" "$target" "$out"
+    done
+}
+
+# Creates the tag through `tools release tag`, which refuses to move one.
+create_tag() {
+    local tag=$1 commit=$2 outputs
+    outputs=$(mktemp)
+    case ${EVENT:?} in
+        push) GITHUB_OUTPUT=$outputs tools release tag push "${BEFORE:?}" "$commit" ;;
+        workflow_dispatch) GITHUB_OUTPUT=$outputs tools release tag dispatch "$tag" "$commit" ;;
+        *) die "unknown event '$EVENT'" ;;
+    esac
+    grep -qx "tag=$tag" "$outputs" ||
+        die "$tag was not tagged by this run; if it already exists, run this workflow by hand with that tag"
+}
+
+publish() {
+    local tag=${TAG:?} commit=${COMMIT:?} work flags=()
+    work=$(mktemp -d)
+    git worktree add --quiet --detach "$work/tree" "$commit"
+    # Everything that can fail runs before the tag exists.
+    package "$tag" "$work/dist" "${BINARIES:?}" "$work/tree"
+    tools release notes "$tag" --changelog "$work/tree/CHANGELOG.md" --output "$work/notes.md"
+    create_tag "$tag" "$commit"
+    [[ $tag != *-rc.* ]] || flags=(--prerelease)
+    if gh release view "$tag" >/dev/null 2>&1; then
+        gh release upload "$tag" "$work"/dist/* --clobber
+        return
+    fi
+    gh release create "$tag" "$work"/dist/* --verify-tag --title "$tag" --notes-file "$work/notes.md" "${flags[@]}"
+}
+
+case ${1:-} in
+    check) check ;;
+    decide) decide ;;
+    publish) publish ;;
+    *) die "usage: ci/release.sh check|decide|publish" ;;
+esac
