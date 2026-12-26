@@ -7,11 +7,13 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use graphics::Au;
+use network::Url;
 use region::ScrollAxis::{Horizontal, Vertical};
 use ui::UiHitTarget;
 use window::{
-    ButtonState, HeadlessWindowSystem, Modifiers, PhysicalPosition, PointerButton,
-    RecordingPresenter, ScrollDelta, ScrollMovement, WindowEvent, WindowSystem as _,
+    ButtonState, HeadlessWindowSystem, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers,
+    PhysicalPosition, PointerButton, RecordingPresenter, ScrollDelta, ScrollMovement, WindowEvent,
+    WindowSystem as _,
 };
 
 use super::test_support::{FakeWeb, TestApp, app_over, load, pump};
@@ -95,7 +97,13 @@ impl Window {
     }
 
     fn offset(&self) -> Au {
-        self.app.browsing.scroll_offset().y()
+        self.app.browsing.scroll_offset().snapped().y()
+    }
+
+    /// Where the bar on screen says the page is.
+    fn shown_offset(&self) -> Au {
+        let shown = self.app.ui_tree.content_scroll();
+        shown.axis(Vertical).unwrap().offset()
     }
 
     fn end(&self) -> Au {
@@ -219,4 +227,48 @@ fn hovering_lights_the_handle_until_the_pointer_leaves_the_window() {
 
     assert_ne!(hovered, resting);
     assert_eq!(window.pixel(x, 42 + 20), resting);
+}
+
+#[test]
+fn the_bar_follows_keys_section_jumps_and_going_back() {
+    let mut window = Window::showing(
+        "<div style='height:900px'></div><h2 id=s>s</h2><div style='height:2000px'></div>",
+    );
+    let end = window.end();
+
+    window.send(WindowEvent::Key(KeyEvent::new(
+        LogicalKey::End,
+        KeyCode::UNIDENTIFIED,
+        KeyState::Pressed,
+    )));
+    assert_eq!((window.offset(), window.shown_offset()), (end, end));
+
+    window
+        .app
+        .navigate(Url::parse("http://example.com/#s").unwrap());
+    window.pump();
+    let section = window.offset();
+    assert_ne!(section, end);
+    assert_eq!(window.shown_offset(), section);
+
+    window.send(WindowEvent::PointerButton {
+        button: PointerButton::Back,
+        state: ButtonState::Pressed,
+        modifiers: Modifiers::NONE,
+    });
+    assert_eq!((window.offset(), window.shown_offset()), (end, end));
+}
+
+#[test]
+fn a_drag_goes_on_across_a_resize() {
+    let mut window = Window::showing(TALL);
+    window.move_to(window.strip(), 42 + 20);
+    window.button(ButtonState::Pressed);
+    let smaller = window::SurfaceSize::new(window.width, window.height - 200).unwrap();
+
+    window.send(WindowEvent::Resized(smaller));
+    window.move_to(window.strip(), window.height);
+
+    assert_eq!(window.offset(), window.end());
+    assert_eq!(window.shown_offset(), window.end());
 }
