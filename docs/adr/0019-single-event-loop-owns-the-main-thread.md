@@ -224,3 +224,21 @@ This changes two statements of the 2026-10-27 amendment. A layout takes effect o
 presented: until then its link regions are not clickable and it is not counted. So after a refused present, the present
 that finally shows the page bumps `stats.relayouts`, even when a `RedrawRequested` or `Damage::Chrome` asked for it.
 Each layout still counts at most once, and neither signal lays anything out.
+
+## Amendment — 2026-12-26: scrolling is a fourth damage signal (#371)
+
+**Decision.** `Damage::Scroll` joins chrome, content and viewport damage: the page moved and nothing else changed. It
+never runs cascade, layout or paint and never changes `LoopStats::relayouts`; several scrolls in one cycle cost one
+shift. With content or viewport damage in the same cycle, only the full draw at the new offset happens.
+
+- **Shift and fill.** The content layer stays viewport-sized. The compositor keeps the `DisplayList` of the last layout,
+  moves the layer's pixels by whole pixels and rasters only the exposed strips (at most one per axis), each from a
+  translated copy of the list (`DisplayList::translated`) on a strip-sized surface. A move of a viewport or more redraws
+  the whole layer. The `RenderBackend` port does not change.
+- **Failure.** A strip that cannot be rastered redraws the layer whole. If that fails too the last good pixels stay and
+  the document's offset goes back to the one they show. The error card does not scroll.
+- **Hit testing.** Link regions stay in document coordinates; `UiRenderTree` applies the offset at the content node,
+  updated only when a frame at that offset is presented, so a click in the same batch as a scroll hits what was on
+  screen.
+
+The wheel movement crosses the loop whole, as a `KeyEvent` does: what its modifiers mean is `core/ui`'s to decide.

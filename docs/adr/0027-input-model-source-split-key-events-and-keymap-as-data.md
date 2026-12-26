@@ -137,6 +137,17 @@ reports Option as Alt there (no AltGraph key), so the adapter sets `alt()`, not 
 not count Alt as a command modifier when `HostOs` is `MacOs`: Option+letter inserts (step 5) while Cmd and Ctrl still
 drop. The Windows rule of step 3 is likewise gated on `HostOs::Windows`. This port cannot branch on `target_os`.
 
+### Commands that depend on focus, and commands that repeat
+
+Added with scrolling (#371). Each `BrowserCommand` says two things about itself, whatever chord it is bound to:
+
+- **needs page focus:** with the address bar focused the binding is skipped and the press goes on to editing and typing,
+  so Home, End, Space and the arrows keep their meaning there. Every scroll command needs it; `focus_omnibox` does not.
+- **repeats:** a held chord runs the command again. Scroll commands repeat; `focus_omnibox` still fires once.
+
+The wheel is not a keymap binding: `UiController` turns it into a distance, ignoring it over the chrome or with Ctrl or
+Super held, and turning it sideways with Shift.
+
 ### Window mutation commands
 
 The same version bump adds `WindowSystem::set_title(WindowTitle)` and `WindowSystem::set_cursor(CursorIcon)`: commands
