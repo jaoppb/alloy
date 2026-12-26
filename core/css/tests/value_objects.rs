@@ -291,8 +291,8 @@ fn source_span_and_stage_print_readably() {
 #[test]
 fn the_port_schema_version_and_support_registries_are_pinned() {
     assert_eq!(
-        PORT_SCHEMA_VERSION, 30,
-        "version 30 gives empty inline boxes a position (issue #371, ADR-0011 item 3)"
+        PORT_SCHEMA_VERSION, 31,
+        "version 31 shapes text in the measurer and places glyphs in layout (issue #56)"
     );
     assert_eq!(SUPPORTED_PROPERTIES.len(), 150);
     assert!(SUPPORTED_PROPERTIES.contains(&"flex"));

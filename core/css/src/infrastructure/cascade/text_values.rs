@@ -81,7 +81,9 @@ pub fn parse_line_height(tokens: &[Token]) -> Option<LineHeight> {
         [Token::Percentage(value)] if *value >= 0.0 => {
             Some(LineHeight::Percentage(LineHeightPercentage::new(*value)))
         }
-        _ => parse_length(tokens).map(LineHeight::Length),
+        _ => parse_length(tokens)
+            .filter(|length| length.magnitude() >= 0.0)
+            .map(LineHeight::Length),
     }
 }
 

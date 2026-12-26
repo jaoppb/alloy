@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use graphics::{Au, Point, Rect};
 
+use super::extent::Extent;
 use super::fill::Line;
 use super::piece::{Piece, PieceGlyph, PieceKind};
 use crate::domain::computed::inline_style::TextAlign;
@@ -34,22 +35,44 @@ impl Placements {
     }
 }
 
-pub(super) fn place(lines: &[Line], content_width: Au, align: TextAlign) -> Placements {
+/// Stacks `lines`, each as tall as its pieces and the block container's
+/// `strut` ask (CSS 2.1 §10.8.1). A line of marks alone has no height.
+pub(super) fn place(
+    lines: &[Line],
+    content_width: Au,
+    align: TextAlign,
+    strut: Option<Extent>,
+) -> Placements {
     let mut cursor = Au::ZERO;
     let mut pieces = Vec::new();
     for (index, line) in lines.iter().enumerate() {
         let last = index.saturating_add(1) == lines.len();
+        let extent = line.extent.map(|extent| extent.holding(strut));
+        let baseline = cursor.saturating_add(extent.map_or(Au::ZERO, Extent::above));
         place_line(
             line,
-            LinePlacement::new(content_width, align, cursor, last),
+            LinePlacement::new(content_width, align, Band::new(cursor, baseline), last),
             index,
             &mut pieces,
         );
-        cursor = cursor.saturating_add(line.height());
+        cursor = cursor.saturating_add(extent.map_or(Au::ZERO, Extent::height));
     }
     Placements {
         height: cursor,
         pieces,
+    }
+}
+
+/// A line box's top and baseline, down the block.
+#[derive(Clone, Copy)]
+struct Band {
+    top: Au,
+    baseline: Au,
+}
+
+impl Band {
+    const fn new(top: Au, baseline: Au) -> Self {
+        Self { top, baseline }
     }
 }
 
@@ -58,16 +81,16 @@ pub(super) fn place(lines: &[Line], content_width: Au, align: TextAlign) -> Plac
 struct LinePlacement {
     content_width: Au,
     align: TextAlign,
-    top: Au,
+    band: Band,
     is_last: bool,
 }
 
 impl LinePlacement {
-    const fn new(content_width: Au, align: TextAlign, top: Au, is_last: bool) -> Self {
+    const fn new(content_width: Au, align: TextAlign, band: Band, is_last: bool) -> Self {
         Self {
             content_width,
             align,
-            top,
+            band,
             is_last,
         }
     }
@@ -81,11 +104,11 @@ fn place_line(line: &Line, placement: LinePlacement, line_index: usize, placed: 
         let is_mark = piece.kind == PieceKind::Mark;
         let widened = widened_width(piece, extra, index);
         index = index.saturating_add(usize::from(!is_mark));
-        let rect = piece_rect(line, piece, Point::new(cursor, placement.top));
+        let rect = piece_rect(piece, cursor, placement.band);
         placed.push(Placed {
             node: piece.node,
             rect,
-            baseline: placement.top.saturating_add(line.ascent),
+            baseline: placement.band.baseline,
             line: line_index,
             text: piece.text.clone(),
             glyphs: piece.glyphs.clone(),
@@ -95,21 +118,16 @@ fn place_line(line: &Line, placement: LinePlacement, line_index: usize, placed: 
     }
 }
 
-fn piece_rect(line: &Line, piece: &Piece, origin: Point) -> Rect {
+/// The piece's content area around the baseline, whatever the `line-height`:
+/// what its backgrounds and link areas cover.
+fn piece_rect(piece: &Piece, left: Au, band: Band) -> Rect {
     let metrics = piece.metrics;
     // A mark sits at its line's top, where a link to it should scroll.
     if piece.kind == PieceKind::Mark {
-        return rect_at(origin, Au::ZERO, Au::ZERO);
+        return rect_at(Point::new(left, band.top), Au::ZERO, Au::ZERO);
     }
-    let top = origin
-        .vertical()
-        .saturating_add(line.ascent)
-        .saturating_sub(metrics.ascent());
-    rect_at(
-        Point::new(origin.horizontal(), top),
-        metrics.width(),
-        metrics.height(),
-    )
+    let top = band.baseline.saturating_sub(metrics.ascent());
+    rect_at(Point::new(left, top), metrics.width(), metrics.height())
 }
 
 /// The `text-align` offset of a line's first piece. `justify` starts flush

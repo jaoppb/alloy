@@ -2,9 +2,10 @@
 //! §4.1.1), cut into words, spaces and forced breaks, and measured through the
 //! [`crate::TextMeasurer`] port.
 
-use graphics::Au;
+use graphics::{Au, FaceMetrics};
 
 use super::Run;
+use super::extent::Extent;
 use super::piece::{Metrics, Piece, PieceKind};
 use crate::application::ports::TextMeasurer;
 use crate::domain::computed::inline_style::WhiteSpace;
@@ -23,48 +24,80 @@ const COLLAPSED_SPACE: &str = " ";
 pub(super) fn collect_line_break<M: TextMeasurer>(
     context: &LayoutContext<'_, M>,
     styled: &StyledNode,
-    font_size: Au,
+    setting: &Setting,
     run: &mut Run,
 ) -> Result<(), CssError> {
     if !run.walk.takes_content() {
         return Ok(());
     }
-    let style = styled.style();
-    let setting = Setting::of(style, font_size);
-    push_break(context, styled.node(), &setting, &mut run.pieces)
+    push_break(context, styled.node(), setting, &mut run.pieces)
 }
 
 /// The character data of `styled`, set at `font_size`.
 pub(super) fn collect_text<M: TextMeasurer>(
     context: &LayoutContext<'_, M>,
     styled: &StyledNode,
-    font_size: Au,
+    setting: &Setting,
     pieces: &mut Vec<Piece>,
 ) -> Result<(), CssError> {
     let Some(run) = styled.text() else {
         return Ok(());
     };
-    let setting = Setting::of(styled.style(), font_size);
-    append_text(context, styled.node(), &setting, run.as_str(), pieces)
+    append_text(context, styled.node(), setting, run.as_str(), pieces)
 }
 
-/// What segmentation needs to know about the node the text came from.
-struct Setting {
+/// What segmentation needs to know about the node the text came from, and
+/// about the inline boxes around it.
+pub(super) struct Setting {
     text: ComputedText,
     white_space: WhiteSpace,
+    /// The used `line-height`; `None` is `normal`.
+    line_height: Option<Au>,
+    /// What the inline boxes holding the node ask of a line's height.
+    around: Option<Extent>,
 }
 
 impl Setting {
-    const fn of(style: &ComputedStyle, font_size: Au) -> Self {
+    /// The setting of a node styled `style` at `font_size`, inside inline
+    /// boxes that ask `around` of their lines.
+    pub(super) fn of<M: TextMeasurer>(
+        context: &LayoutContext<'_, M>,
+        style: &ComputedStyle,
+        font_size: Au,
+        around: Option<Extent>,
+    ) -> Self {
         let advance = style.text_advance();
         let text = ComputedText::new(font_size)
             .with_font_family(style.font_family())
             .with_font_weight(advance.font_weight())
             .with_font_style(advance.font_style());
+        let line_height = advance.line_height();
         Self {
             text,
             white_space: style.white_space(),
+            line_height: (!line_height.is_normal())
+                .then(|| line_height.resolve_to_au(context.fonts(font_size)))
+                .flatten(),
+            around,
         }
+    }
+
+    /// What content of this face asks of its line: its own font and every
+    /// inline box around it.
+    fn reach(&self, face: FaceMetrics) -> Extent {
+        Extent::of_font(face, self.line_height).holding(self.around)
+    }
+
+    /// What the font of the element `node`, whose setting this is, asks of a
+    /// line with nothing on it: a block container's strut, or an inline box's
+    /// share.
+    pub(super) fn strut<M: TextMeasurer>(
+        &self,
+        context: &LayoutContext<'_, M>,
+        node: SnapshotId,
+    ) -> Result<Extent, CssError> {
+        let face = context.face_of(node, &self.text)?;
+        Ok(self.reach(face))
     }
 }
 
@@ -236,7 +269,8 @@ fn push_break<M: TextMeasurer>(
 ) -> Result<(), CssError> {
     let face = context.measure("", &setting.text)?.metrics();
     let metrics = Metrics::new(Au::ZERO, face.ascent(), face.descent());
-    let piece = Piece::blank(node_id, PieceKind::Break, metrics, setting.white_space);
+    let piece = Piece::blank(node_id, PieceKind::Break, metrics, setting.white_space)
+        .reaching(setting.reach(face));
     pieces.push(piece);
     Ok(())
 }
@@ -265,5 +299,7 @@ fn drawn<M: TextMeasurer>(
 ) -> Result<Piece, CssError> {
     let shaped = context.measure(text, &setting.text)?;
     let blank = Piece::blank(node_id, kind, Metrics::ZERO, setting.white_space);
-    Ok(blank.drawing(text, &shaped))
+    Ok(blank
+        .drawing(text, &shaped)
+        .reaching(setting.reach(shaped.metrics())))
 }

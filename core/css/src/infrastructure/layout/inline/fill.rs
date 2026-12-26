@@ -2,6 +2,7 @@
 
 use graphics::Au;
 
+use super::extent::Extent;
 use super::piece::{Piece, PieceKind};
 
 /// How a line box ended: where the filler wrapped, or at a mandatory break.
@@ -18,8 +19,8 @@ enum LineEnd {
 pub(super) struct Line {
     pub(super) pieces: Vec<Piece>,
     pub(super) width: Au,
-    pub(super) ascent: Au,
-    descent: Au,
+    /// What its pieces ask of its height; `None` while it holds only marks.
+    pub(super) extent: Option<Extent>,
     end: LineEnd,
 }
 
@@ -28,8 +29,7 @@ impl Line {
         Self {
             pieces: Vec::new(),
             width: Au::ZERO,
-            ascent: Au::ZERO,
-            descent: Au::ZERO,
+            extent: None,
             end: LineEnd::Wrapped,
         }
     }
@@ -47,13 +47,12 @@ impl Line {
     fn push(&mut self, piece: Piece) {
         let metrics = piece.metrics;
         self.width = self.width.saturating_add(metrics.width());
-        self.ascent = self.ascent.larger(metrics.ascent());
-        self.descent = self.descent.larger(metrics.descent());
+        self.raise(piece.line);
         self.pieces.push(piece);
     }
 
-    pub(super) const fn height(&self) -> Au {
-        self.ascent.saturating_add(self.descent)
+    fn raise(&mut self, line: Option<Extent>) {
+        self.extent = line.map(|line| line.holding(self.extent)).or(self.extent);
     }
 
     const fn is_empty(&self) -> bool {
@@ -112,17 +111,17 @@ impl LineFiller {
 
     fn force_break(&mut self, piece: Piece) {
         self.pending_space = None;
-        self.absorb_empty_line(piece);
+        self.absorb_break(piece);
         self.flush_marks();
         self.current.end_at_forced_break();
         self.close();
     }
 
-    /// A `\n` or a `<br>` on an otherwise empty line still occupies one
-    /// line's height.
-    fn absorb_empty_line(&mut self, piece: Piece) {
+    /// A `\n` or a `<br>` counts towards its line's height, and on an
+    /// otherwise empty line it is what occupies it.
+    fn absorb_break(&mut self, piece: Piece) {
         if !self.current.is_empty() {
-            return;
+            return self.current.raise(piece.line);
         }
         self.current.push(piece);
     }

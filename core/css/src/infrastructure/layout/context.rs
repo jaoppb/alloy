@@ -10,7 +10,7 @@
 use core::cell::RefCell;
 use std::collections::BTreeMap;
 
-use graphics::Au;
+use graphics::{Au, FaceMetrics};
 
 use crate::application::ports::{NaturalSizes, TextMeasurer};
 use crate::domain::dom_snapshot::SnapshotId;
@@ -35,6 +35,7 @@ pub struct LayoutContext<'tree, M> {
     natural_sizes: &'tree dyn NaturalSizes,
     widths: RefCell<BTreeMap<SnapshotId, Widths>>,
     items: RefCell<BTreeMap<ItemKey, BlockResult>>,
+    faces: RefCell<BTreeMap<SnapshotId, FaceMetrics>>,
 }
 
 /// Everything a flex item's, or a shrink-to-fit box's, layout depends on.
@@ -94,6 +95,7 @@ impl<'tree, M: TextMeasurer> LayoutContext<'tree, M> {
             natural_sizes,
             widths: RefCell::new(BTreeMap::new()),
             items: RefCell::new(BTreeMap::new()),
+            faces: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -144,6 +146,20 @@ impl<'tree, M: TextMeasurer> LayoutContext<'tree, M> {
     /// through the port — layout never sees where it is kept (issue #83).
     pub fn resource_of(&self, node: SnapshotId) -> ReplacedResource {
         self.natural_sizes.resource_of(node)
+    }
+
+    /// The metrics of the face the element `node` is set in, `text` being its
+    /// style: what its struts are made of, asked once per element.
+    pub fn face_of(&self, node: SnapshotId, text: &ComputedText) -> Result<FaceMetrics, CssError> {
+        let known = self.faces.try_borrow().ok();
+        if let Some(face) = known.and_then(|faces| faces.get(&node).copied()) {
+            return Ok(face);
+        }
+        let face = self.measure("", text)?.metrics();
+        if let Ok(mut faces) = self.faces.try_borrow_mut() {
+            faces.insert(node, face);
+        }
+        Ok(face)
     }
 
     /// The glyphs of `text` set in `style`, through the port — never through

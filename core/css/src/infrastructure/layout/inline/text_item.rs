@@ -8,8 +8,9 @@ use std::collections::BTreeMap;
 
 use graphics::Au;
 
+use super::extent::Extent;
 use super::piece::Piece;
-use super::{Atoms, Emitter, collect_text, place_run, run_widths};
+use super::{Atoms, Emitter, Setting, collect_text, place_run, run_widths};
 use crate::application::ports::TextMeasurer;
 use crate::domain::computed::inline_style::TextAlign;
 use crate::domain::dom_snapshot::SnapshotId;
@@ -22,6 +23,8 @@ use crate::infrastructure::layout::intrinsic::Span;
 pub struct TextSequence {
     nodes: Vec<SnapshotId>,
     pieces: Vec<Piece>,
+    /// The container's strut, which its text inherits.
+    strut: Option<Extent>,
 }
 
 impl TextSequence {
@@ -33,13 +36,21 @@ impl TextSequence {
         parent_font_size: Au,
     ) -> Result<Self, CssError> {
         let mut pieces = Vec::new();
+        let mut strut = None;
         for node_id in &nodes {
             let styled = context.node(*node_id)?;
             let font_size =
                 box_model::font_size_of(styled.style(), context.fonts(parent_font_size));
-            collect_text(context, styled, font_size, &mut pieces)?;
+            let setting = Setting::of(context, styled.style(), font_size, None);
+            let container = styled.parent().unwrap_or(*node_id);
+            strut = Some(setting.strut(context, container)?);
+            collect_text(context, styled, &setting, &mut pieces)?;
         }
-        Ok(Self { nodes, pieces })
+        Ok(Self {
+            nodes,
+            pieces,
+            strut,
+        })
     }
 
     /// The text's min-content width — its longest word, or longest line under
@@ -50,7 +61,7 @@ impl TextSequence {
 
     /// The height of the text wrapped at `width`.
     pub fn height_at(&self, width: Au) -> Au {
-        place_run(&self.pieces, width, TextAlign::Left).height
+        place_run(&self.pieces, width, TextAlign::Left, self.strut).height
     }
 
     /// The text nodes' fragments, wrapped at `width` and aligned by `align`.
@@ -60,7 +71,7 @@ impl TextSequence {
         width: Au,
         align: TextAlign,
     ) -> Result<ContentFlow, CssError> {
-        let placements = place_run(&self.pieces, width, align);
+        let placements = place_run(&self.pieces, width, align, self.strut);
         let mut emitter = Emitter::new(context, &placements, Atoms::new());
         for node_id in &self.nodes {
             emitter.emit_node(*node_id)?;

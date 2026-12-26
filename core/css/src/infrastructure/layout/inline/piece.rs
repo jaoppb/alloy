@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use graphics::{Au, FontId, GlyphId};
 
+use super::extent::Extent;
 use crate::domain::computed::inline_style::WhiteSpace;
 use crate::domain::dom_snapshot::SnapshotId;
 use crate::domain::text::ShapedText;
@@ -58,10 +59,6 @@ impl Metrics {
         self.ascent
     }
 
-    pub(super) const fn descent(self) -> Au {
-        self.descent
-    }
-
     pub(super) const fn height(self) -> Au {
         self.ascent.saturating_add(self.descent)
     }
@@ -95,7 +92,12 @@ impl PieceGlyph {
 pub(super) struct Piece {
     pub(super) node: SnapshotId,
     pub(super) kind: PieceKind,
+    /// The piece's own box: its width, and the content area around the
+    /// baseline that its fragment covers.
     pub(super) metrics: Metrics,
+    /// What the piece asks of its line box's height; `None` for a mark, which
+    /// asks nothing.
+    pub(super) line: Option<Extent>,
     pub(super) white_space: WhiteSpace,
     pub(super) text: Option<Rc<str>>,
     pub(super) glyphs: Rc<[PieceGlyph]>,
@@ -113,9 +115,18 @@ impl Piece {
             node,
             kind,
             metrics,
+            line: None,
             white_space,
             text: None,
             glyphs: Rc::from([]),
+        }
+    }
+
+    /// This piece asking `line` of its line box.
+    pub(super) fn reaching(self, line: Extent) -> Self {
+        Self {
+            line: Some(line),
+            ..self
         }
     }
 
