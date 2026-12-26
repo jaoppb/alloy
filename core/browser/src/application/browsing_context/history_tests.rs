@@ -326,6 +326,28 @@ fn a_redirected_return_opens_at_its_own_section_not_the_old_offset() {
 }
 
 #[test]
+fn going_back_from_a_failed_section_return_fetches_its_document() {
+    let mut context = visiting(&["a", "a#x", "b"]);
+    let back = context.go_back();
+    fail(&mut context, &back);
+
+    let again = context.go_back();
+
+    assert_eq!(fetch(&again).unwrap().0, page("a"));
+}
+
+#[test]
+fn a_page_left_before_its_section_was_found_returns_to_the_section() {
+    let mut context = visiting(&["a#x", "b"]);
+
+    let back = context.go_back();
+    land(&mut context, &back);
+    lay_out_with_section(&mut context, 300);
+
+    assert_eq!(scrolled_to(&context), down(300));
+}
+
+#[test]
 fn a_returned_page_is_held_where_it_was_left_while_it_grows() {
     let mut context = visiting(&["a"]);
     lay_out(&mut context, 1000);
