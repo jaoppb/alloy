@@ -112,7 +112,9 @@ impl RealHttpTransport {
     /// pooled socket proved stale before we read a single byte.
     ///
     /// A timeout is returned instead, and takes the origin's other idle
-    /// connections with it: they have been silent at least as long.
+    /// connections with it, as likely dead. One that another request returned
+    /// meanwhile may be good; dropping it is accepted, and costs a new
+    /// connection.
     fn send_pooled(
         &self,
         request: &HttpRequest,

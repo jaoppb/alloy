@@ -1,7 +1,8 @@
 # Spike #391: where the browser spends its time
 
 Measured on 2026-12-24 on `main` at `3efa5e1` plus the phase spans of this spike, without the then-open PRs #422
-(selector matching) and #423 (flex relayout). Nothing was optimized.
+(selector matching) and #423 (flex relayout). Nothing was optimized. Since then, items 1 and 2 of
+[What to do](#what-to-do-in-order) were done on `main` (#442 and #450), so the figures are a baseline at `3efa5e1`.
 
 The `idle` and `resize-images` scenarios were recorded again on 2026-12-25, on the same code and machine: the first
 `idle` profile held no page load and the first `resize-images` profile was incomplete. The cause was not found.
@@ -101,7 +102,7 @@ up to 22 s on the long page.
 | ---------- | ------- | -------- |
 | Polling, not blocking | **Confirmed, small cost** | 243 wake-ups/s and 0.53% CPU idle. The 4 ms sleep adds at most 4 ms to an input; rasterization adds tens to thousands. |
 | Any event counts as work, so moving the mouse keeps the loop from idling | **Ruled out as a problem** | `did_work` is set by any event, but a cycle with none still sleeps: at 125 Hz of motion CPU is 1.3% and wake-ups 484/s, with no raster. |
-| `request_redraw` may keep itself going | **Ruled out** (on `sway`) | No `present` span in 30 idle seconds. Each new frame is presented twice (render, then one repaint), about 1 ms extra. |
+| `request_redraw` may keep itself going | **Ruled out** (on `sway`) | No `present` span in 30 idle seconds. Each new frame of a text load is presented twice (render, then one repaint), about 1 ms extra. |
 | Cost per frame | **Raster dominates** | `raster` is over 95% of a relayout. `winding_number` and `accumulate_edge` under `fill_outline` hold most samples. |
 
 Not checked: Hyprland, or any compositor other than `sway`.
@@ -125,9 +126,9 @@ taller than the viewport or much cheaper rasterization.
 ## What to do, in order
 
 1. [#235](https://github.com/jaoppb/alloy/issues/235), cache rasterized glyphs and parsed faces. It attacks almost all
-   of the measured time.
+   of the measured time. Done in #442.
 2. [#436](https://github.com/jaoppb/alloy/issues/436): do not rasterize glyphs that fall outside the surface or the
-   clip. Cost then follows the screen, not the document.
+   clip. Cost then follows the screen, not the document. Done in #450.
 3. [#437](https://github.com/jaoppb/alloy/issues/437): skip the relayout when the viewport size did not change.
 4. [#439](https://github.com/jaoppb/alloy/issues/439): keep the loop answering input during a long render. This changes
    ADR-0019 and matters only if 1 and 2 are not enough.

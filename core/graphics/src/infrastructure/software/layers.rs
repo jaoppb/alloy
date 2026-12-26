@@ -286,11 +286,7 @@ impl OpacityGroups {
             .map(|backdrop| (backdrop, combined));
         // A layer's draws are full strength: whatever faded them outside it is
         // folded into the layer's own opacity.
-        self.fade = if layer.is_some() {
-            Opacity::OPAQUE
-        } else {
-            combined
-        };
+        self.fade = layer.as_ref().map_or(combined, |_| Opacity::OPAQUE);
         self.open.push(Group { outer, layer });
     }
 
