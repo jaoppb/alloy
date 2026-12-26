@@ -43,8 +43,9 @@ fn an_empty_run_has_zero_width() {
         .measure(&TextRun::new(""), &style)
         .expect("an empty run still measures");
     assert_eq!(metrics.width(), Au::ZERO);
+    assert_eq!(metrics.runs().flat_map(css::ShapedRun::glyphs).count(), 0);
     assert!(
-        metrics.height().raw() > 0,
+        metrics.metrics().line_height().raw() > 0,
         "line height comes from face metrics alone"
     );
 }

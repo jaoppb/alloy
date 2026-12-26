@@ -19,7 +19,7 @@ use crate::domain::font_context::{ElementFontSize, FontContext};
 use crate::domain::layout_box_tree::BoxEdges;
 use crate::domain::replaced::ReplacedResource;
 use crate::domain::styled_tree::{StyledNode, StyledTree};
-use crate::domain::text::{ComputedText, TextMetrics, TextRun};
+use crate::domain::text::{ComputedText, ShapedText, TextRun};
 use crate::infrastructure::layout::fragment::Fragments;
 use crate::infrastructure::layout::intrinsic::Widths;
 use crate::infrastructure::layout::margin_collapse::{CollapsedMargin, MarginFlow};
@@ -146,12 +146,10 @@ impl<'tree, M: TextMeasurer> LayoutContext<'tree, M> {
         self.natural_sizes.resource_of(node)
     }
 
-    /// The extent of `text` set at `font_size`, through the port — never
-    /// through a font type.
-    pub fn measure(&self, text: &str, font_size: Au) -> Result<TextMetrics, CssError> {
-        let run = TextRun::new(text);
-        let style = ComputedText::new(font_size);
-        self.measurer.measure(&run, &style)
+    /// The glyphs of `text` set in `style`, through the port — never through
+    /// a font type.
+    pub fn measure(&self, text: &str, style: &ComputedText) -> Result<ShapedText, CssError> {
+        self.measurer.measure(&TextRun::new(text), style)
     }
 }
 

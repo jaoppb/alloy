@@ -5,7 +5,7 @@
 //! none is gated by a feature — they compile under `--no-default-features` too,
 //! so the `no-script` build has a swappable adapter to point at.
 
-use graphics::{Au, Point, Rect, Size};
+use graphics::{Au, FaceMetrics, FontId, GlyphId, Point, Rect, Size};
 
 use crate::application::ports::{CascadeResolver, LayoutEngine, TextMeasurer};
 use crate::domain::color::CssColor;
@@ -16,7 +16,7 @@ use crate::domain::error::CssError;
 use crate::domain::layout_box_tree::{BoxEdges, LayoutBox, LayoutBoxTree, LayoutBoxTreeBuilder};
 use crate::domain::styled_tree::StyledTree;
 use crate::domain::stylesheet_set::StyleSheetSet;
-use crate::domain::text::{ComputedText, TextMetrics, TextRun};
+use crate::domain::text::{ComputedText, ShapedGlyph, ShapedRun, ShapedText, TextRun};
 use crate::domain::viewport::ViewportConstraints;
 
 /// A [`CascadeResolver`] that forces every node's computed `color` to one
@@ -86,13 +86,16 @@ impl LayoutEngine for MockLayoutEngine {
     }
 }
 
-/// A [`TextMeasurer`] that returns one fixed metric regardless of input.
+/// A [`TextMeasurer`] that answers one fixed glyph for any text but the empty
+/// one.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MockTextMeasurer;
 
 impl MockTextMeasurer {
-    /// The metric this mock always returns.
-    pub const METRICS: TextMetrics = TextMetrics::new(Au::from_raw(7), Au::from_raw(13));
+    /// The advance of the one glyph.
+    pub const ADVANCE: Au = Au::from_raw(7);
+    /// The ascent of its face, which has no descent and no line gap.
+    pub const ASCENT: Au = Au::from_raw(13);
 
     #[must_use]
     pub const fn new() -> Self {
@@ -101,7 +104,14 @@ impl MockTextMeasurer {
 }
 
 impl TextMeasurer for MockTextMeasurer {
-    fn measure(&self, _run: &TextRun, _style: &ComputedText) -> Result<TextMetrics, CssError> {
-        Ok(Self::METRICS)
+    fn measure(&self, run: &TextRun, _style: &ComputedText) -> Result<ShapedText, CssError> {
+        let glyph = (!run.is_empty())
+            .then(|| ShapedGlyph::new(GlyphId::new(1), Self::ADVANCE, 0..run.as_str().len()));
+        let metrics = FaceMetrics::new(Self::ASCENT, Au::ZERO, Au::ZERO);
+        Ok(ShapedText::new(ShapedRun::new(
+            FontId::new(1),
+            metrics,
+            glyph,
+        )))
     }
 }

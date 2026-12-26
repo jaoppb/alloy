@@ -6,7 +6,7 @@
 //! [`crate::ViewportConstraints`] produce a byte-identical tree on every
 //! platform (`PRD-007:79-80`, `:100`).
 
-use graphics::{Au, Point, Rect, Size};
+use graphics::{Au, FontId, GlyphRun, Point, Rect, Size};
 
 use crate::domain::computed::intrinsic::IntrinsicSize;
 use crate::domain::dom_snapshot::{ChildIds, SnapshotId};
@@ -73,25 +73,69 @@ impl EdgeSizes {
     }
 }
 
-/// The text one fragment of a text node holds.
-///
-/// It is what layout placed on that fragment's line, white space already
-/// processed (CSS Text L3 §4.1.1), so a painter draws it as one line from the
-/// fragment's origin and never wraps it again (#134). The gaps are at their
-/// natural width: the extra space `text-align: justify` gives them is not
-/// carried (MANIFEST, "Inline formatting simplifications").
+/// Glyphs of one face, placed by layout relative to their fragment's content
+/// origin, each on its baseline.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct FragmentText(String);
+pub struct PlacedRun {
+    font: FontId,
+    glyphs: GlyphRun,
+}
+
+impl PlacedRun {
+    #[must_use]
+    pub const fn new(font: FontId, glyphs: GlyphRun) -> Self {
+        Self { font, glyphs }
+    }
+
+    #[must_use]
+    pub const fn font(&self) -> FontId {
+        self.font
+    }
+
+    #[must_use]
+    pub const fn glyphs(&self) -> &GlyphRun {
+        &self.glyphs
+    }
+}
+
+/// The text one fragment of a text node holds: the characters layout put on
+/// that fragment's line, white space already processed (CSS Text L3 §4.1.1),
+/// and the glyphs it placed for them (ADR-0030).
+///
+/// A painter translates the runs by the fragment's content origin and draws
+/// them: it never looks a character up, places it or wraps it again.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FragmentText {
+    text: String,
+    runs: Vec<PlacedRun>,
+}
 
 impl FragmentText {
+    /// `text` with no glyph placed.
     #[must_use]
     pub const fn new(text: String) -> Self {
-        Self(text)
+        Self {
+            text,
+            runs: Vec::new(),
+        }
+    }
+
+    /// This text drawn by `runs`.
+    #[must_use]
+    pub fn with_runs(self, runs: impl IntoIterator<Item = PlacedRun>) -> Self {
+        Self {
+            runs: runs.into_iter().collect(),
+            ..self
+        }
     }
 
     #[must_use]
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.text
+    }
+
+    pub fn runs(&self) -> impl Iterator<Item = &PlacedRun> + '_ {
+        self.runs.iter()
     }
 }
 

@@ -26,7 +26,7 @@ use crate::domain::layout_box_tree::LayoutBoxTree;
 use crate::domain::replaced::ReplacedResource;
 use crate::domain::styled_tree::StyledTree;
 use crate::domain::stylesheet_set::StyleSheetSet;
-use crate::domain::text::{ComputedText, TextMetrics, TextRun};
+use crate::domain::text::{ComputedText, ShapedText, TextRun};
 use crate::domain::viewport::ViewportConstraints;
 
 /// Resolves the cascade: a DOM snapshot plus the stylesheets in, a computed
@@ -53,23 +53,24 @@ pub trait LayoutEngine: Send + Sync {
     ) -> Result<LayoutBoxTree, CssError>;
 }
 
-/// Measures a run of text under a computed text style.
+/// Shapes a run of text under a computed text style: which glyphs, in which
+/// faces, and how far each advances (ADR-0030).
 ///
 /// Consumed by the layout engine's inline formatting context from B4; the port
 /// exists now so the contract is born whole.
 pub trait TextMeasurer: Send + Sync {
-    /// The extent of `run` set in `style`.
-    fn measure(&self, run: &TextRun, style: &ComputedText) -> Result<TextMetrics, CssError>;
+    /// The glyphs of `run` set in `style`, at their natural advances.
+    fn measure(&self, run: &TextRun, style: &ComputedText) -> Result<ShapedText, CssError>;
 }
 
 impl<T: TextMeasurer + ?Sized> TextMeasurer for &T {
-    fn measure(&self, run: &TextRun, style: &ComputedText) -> Result<TextMetrics, CssError> {
+    fn measure(&self, run: &TextRun, style: &ComputedText) -> Result<ShapedText, CssError> {
         (**self).measure(run, style)
     }
 }
 
 impl<T: TextMeasurer + ?Sized> TextMeasurer for std::sync::Arc<T> {
-    fn measure(&self, run: &TextRun, style: &ComputedText) -> Result<TextMetrics, CssError> {
+    fn measure(&self, run: &TextRun, style: &ComputedText) -> Result<ShapedText, CssError> {
         (**self).measure(run, style)
     }
 }

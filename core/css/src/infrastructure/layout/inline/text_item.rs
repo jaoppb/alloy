@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 
 use graphics::Au;
 
-use super::{Atoms, Emitter, Piece, collect_text, place_run, run_widths};
+use super::piece::Piece;
+use super::{Atoms, Emitter, collect_text, place_run, run_widths};
 use crate::application::ports::TextMeasurer;
 use crate::domain::computed::inline_style::TextAlign;
 use crate::domain::dom_snapshot::SnapshotId;
