@@ -19,10 +19,10 @@ use crate::domain::computed::logical::{
 use crate::domain::computed::sizing::Sizing;
 use crate::domain::computed::sizing_constraints::SizingConstraints;
 use crate::domain::computed::style::ComputedStyle;
+use crate::infrastructure::cascade::border_side_values::SideBorder;
+use crate::infrastructure::cascade::visual_values::parse_border_shorthand;
 use crate::infrastructure::parser::token::Token;
-use crate::infrastructure::parser::values::{
-    parse_border_shorthand, parse_length, parse_line_width, parse_sizing,
-};
+use crate::infrastructure::parser::values::{parse_length, parse_line_width, parse_sizing};
 
 /// The two properties that make up an element's [`WritingContext`].
 const WRITING_MODE: &str = "writing-mode";
@@ -151,36 +151,33 @@ fn apply_border(
     property: &str,
     tokens: &[Token],
 ) -> Option<ComputedStyle> {
-    apply_border_shorthand(style.border(), context, property, tokens)
-        .or_else(|| apply_border_width_shorthand(style.border(), context, property, tokens))
-        .or_else(|| apply_border_longhand(style.border(), context, property, tokens))
-        .map(|edges| style.clone().with_border(edges))
+    apply_border_shorthand(style, context, property, tokens).or_else(|| {
+        apply_border_width_shorthand(style.border(), context, property, tokens)
+            .or_else(|| apply_border_longhand(style.border(), context, property, tokens))
+            .map(|edges| style.clone().with_border(edges))
+    })
 }
 
+/// `border-block` / `border-inline`: the whole `border` grammar, written to
+/// both sides of the axis (CSS Logical L1 §4.4).
 fn apply_border_shorthand(
-    border: LengthEdges,
+    style: &ComputedStyle,
     context: WritingContext,
     property: &str,
     tokens: &[Token],
-) -> Option<LengthEdges> {
-    let width = parse_border_shorthand(tokens)?;
+) -> Option<ComputedStyle> {
+    let sides = logical_sides(border_shorthand_axis(property)?)?;
+    let border = SideBorder::from(parse_border_shorthand(tokens)?);
+    Some(sides.into_iter().fold(style.clone(), |written, side| {
+        border.write(&written, context.map_side(side))
+    }))
+}
+
+/// `border-block` → `block`, `border-inline` → `inline`.
+fn border_shorthand_axis(property: &str) -> Option<&str> {
     match property {
-        "border-block" => Some(apply_pair(
-            border,
-            context,
-            LogicalSide::BlockStart,
-            LogicalSide::BlockEnd,
-            width,
-            width,
-        )),
-        "border-inline" => Some(apply_pair(
-            border,
-            context,
-            LogicalSide::InlineStart,
-            LogicalSide::InlineEnd,
-            width,
-            width,
-        )),
+        "border-block" => Some("block"),
+        "border-inline" => Some("inline"),
         _ => None,
     }
 }
@@ -490,10 +487,16 @@ fn logical_edges_with<T: Copy>(
 fn apply_border_to_logical(logical: &mut LogicalStyle, property: &str, tokens: &[Token]) -> bool {
     let border = logical.border();
     let updated = match property {
-        "border-block" => parse_border_shorthand(tokens)
-            .map(|width| border.with_block_start(width).with_block_end(width)),
-        "border-inline" => parse_border_shorthand(tokens)
-            .map(|width| border.with_inline_start(width).with_inline_end(width)),
+        "border-block" => parse_border_shorthand(tokens).map(|parsed| {
+            border
+                .with_block_start(parsed.width)
+                .with_block_end(parsed.width)
+        }),
+        "border-inline" => parse_border_shorthand(tokens).map(|parsed| {
+            border
+                .with_inline_start(parsed.width)
+                .with_inline_end(parsed.width)
+        }),
         _ => border_width_suffix(property)
             .and_then(|suffix| logical_edges_with(border, (suffix, parse_line_width), tokens)),
     };
@@ -555,6 +558,8 @@ enum SizeBound {
 #[derive(Clone, Copy)]
 enum LogicalLonghand {
     Edge(EdgeBox, LogicalSide),
+    /// One side of `border-block` / `border-inline`: width, style and colour.
+    Border(LogicalSide),
     Inset(LogicalSide),
     Size(SizeBound, LogicalAxis),
 }
@@ -633,12 +638,11 @@ fn edge_longhands(property: &str, prefix: &str, edge_box: EdgeBox) -> Option<Vec
 }
 
 fn border_longhands(property: &str) -> Option<Vec<LogicalLonghand>> {
-    let suffix = match property {
-        "border-block" => "block",
-        "border-inline" => "inline",
-        _ => border_width_suffix(property)?,
-    };
-    let sides = logical_sides(suffix)?;
+    if let Some(axis) = border_shorthand_axis(property) {
+        let sides = logical_sides(axis)?;
+        return Some(sides.into_iter().map(LogicalLonghand::Border).collect());
+    }
+    let sides = logical_sides(border_width_suffix(property)?)?;
     Some(
         sides
             .into_iter()
@@ -691,6 +695,7 @@ fn copy_longhand(
 ) -> ComputedStyle {
     match longhand {
         LogicalLonghand::Edge(edge_box, side) => copy_edge(style, source, edge_box, side),
+        LogicalLonghand::Border(side) => copy_border(&style, source, side),
         LogicalLonghand::Inset(side) => copy_inset(style, source, side),
         LogicalLonghand::Size(bound, axis) => copy_size(style, source, bound, axis),
     }
@@ -728,6 +733,14 @@ fn copy_edge(
             style.with_border(edges).with_logical(recorded)
         }
     }
+}
+
+/// One side's width, style and colour, mapped as [`copy_edge`] maps an edge.
+fn copy_border(style: &ComputedStyle, source: &ComputedStyle, side: LogicalSide) -> ComputedStyle {
+    let from = source.logical().context().map_side(side);
+    let to = style.logical().context().map_side(side);
+    let written = SideBorder::read(source, from).write(style, to);
+    copy_edge(written, source, EdgeBox::BorderWidth, side)
 }
 
 fn copy_inset(style: ComputedStyle, source: &ComputedStyle, side: LogicalSide) -> ComputedStyle {

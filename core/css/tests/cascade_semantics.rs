@@ -1180,3 +1180,63 @@ fn a_number_and_a_unit_never_become_one_dimension() {
         Sizing::Fixed(Length::ZERO)
     );
 }
+
+// ---- logical border shorthands (CSS Logical L1 §4.4) -----------------------
+
+#[test]
+fn a_logical_border_shorthand_reads_the_values_a_side_shorthand_reads() {
+    let base = "p { border: 1px solid blue }";
+    for value in [
+        "-4px none red",
+        "5% none",
+        "rgb(0, 0, 0) 4px solid",
+        "7px dashed red",
+        "none",
+        "thick double",
+    ] {
+        let physical = sides_of(&style_of(
+            &format!("{base} p {{ border-top: {value} }}"),
+            "p",
+        ))[0];
+        let untouched = sides_of(&style_of(base, "p"))[0];
+        for (property, sides) in [
+            ("border-block", [physical, untouched, physical, untouched]),
+            ("border-inline", [untouched, physical, untouched, physical]),
+        ] {
+            let sheet = format!("{base} p {{ {property}: {value} }}");
+            assert_eq!(
+                sides_of(&style_of(&sheet, "p")),
+                sides,
+                "{property}: {value}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_logical_border_shorthand_follows_the_writing_mode() {
+    let paragraph = style_of(
+        "p { writing-mode: vertical-rl; border-block: 2px solid red }",
+        "p",
+    );
+    let set = (
+        Length::Pixels(2.0),
+        BorderStyle::Solid,
+        BorderColor::Color(RED),
+    );
+    let sides = sides_of(&paragraph);
+    assert_eq!([sides[1], sides[3]], [set, set]);
+    assert_eq!(sides[0].1, BorderStyle::None);
+}
+
+#[test]
+fn a_logical_border_shorthand_takes_css_wide_keywords() {
+    let base = "div { border: 7px dashed red } p { border: 9px solid blue }";
+    let parent = sides_of(&style_of(base, "div"))[0];
+    let own = sides_of(&style_of(base, "p"))[0];
+    let inherited = style_of(&format!("{base} p {{ border-inline: inherit }}"), "p");
+    assert_eq!(sides_of(&inherited), [own, parent, own, parent]);
+    let reset = style_of(&format!("{base} p {{ border-block: initial }}"), "p");
+    let initial = sides_of(&ComputedStyle::initial())[0];
+    assert_eq!(sides_of(&reset), [initial, own, initial, own]);
+}

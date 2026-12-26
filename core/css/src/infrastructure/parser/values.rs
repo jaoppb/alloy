@@ -292,31 +292,6 @@ pub(crate) fn parse_background_shorthand(tokens: &[Token]) -> Option<CssColor> {
     first_color(tokens).or_else(|| names_keyword(tokens, "none").then_some(CssColor::TRANSPARENT))
 }
 
-/// The `border-block` and `border-inline` shorthands, narrowed to the one
-/// component that is geometry: the border **width**, the first length or width
-/// keyword of the value. A `<line-style>` keyword and a colour are scanned
-/// past; `none` and `0` mean no border. `border` and the per-side shorthands
-/// are read whole, by `visual_values::parse_border_shorthand` (#303).
-///
-/// `None` when that first width is not a `<line-width>`, or the value carries
-/// none and is not `none` — CSS would compute `medium` there, which this cut
-/// does not do.
-#[must_use]
-pub(crate) fn parse_border_shorthand(tokens: &[Token]) -> Option<Length> {
-    if names_keyword(tokens, "none") {
-        return Some(Length::ZERO);
-    }
-    tokens
-        .iter()
-        .find(|token| is_width_like(token))
-        .and_then(line_width_from_token)
-}
-
-/// Whether `token` is written as a width, valid or not.
-fn is_width_like(token: &Token) -> bool {
-    length_from_token(token).is_some() || line_width_from_token(token).is_some()
-}
-
 /// Whether `tokens` contains the bare identifier `keyword`, case-insensitively.
 fn names_keyword(tokens: &[Token], keyword: &str) -> bool {
     tokens
