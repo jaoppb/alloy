@@ -6,7 +6,7 @@
 //! the [`Au`] font size, so the result is byte-identical on every platform.
 //! The glyph ids are the ones `graphics::SyntheticFontProvider` draws.
 
-use graphics::{Au, FaceMetrics, FontId, FontSize, GlyphId};
+use graphics::{Au, DecorationMetrics, FaceMetrics, FontId, FontSize, GlyphId};
 
 use crate::application::ports::TextMeasurer;
 use crate::domain::error::{CssError, CssStage};
@@ -66,7 +66,12 @@ impl TextMeasurer for MonospaceMetrics {
             let end = start.saturating_add(character.len_utf8());
             ShapedGlyph::new(glyph, advance, start..end)
         });
-        let metrics = FaceMetrics::new(ascent, descent, Au::ZERO);
+        let metrics = FaceMetrics::new(
+            ascent,
+            descent,
+            Au::ZERO,
+            DecorationMetrics::new(font_size, None, None),
+        );
         Ok(ShapedText::new(ShapedRun::new(
             self.font, font_size, metrics, glyphs,
         )))

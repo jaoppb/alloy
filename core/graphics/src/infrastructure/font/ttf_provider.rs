@@ -30,7 +30,9 @@ use ttf_parser::{Face, GlyphId as TtfGlyphId, OutlineBuilder};
 
 use crate::application::FontProvider;
 use crate::domain::error::GraphicsError;
-use crate::domain::font::{FaceMetrics, FontId, FontSize, GlyphBitmap, GlyphId};
+use crate::domain::font::{
+    DecorationMetrics, FaceMetrics, FontId, FontSize, GlyphBitmap, GlyphId, LineMetrics,
+};
 use crate::domain::font_request::FontRequest;
 use crate::domain::geometry::{Point, Rect, Size};
 use crate::domain::unit::Au;
@@ -249,7 +251,18 @@ pub(super) fn face_metrics(face: &Face<'_>, size: Au) -> FaceMetrics {
     let ascent = scaled_au(f32::from(face.ascender()), scale);
     let descent = scaled_au(f32::from(face.descender()).abs(), scale);
     let line_gap = scaled_au(f32::from(face.line_gap()), scale);
-    FaceMetrics::new(ascent, descent, line_gap)
+    // `post` counts an underline upwards from the baseline, `OS/2` a
+    // strike-through: ours counts an underline downwards.
+    let underline = face.underline_metrics().map(|line| {
+        let position = scaled_au(-f32::from(line.position), scale);
+        LineMetrics::new(position, scaled_au(f32::from(line.thickness), scale))
+    });
+    let strikeout = face.strikeout_metrics().map(|line| {
+        let position = scaled_au(f32::from(line.position), scale);
+        LineMetrics::new(position, scaled_au(f32::from(line.thickness), scale))
+    });
+    let decorations = DecorationMetrics::new(FontSize::new(size), underline, strikeout);
+    FaceMetrics::new(ascent, descent, line_gap, decorations)
 }
 
 fn scaled_au(font_units: f32, scale: f32) -> Au {

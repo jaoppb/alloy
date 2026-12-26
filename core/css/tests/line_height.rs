@@ -13,7 +13,7 @@ use css::{
     LayoutBox, LayoutEngine, ShapedRun, ShapedText, TextMeasurer, TextRun, UaCascade,
     ViewportConstraints, collect_style_sheets, snapshot,
 };
-use graphics::{Au, FaceMetrics, FontId, FontSize, SyntheticFontProvider};
+use graphics::{Au, DecorationMetrics, FaceMetrics, FontId, FontSize, SyntheticFontProvider};
 
 /// `0.8 * 16px`, `0.4 * 16px` and their sum, in `Au` raw units.
 const ASCENT: i32 = 819;
@@ -123,6 +123,7 @@ impl TextMeasurer for Gapped {
             Au::from_raw(px(10)),
             Au::from_raw(px(2)),
             Au::from_raw(px(4)),
+            DecorationMetrics::default(),
         );
         Ok(ShapedText::new(ShapedRun::new(
             FontId::new(1),

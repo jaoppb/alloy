@@ -68,7 +68,10 @@ pub mod infrastructure;
 ///   `rasterize_within` added (`PRD-005` §6, `ADR-0032`).
 /// - `8`: #71 — `DisplayCommand::StrokeRect`, for the hollow bullet of a list
 ///   marker (`PRD-005` §6).
-pub const PORT_SCHEMA_VERSION: u32 = 8;
+///
+/// `9` (issue #57, decorations): [`FaceMetrics::new`] takes
+/// [`DecorationMetrics`], the underline and strike-through of a face.
+pub const PORT_SCHEMA_VERSION: u32 = 9;
 
 pub use application::conformance;
 pub use application::{DisplayListBuilder, FontProvider, ImageProvider, PxRect, RenderBackend};
@@ -79,7 +82,10 @@ pub use domain::{
     command_kind::CommandKind,
     display_list::DisplayList,
     error::{CommandRejection, FrameOperation, FrameState, GraphicsError},
-    font::{FaceMetrics, FontId, FontSize, GlyphBitmap, GlyphId, GlyphInstance, GlyphRun},
+    font::{
+        DecorationMetrics, FaceMetrics, FontId, FontSize, GlyphBitmap, GlyphId, GlyphInstance,
+        GlyphRun, LineMetrics,
+    },
     font_request::{FaceSlant, FaceWeight, FontRequest, RequestedFamily},
     framebuffer::{BYTES_PER_PIXEL, Framebuffer},
     geometry::{Point, Rect, Size, SurfaceSize},

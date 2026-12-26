@@ -10,7 +10,7 @@
 
 use crate::application::FontProvider;
 use crate::domain::error::GraphicsError;
-use crate::domain::font::{FaceMetrics, FontId, FontSize, GlyphBitmap, GlyphId};
+use crate::domain::font::{DecorationMetrics, FaceMetrics, FontId, FontSize, GlyphBitmap, GlyphId};
 use crate::domain::font_request::FontRequest;
 use crate::domain::geometry::{Point, Rect, Size};
 use crate::domain::unit::{AU_PER_PX, Au};
@@ -117,7 +117,8 @@ impl FontProvider for SyntheticFontProvider {
         Self::known(font)?;
         let ascent = fraction_au(size.au(), ASCENT_NUMERATOR, ASCENT_DENOMINATOR);
         let descent = fraction_au(size.au(), DESCENT_NUMERATOR, DESCENT_DENOMINATOR);
-        Ok(FaceMetrics::new(ascent, descent, Au::ZERO))
+        let decorations = DecorationMetrics::new(size, None, None);
+        Ok(FaceMetrics::new(ascent, descent, Au::ZERO, decorations))
     }
 
     fn glyph_for_char(&self, font: FontId, character: char) -> Result<GlyphId, GraphicsError> {

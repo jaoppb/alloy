@@ -46,7 +46,13 @@ fn clips_and_opacity_paint_at_any_depth_on_a_small_stack() {
 
     let (clips, groups) = on_stack_of(64 * 1024, move || {
         let mut builder = DisplayListBuilder::new();
-        paint_box_tree(&box_tree, &styled_tree, &mut builder).expect("paints");
+        paint_box_tree(
+            &box_tree,
+            &styled_tree,
+            &graphics::SyntheticFontProvider::new(),
+            &mut builder,
+        )
+        .expect("paints");
         let list = builder.build().expect("balanced");
         let count = |wanted: fn(&DisplayCommand) -> bool| {
             list.into_iter().filter(|command| wanted(command)).count()
@@ -58,4 +64,35 @@ fn clips_and_opacity_paint_at_any_depth_on_a_small_stack() {
     });
 
     assert_eq!((clips, groups), (DEPTH, DEPTH));
+}
+
+#[test]
+fn decorated_text_paints_at_any_depth_on_a_small_stack() {
+    let (styled_tree, box_tree) = on_stack_of(256 * 1024 * 1024, || {
+        let open = "<span style='text-decoration:underline'>".repeat(DEPTH);
+        let dom_tree = dom::parse(&format!("<html><body>{open}deep</body></html>"))
+            .expect("parses")
+            .into_tree();
+        let snapshot = css::snapshot(&dom_tree, dom_tree.document());
+        let styled_tree = UaCascade::new()
+            .resolve(&snapshot, &css::collect_style_sheets(&snapshot))
+            .expect("styles");
+        let side = Au::from_whole_px(100).expect("in range");
+        let box_tree = css::BlockLayout::new(css::MonospaceMetrics::new())
+            .layout(&styled_tree, &ViewportConstraints::new(side, side))
+            .expect("lays out");
+        (styled_tree, box_tree)
+    });
+
+    let lines = on_stack_of(64 * 1024, move || {
+        let mut builder = DisplayListBuilder::new();
+        let fonts = graphics::SyntheticFontProvider::new();
+        paint_box_tree(&box_tree, &styled_tree, &fonts, &mut builder).expect("paints");
+        let list = builder.build().expect("balanced");
+        list.into_iter()
+            .filter(|command| matches!(command, DisplayCommand::DrawRect { .. }))
+            .count()
+    });
+
+    assert_eq!(lines, 32);
 }

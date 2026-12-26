@@ -9,7 +9,10 @@ use css::{
     ShapedText, TextMeasurer, TextRun, UaCascade, ViewportConstraints, collect_style_sheets,
     snapshot,
 };
-use graphics::{Au, DisplayCommand, DisplayListBuilder, FaceMetrics, FontId, FontSize, GlyphId};
+use graphics::{
+    Au, DecorationMetrics, DisplayCommand, DisplayListBuilder, FaceMetrics, FontId, FontSize,
+    GlyphId, SyntheticFontProvider,
+};
 
 const fn au(pixels: i32) -> Au {
     match Au::from_whole_px(pixels) {
@@ -23,7 +26,7 @@ struct TwoFaces;
 
 impl TextMeasurer for TwoFaces {
     fn measure(&self, run: &TextRun, style: &ComputedText) -> Result<ShapedText, CssError> {
-        let metrics = FaceMetrics::new(au(12), au(4), Au::ZERO);
+        let metrics = FaceMetrics::new(au(12), au(4), Au::ZERO, DecorationMetrics::default());
         let glyph = |start: usize| {
             ShapedGlyph::new(GlyphId::new(1), au(10), start..start.saturating_add(1))
         };
@@ -52,7 +55,7 @@ fn drawn(body: &str) -> Vec<(FontId, Vec<(Au, Au)>)> {
         .layout(&styled, &ViewportConstraints::new(au(200), au(100)))
         .unwrap();
     let mut builder = DisplayListBuilder::new();
-    paint_box_tree(&boxes, &styled, &mut builder).unwrap();
+    paint_box_tree(&boxes, &styled, &SyntheticFontProvider::new(), &mut builder).unwrap();
     builder
         .build()
         .unwrap()
@@ -125,7 +128,7 @@ fn every_draw_text_has_the_size_its_run_was_measured_at() {
         .layout(&styled, &ViewportConstraints::new(au(200), au(100)))
         .unwrap();
     let mut builder = DisplayListBuilder::new();
-    paint_box_tree(&boxes, &styled, &mut builder).unwrap();
+    paint_box_tree(&boxes, &styled, &SyntheticFontProvider::new(), &mut builder).unwrap();
 
     let sizes: Vec<FontSize> = builder
         .build()
