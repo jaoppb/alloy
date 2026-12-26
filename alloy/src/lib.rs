@@ -21,8 +21,8 @@ pub use application::pipeline::{
 };
 pub use application::runtime_font::RuntimeFontProvider;
 pub use application::{
-    BrowserApp, ClipboardAccess, Compositor, Damage, KeymapSource, LoopStats, NoClipboard,
-    PasteReply, resolve_keymap,
+    BrowserApp, ClipboardAccess, ClipboardReply, Compositor, Damage, KeymapSource, LoopStats,
+    NoClipboard, resolve_keymap,
 };
 pub use composition::initial_window_attributes;
 pub use error::AlloyError;

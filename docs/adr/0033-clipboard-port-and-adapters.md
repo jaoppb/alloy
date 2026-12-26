@@ -32,6 +32,8 @@ elsewhere.
 - The `unsafe` call lives alone in `core/wayland-clipboard`, behind a safe function that takes anything with a display
   handle. The wrapper owns that handle and drops the clipboard before it. `ADR-0018` is amended.
 - `alloy` calls the port from two threads of its own (`ADR-0019`), one to read and one to write.
+- A cut removes the address only when the write has been answered, and only if the user has not touched the bar since
+  (#521).
 - `core/window`'s `winit` adapter hands out its display handle (schema 9).
 
 ### Consequences

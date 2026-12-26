@@ -5,7 +5,9 @@ use std::borrow::Cow;
 use network::Url;
 
 use crate::domain::input::{BrowserCommand, UiEffect, UiInput};
-use crate::domain::omnibox::{EditKey, OmniboxClassifier, OmniboxState, PasteTicket, PastedText};
+use crate::domain::omnibox::{
+    CutRequest, EditKey, EditTicket, OmniboxClassifier, OmniboxState, PastedText,
+};
 use clipboard::ClipboardText;
 
 /// Coordinates omnibox state mutations and translates inputs into high-level effects.
@@ -75,8 +77,8 @@ impl OmniboxController {
             UiInput::Command(BrowserCommand::FocusOmnibox) => self.focus(),
             UiInput::Command(BrowserCommand::SelectAll) => self.select_all(),
             UiInput::Command(BrowserCommand::Paste) => self.request_paste(),
-            UiInput::Command(BrowserCommand::Copy) => self.selection_as(UiEffect::Copy),
-            UiInput::Command(BrowserCommand::Cut) => self.selection_as(UiEffect::Cut),
+            UiInput::Command(BrowserCommand::Copy) => self.copy_selection(),
+            UiInput::Command(BrowserCommand::Cut) => self.request_cut(),
             // The rest are the page's (`UiController`).
             UiInput::Command(_) => UiEffect::None,
             UiInput::Insert(text) => self.handle_text_input(text.as_str()),
@@ -86,7 +88,7 @@ impl OmniboxController {
 
     /// Inserts the clipboard's answer to `ticket`, if the bar is still as the
     /// user left it when asking.
-    pub fn paste(&mut self, ticket: PasteTicket, raw: &ClipboardText) -> UiEffect {
+    pub fn paste(&mut self, ticket: EditTicket, raw: &ClipboardText) -> UiEffect {
         let text = match PastedText::clean(raw.as_str()) {
             PastedText::Insert(text) => text,
             PastedText::Empty => return UiEffect::None,
@@ -101,12 +103,12 @@ impl OmniboxController {
         UiEffect::ChromeDamaged
     }
 
-    /// Removes the selected text once the clipboard has taken it.
-    pub fn delete_selection(&mut self) -> UiEffect {
-        if self.state.selected_text().is_none() {
+    /// Removes the text of `cut`, which the clipboard has taken, if the bar is
+    /// still as the user left it when cutting.
+    pub fn finish_cut(&mut self, cut: &CutRequest) -> UiEffect {
+        if !self.state.remove_cut(cut.ticket(), cut.text().as_str()) {
             return UiEffect::None;
         }
-        self.state.delete();
         UiEffect::ChromeDamaged
     }
 
@@ -122,14 +124,22 @@ impl OmniboxController {
         if !self.state.is_focused() {
             return UiEffect::None;
         }
-        UiEffect::RequestPaste(self.state.issue_paste())
+        UiEffect::RequestPaste(self.state.issue_ticket())
     }
 
-    /// `effect` over the selected text, or nothing without a selection.
-    fn selection_as(&self, effect: fn(ClipboardText) -> UiEffect) -> UiEffect {
-        self.state
-            .selected_text()
-            .map_or(UiEffect::None, |text| effect(ClipboardText::new(text)))
+    fn copy_selection(&self) -> UiEffect {
+        self.selection().map_or(UiEffect::None, UiEffect::Copy)
+    }
+
+    fn request_cut(&mut self) -> UiEffect {
+        let Some(text) = self.selection() else {
+            return UiEffect::None;
+        };
+        UiEffect::Cut(CutRequest::new(self.state.issue_ticket(), text))
+    }
+
+    fn selection(&self) -> Option<ClipboardText> {
+        self.state.selected_text().map(ClipboardText::new)
     }
 
     /// Grants focus to the omnibox and selects all existing text.

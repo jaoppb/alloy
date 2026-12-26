@@ -1,27 +1,27 @@
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use clipboard::{Clipboard, ClipboardError, ClipboardText, MemoryClipboard};
-use ui::{PasteGate, PasteTicket};
+use ui::{CutRequest, EditGate, EditTicket};
 
 use super::ThreadClipboard;
-use crate::application::clipboard_access::{ClipboardAccess, PasteReply};
+use crate::application::clipboard_access::{ClipboardAccess, ClipboardReply};
 
-fn ticket() -> PasteTicket {
-    PasteGate::default().issue()
+fn ticket() -> EditTicket {
+    EditGate::default().issue()
 }
 
 fn threads_over(shared: &MemoryClipboard) -> ThreadClipboard {
     ThreadClipboard::spawn(Box::new(shared.clone()), Box::new(shared.clone())).unwrap()
 }
 
-fn answer(clipboard: &ThreadClipboard) -> PasteReply {
+fn answer(clipboard: &ThreadClipboard) -> ClipboardReply {
     (0..5000)
         .find_map(|_| {
             std::thread::sleep(Duration::from_millis(1));
-            clipboard.next_paste()
+            clipboard.next_reply()
         })
         .unwrap()
 }
@@ -49,8 +49,51 @@ fn a_paste_is_answered_with_its_ticket() {
     clipboard.request_paste(ticket());
     let reply = answer(&clipboard);
 
-    assert_eq!(reply.ticket, ticket());
-    assert_eq!(reply.outcome, Ok(ClipboardText::new("held")));
+    let ClipboardReply::Paste {
+        ticket: answered,
+        outcome,
+    } = reply
+    else {
+        panic!("expected a paste reply, got {reply:?}");
+    };
+    assert_eq!(answered, ticket());
+    assert_eq!(outcome, Ok(ClipboardText::new("held")));
+}
+
+/// A program that holds the clipboard, so that nothing can be written.
+struct Occupied;
+
+impl Clipboard for Occupied {
+    fn read_text(&mut self) -> Result<ClipboardText, ClipboardError> {
+        Err(ClipboardError::NoText)
+    }
+
+    fn write_text(&mut self, _text: &ClipboardText) -> Result<(), ClipboardError> {
+        Err(ClipboardError::Failed {
+            reason: "occupied".to_owned(),
+        })
+    }
+}
+
+fn cut_outcome(clipboard: &ThreadClipboard) -> Result<(), ClipboardError> {
+    let cut = CutRequest::new(ticket(), ClipboardText::new("address"));
+    clipboard.request_cut(cut)?;
+    let reply = answer(clipboard);
+    let ClipboardReply::Cut { outcome, .. } = reply else {
+        return Err(ClipboardError::NoText);
+    };
+    outcome
+}
+
+#[test]
+fn a_cut_is_answered_with_what_the_write_came_to() {
+    let shared = MemoryClipboard::new();
+
+    assert_eq!(cut_outcome(&threads_over(&shared)), Ok(()));
+    assert_eq!(shared.held(), Some(ClipboardText::new("address")));
+
+    let refusing = ThreadClipboard::spawn(Box::new(Occupied), Box::new(Occupied)).unwrap();
+    assert!(cut_outcome(&refusing).is_err());
 }
 
 #[test]
@@ -73,7 +116,7 @@ fn a_read_that_never_returns_holds_up_neither_writes_nor_closing() {
 
     clipboard.request_paste(ticket());
     clipboard.copy(ClipboardText::new("still works")).unwrap();
-    assert!(clipboard.next_paste().is_none());
+    assert!(clipboard.next_reply().is_none());
     let started = Instant::now();
     drop(clipboard);
 

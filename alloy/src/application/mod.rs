@@ -25,7 +25,7 @@ mod wheel;
 
 pub use browser_app::BrowserApp;
 pub use browser_services::BrowserServices;
-pub use clipboard_access::{ClipboardAccess, NoClipboard, PasteReply};
+pub use clipboard_access::{ClipboardAccess, ClipboardReply, NoClipboard};
 pub use compositor::{Compositor, Damage};
 pub use effects::EffectExecutor;
 

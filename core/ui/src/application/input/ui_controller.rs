@@ -10,7 +10,7 @@ use super::input_router::InputRouter;
 use super::scroll_steps::{command_scroll, wheel_scroll};
 use crate::application::omnibox::OmniboxController;
 use crate::domain::input::{BrowserCommand, FocusTarget, Keymap, UiEffect, UiEffects, UiInput};
-use crate::domain::omnibox::PasteTicket;
+use crate::domain::omnibox::{CutRequest, EditTicket};
 use crate::domain::render_tree::{UiHitTarget, UiRenderTree};
 
 /// Owns the chrome's focus and controllers and turns window input into
@@ -60,13 +60,13 @@ impl UiController {
     }
 
     /// Applies the clipboard's answer to a [`UiEffect::RequestPaste`].
-    pub fn paste(&mut self, ticket: PasteTicket, text: &ClipboardText) -> UiEffects {
+    pub fn paste(&mut self, ticket: EditTicket, text: &ClipboardText) -> UiEffects {
         self.omnibox.paste(ticket, text).into()
     }
 
     /// Finishes a [`UiEffect::Cut`] the clipboard accepted.
-    pub fn finish_cut(&mut self) -> UiEffects {
-        self.omnibox.delete_selection().into()
+    pub fn finish_cut(&mut self, cut: &CutRequest) -> UiEffects {
+        self.omnibox.finish_cut(cut).into()
     }
 
     /// Replaces the key bindings (init or reload).

@@ -157,8 +157,9 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
 - **#498 — address bar clipboard** (ADR-0033, PRD-012): `core/clipboard`'s `Clipboard` port
   (`clipboard::PORT_SCHEMA_VERSION = 1`, `MemoryClipboard` headless reference), `smithay-clipboard` on Wayland and
   `arboard` elsewhere. `core/wayland-clipboard` is the **one crate with `unsafe` of our own** (ADR-0018 amendment); add
-  nothing to it. `alloy`'s `ThreadClipboard` reads off the loop; a late paste is dropped by its `PasteTicket`. Clipboard
-  text is never logged; `ui::PastedText` cleans and caps it. Own backends are #514.
+  nothing to it. `alloy`'s `ThreadClipboard` reads off the loop; a late paste is dropped by its `EditTicket`, and a cut
+  removes the address only once the write is answered, under the same rule. Clipboard text is never logged;
+  `ui::PastedText` cleans and caps it. Own backends are #514.
 - **#500 — page cache** (ADR-0034): the browsing context keeps the document, sheets and images of the pages left (6 and
   256 MiB besides the one shown, pictures shared and counted once), so back and forward lay them out again and ask only
   for what is unanswered, failed or `no-store`. `CachePolicy` decides; `set_time` gives the context the time. External
