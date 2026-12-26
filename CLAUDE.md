@@ -163,6 +163,10 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   256 MiB besides the one shown, pictures shared and counted once), so back and forward lay them out again and ask only
   for what is unanswered, failed or `no-store`. `CachePolicy` decides; `set_time` gives the context the time. External
   sheets cascade in document order.
+- **#71 — list markers**: `list-style(-type, -position)`; `StyledTree` gives each list item a generated marker node
+  (`StyledNode::marker`); bullets and disclosure triangles are shapes (`DisplayCommand::StrokeRect` for the hollow one),
+  an `outside` marker is laid out beside the flow. `list-style-image`, `@counter-style` and CSS counters are cuts.
+  `graphics::PORT_SCHEMA_VERSION = 8`, `css::PORT_SCHEMA_VERSION = 33`.
 - **I4 — `alloy <url>`, native window rendering**: on `main` since PR #16 (`split/07`); `alloy/tests/e2e_golden.rs` is
   the mock-driven golden (`MockTransport` + `HeadlessWindowSystem`/`RecordingPresenter`), the coalescing invariants are
   unit tests in `browser_app/coalescing_tests.rs`, and the loop itself has the #115 shape above.
