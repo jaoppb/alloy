@@ -66,7 +66,10 @@ skip() {
     output release false
 }
 
+# The build runs the commit's code on the default branch and publishes it, so only history of main may be
+# released, whatever ref or tag a run by hand names.
 release_commit() {
+    git merge-base --is-ancestor "$2" origin/main || die "$2 is not an ancestor of origin/main: refusing to release it"
     output release true
     output tag "$1"
     output commit "$2"
@@ -92,13 +95,15 @@ decide_push() {
 
 # The manual recovery: an existing tag is released as it is, a missing one at TAG_REF (else this run's commit).
 decide_dispatch() {
-    local tag=${TAG_INPUT:?} ref=${REF_INPUT:-}
+    local tag=${TAG_INPUT:?} ref=${REF_INPUT:-} commit
     [[ $tag =~ $TAG_PATTERN ]] || die "'$tag' is not vX.Y.Z or vX.Y.Z-rc.N"
     if [[ -z $ref ]]; then
         ref=${AFTER:?}
         ! tag_exists "$tag" || ref="refs/tags/$tag"
     fi
-    release_commit "$tag" "$(resolve_commit "$ref")"
+    # On its own line: a failure inside an argument's substitution would not stop the script.
+    commit=$(resolve_commit "$ref")
+    release_commit "$tag" "$commit"
 }
 
 decide() {
