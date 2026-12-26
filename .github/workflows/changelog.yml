@@ -1,0 +1,38 @@
+name: Changelog
+
+# A pull request that changes the product records it under `Unreleased` in CHANGELOG.md (#324, ADR-0030).
+# Changes outside the watched paths pass, and the `skip-changelog` label waives the entry.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changelog:
+    name: Changelog entry
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: nix develop .#repo --command bash -eo pipefail {0}
+    steps:
+      # The checkout is the merge commit, so its first parent is the base and the diff is the pull request's.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: ./.github/actions/nix-shell
+        with:
+          shell: repo
+          save: 'false'
+      - run: >
+          tools changelog check --base 'HEAD^1' --labels "$LABELS" --changelog CHANGELOG.md
+          --skip-label skip-changelog --watch alloy/ --watch core/ --watch devtools/ --watch extension/
+        env:
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
