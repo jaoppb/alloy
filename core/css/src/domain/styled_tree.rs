@@ -69,15 +69,33 @@ impl StyledNode {
         Self {
             node: id,
             parent: Some(details),
-            children: ChildIds::new(),
+            children: ChildIds::from_ids(once(label_of(id))),
             style: ComputedStyle::inheriting_from(style)
                 .with_display(Display::ListItem)
                 .with_list_style(list_style),
-            text: Some(TextRun::new(DEFAULT_SUMMARY_LABEL)),
+            text: None,
             replaced: None,
             is_foreign_descendant: false,
             is_body_of_root: false,
             role: NodeRole::Ordinary,
+            marker: None,
+            is_generated: true,
+        }
+    }
+
+    /// The text of the built-in summary `summary`, a node of its own so that
+    /// a marker can sit beside it (issue #71).
+    fn summary_label(summary: &Self) -> Self {
+        Self {
+            node: label_of(summary.node),
+            parent: Some(summary.node),
+            children: ChildIds::new(),
+            style: ComputedStyle::inheriting_from(&summary.style).with_display(Display::Inline),
+            text: Some(TextRun::new(DEFAULT_SUMMARY_LABEL)),
+            replaced: None,
+            is_foreign_descendant: false,
+            is_body_of_root: false,
+            role: NodeRole::Text,
             marker: None,
             is_generated: true,
         }
@@ -111,7 +129,12 @@ impl StyledNode {
     /// a resource or an attribute has no room for one.
     const fn takes_a_marker(&self) -> bool {
         self.replaced.is_none() && self.text.is_none() && !self.is_foreign_descendant
-            || self.is_generated
+    }
+
+    /// Whether this is a marker beside its item rather than on its first line.
+    #[must_use]
+    pub fn is_outside_marker(&self) -> bool {
+        self.marker.is_some() && self.style.list_style().position() == ListStylePosition::Outside
     }
 
     /// The marker this node is, or `None` for anything but a list item's
@@ -146,12 +169,14 @@ impl StyledNode {
     }
 
     /// Whether this node sits on a line as one unbreakable box: an
-    /// `inline-block`, or a replaced element with `display: inline` (CSS 2.1
+    /// `inline-block`, a marker drawn as a shape, or a replaced element with `display: inline` (CSS 2.1
     /// §9.2.2 — its content is the resource, never line boxes; issue #83).
     #[must_use]
     pub const fn is_atomic_inline(&self) -> bool {
         let display = self.style.display();
-        display.is_inline_block() || (self.replaced.is_some() && matches!(display, Display::Inline))
+        display.is_inline_block()
+            || matches!(self.marker, Some(MarkerKind::Shape(_)))
+            || (self.replaced.is_some() && matches!(display, Display::Inline))
     }
 
     /// Whether this node sits inside foreign content (<svg>, <math>).
@@ -290,12 +315,10 @@ impl StyledTree {
             let default_summary = needs_summary.then(|| {
                 let summary_id =
                     SnapshotId::from_index(snapshot.len().saturating_add(default_summaries.len()));
-                default_summaries.push(StyledNode::default_summary(
-                    summary_id,
-                    id,
-                    &style,
-                    disclosures.is_open(id),
-                ));
+                let summary =
+                    StyledNode::default_summary(summary_id, id, &style, disclosures.is_open(id));
+                let label = StyledNode::summary_label(&summary);
+                default_summaries.extend([summary, label]);
                 summary_id
             });
             nodes.push(StyledNode {
@@ -346,6 +369,11 @@ fn append_markers(snapshot: &DomSnapshot, nodes: &mut Vec<StyledNode>) {
         item.children = ChildIds::from_ids(once(id).chain(item.children.iter()));
         nodes.push(marker);
     }
+}
+
+/// The id of the text of the built-in summary `summary`: the next one.
+fn label_of(summary: SnapshotId) -> SnapshotId {
+    SnapshotId::from_index(summary.index().saturating_add(1))
 }
 
 /// The children of `node_ref`, a `<details>`'s summary (its own or the built-in

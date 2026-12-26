@@ -66,7 +66,13 @@ impl OverflowClips {
             return;
         };
         let inherited = self.inherited.get(parent.index()).copied().flatten();
-        let own = self.own.get(parent.index()).copied().flatten();
+        // An item's `overflow` does not cut its outside marker (issue #71).
+        let own = self
+            .own
+            .get(parent.index())
+            .copied()
+            .flatten()
+            .filter(|_| !node.is_outside_marker());
         if let Some(slot) = self.inherited.get_mut(node.node().index()) {
             *slot = narrowed(inherited, own);
         }

@@ -76,6 +76,7 @@ impl TextSequence {
         for node_id in &self.nodes {
             emitter.emit_node(*node_id)?;
         }
-        Ok(ContentFlow::new(placements.height, emitter.finish()))
+        Ok(ContentFlow::new(placements.height, emitter.finish())
+            .with_first_baseline(placements.first_baseline()))
     }
 }

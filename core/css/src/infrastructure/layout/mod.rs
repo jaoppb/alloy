@@ -21,6 +21,7 @@ mod fragment;
 mod inline;
 mod intrinsic;
 mod margin_collapse;
+mod marker;
 mod replaced;
 
 pub mod block;

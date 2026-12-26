@@ -32,11 +32,13 @@ use crate::application::ports::TextMeasurer;
 use crate::domain::computed::inline_style::TextAlign;
 use crate::domain::dom_snapshot::SnapshotId;
 use crate::domain::error::CssError;
+use crate::domain::list_marker::MarkerKind;
 use crate::domain::styled_tree::StyledNode;
 use crate::infrastructure::layout::box_model;
 use crate::infrastructure::layout::context::{BlockInput, BlockResult, ContentFlow, LayoutContext};
 use crate::infrastructure::layout::driver::{Request, Step};
 use crate::infrastructure::layout::intrinsic::Span;
+use crate::infrastructure::layout::marker::shape_atom;
 
 /// A run of inline-level nodes being laid out inside the containing block
 /// `input` describes — the content box of the block container the run belongs
@@ -158,7 +160,8 @@ impl InlineFlow {
         if marks_only {
             return Ok(ContentFlow::marks(emitter.finish()));
         }
-        Ok(ContentFlow::new(placements.height, emitter.finish()))
+        Ok(ContentFlow::new(placements.height, emitter.finish())
+            .with_first_baseline(placements.first_baseline()))
     }
 
     /// The strut of the block container the run belongs to: the parent of its
@@ -197,7 +200,29 @@ pub fn layout_own_text<M: TextMeasurer>(
     let placements = place_run(&pieces, input.containing_width(), align, Some(strut));
     let mut emitter = Emitter::new(context, &placements, Atoms::new());
     emitter.emit_box(styled)?;
-    Ok(ContentFlow::new(placements.height, emitter.finish()))
+    Ok(ContentFlow::new(placements.height, emitter.finish())
+        .with_first_baseline(placements.first_baseline()))
+}
+
+/// What the font of `node` asks of a line holding nothing else.
+pub struct LineReach {
+    pub above: Au,
+    pub height: Au,
+}
+
+/// The line a node with no text would sit on by itself.
+pub fn line_of<M: TextMeasurer>(
+    context: &LayoutContext<'_, M>,
+    node_id: SnapshotId,
+    font_size: Au,
+) -> Result<LineReach, CssError> {
+    let styled = context.node(node_id)?;
+    let setting = Setting::of(context, styled.style(), font_size, None);
+    let extent = setting.strut(context, node_id)?;
+    Ok(LineReach {
+        above: extent.above(),
+        height: extent.height(),
+    })
 }
 
 fn place_run(
@@ -286,6 +311,13 @@ fn collect<M: TextMeasurer>(
     }
     if !display.is_inline_level() {
         run.walk.cross(node_id);
+        return Ok(None);
+    }
+    if let Some(MarkerKind::Shape(shape)) = styled.marker() {
+        if run.walk.takes_content() {
+            let font_size = input.parent_font_size();
+            push_atom(styled, shape_atom(node_id, shape, font_size), around, run);
+        }
         return Ok(None);
     }
     if styled.is_atomic_inline() {
