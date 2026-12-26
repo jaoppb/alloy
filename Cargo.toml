@@ -8,6 +8,7 @@ members = [
 	"core/dom",
 	"core/engine",
 	"core/graphics",
+	"core/history",
 	"core/html",
 	"core/js",
 	"core/network",

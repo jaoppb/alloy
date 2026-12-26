@@ -1,0 +1,15 @@
+[package]
+name = "history"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Generic histories: a bounded timeline with a current entry, and an undo manager over it (#516, ADR-0035)."
+
+# A leaf with no dependencies: `core/browser`'s session history and the application's undo are both built on it.
+[dependencies]
+
+[lints]
+workspace = true
