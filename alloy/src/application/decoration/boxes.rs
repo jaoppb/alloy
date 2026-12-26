@@ -12,7 +12,7 @@ use css::{
 };
 use graphics::{Au, Color, DisplayListBuilder, FaceMetrics, FontProvider, FontSize, GraphicsError};
 
-use super::stroke::{LineSpan, Stroke};
+use super::stroke::{LineSpan, PatternBudget, Stroke};
 
 /// The most boxes whose lines are drawn over one fragment, the outermost ones:
 /// each draws its own, so without a bound a page of nested boxes would draw
@@ -73,17 +73,18 @@ pub struct Decorations {
 
 impl Decorations {
     /// Draws every `kind` line these boxes put on `line`, outermost first.
-    pub fn draw(
+    fn draw(
         &self,
         kind: DecorationKind,
         line: LineSpan,
+        budget: &mut PatternBudget,
         builder: &mut DisplayListBuilder,
     ) -> Result<(), GraphicsError> {
         for decorating in &self.boxes {
             let Some(stroke) = decorating.stroke(kind, line) else {
                 continue;
             };
-            stroke.draw(line, decorating.color, builder)?;
+            stroke.draw(line, decorating.color, budget, builder)?;
         }
         Ok(())
     }
@@ -94,6 +95,8 @@ pub struct DecoratingBoxes<'tree, F: ?Sized> {
     styled_tree: &'tree StyledTree,
     fonts: &'tree F,
     known: Vec<Option<Rc<Decorations>>>,
+    /// Of the whole page, which one of these paints.
+    budget: PatternBudget,
 }
 
 impl<'tree, F: FontProvider + ?Sized> DecoratingBoxes<'tree, F> {
@@ -102,7 +105,20 @@ impl<'tree, F: FontProvider + ?Sized> DecoratingBoxes<'tree, F> {
             styled_tree,
             fonts,
             known: vec![None; styled_tree.len()],
+            budget: PatternBudget::default(),
         }
+    }
+
+    /// Draws the `kind` lines of `boxes`, which came from [`Self::around`], on
+    /// `line`.
+    pub fn draw(
+        &mut self,
+        boxes: &Decorations,
+        kind: DecorationKind,
+        line: LineSpan,
+        builder: &mut DisplayListBuilder,
+    ) -> Result<(), GraphicsError> {
+        boxes.draw(kind, line, &mut self.budget, builder)
     }
 
     /// The boxes decorating the text of `node`. A walk up to the first node

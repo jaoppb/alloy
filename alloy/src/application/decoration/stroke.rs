@@ -11,6 +11,37 @@ use super::DecorationKind;
 /// would need more is drawn solid.
 const MOST_RECTANGLES: i32 = 4096;
 
+/// The most rectangles the patterned lines of one page are made of, all
+/// fragments together: the lines after that are drawn solid. The limit on one
+/// line does not bound a page of many.
+const MOST_PATTERNED_RECTANGLES_OF_A_PAGE: i32 = 1 << 18;
+
+/// What is left of a page's rectangles for patterned lines.
+#[derive(Debug)]
+pub struct PatternBudget {
+    left: i32,
+}
+
+impl Default for PatternBudget {
+    fn default() -> Self {
+        Self {
+            left: MOST_PATTERNED_RECTANGLES_OF_A_PAGE,
+        }
+    }
+}
+
+impl PatternBudget {
+    /// Spends `rectangles` on one line, or nothing when they are more than one
+    /// line may have or than the page has left.
+    fn spend(&mut self, rectangles: i32) -> bool {
+        let is_affordable = rectangles <= self.left.min(MOST_RECTANGLES);
+        if is_affordable {
+            self.left = self.left.saturating_sub(rectangles);
+        }
+        is_affordable
+    }
+}
+
 /// A wave is one period of this many thicknesses wide and two thicknesses
 /// deep.
 const WAVE_PERIOD: i32 = 8;
@@ -65,6 +96,7 @@ impl Stroke {
         self,
         line: LineSpan,
         color: Color,
+        budget: &mut PatternBudget,
         builder: &mut DisplayListBuilder,
     ) -> Result<(), GraphicsError> {
         if self.thickness <= Au::ZERO || line.right <= line.left {
@@ -73,6 +105,7 @@ impl Stroke {
         let mut brush = Brush {
             line,
             color,
+            budget,
             builder,
         };
         let thickness = self.thickness.raw();
@@ -150,6 +183,7 @@ impl Stroke {
 struct Brush<'builder> {
     line: LineSpan,
     color: Color,
+    budget: &'builder mut PatternBudget,
     builder: &'builder mut DisplayListBuilder,
 }
 
@@ -182,12 +216,13 @@ impl Brush<'_> {
     }
 
     /// The starts, from the page's `x = 0`, of the periods meeting the
-    /// extent; `None` when there are too many to draw.
-    fn steps(&self, period: Au) -> Option<impl Iterator<Item = Au> + use<>> {
+    /// extent, one rectangle each; `None` when the budget cannot pay for them.
+    fn steps(&mut self, period: Au) -> Option<impl Iterator<Item = Au> + use<>> {
         let period = period.raw().max(1);
         let first = self.line.left.raw().div_euclid(period);
         let last = self.line.right.raw().saturating_sub(1).div_euclid(period);
-        (last.saturating_sub(first) < MOST_RECTANGLES)
+        self.budget
+            .spend(last.saturating_sub(first).saturating_add(1))
             .then(|| (first..=last).map(move |step| Au::from_raw(step.saturating_mul(period))))
     }
 }
@@ -209,7 +244,7 @@ mod tests {
     use css::domain::computed::text_advance::TextDecorationStyle as Style;
     use graphics::{Au, Color, DisplayCommand, DisplayListBuilder, Point, Rect, Size};
 
-    use super::{LineSpan, Stroke};
+    use super::{LineSpan, PatternBudget, Stroke};
     use crate::application::decoration::DecorationKind as Kind;
 
     /// x, y, width and height.
@@ -229,6 +264,7 @@ mod tests {
             .draw(
                 LineSpan::new(&content, au(16)),
                 Color::rgb(0, 0, 0),
+                &mut PatternBudget::default(),
                 &mut builder,
             )
             .unwrap();
@@ -333,5 +369,24 @@ mod tests {
             drawn(Style::Dotted, Kind::Underline, 0, 4 * 4096 + 1),
             [(0, 20, 4 * 4096 + 1, 2)]
         );
+    }
+
+    #[test]
+    fn the_lines_of_a_page_share_its_rectangles() {
+        let mut budget = PatternBudget::default();
+        let full_lines = super::MOST_PATTERNED_RECTANGLES_OF_A_PAGE / super::MOST_RECTANGLES;
+        for _ in 0..full_lines {
+            assert!(budget.spend(super::MOST_RECTANGLES));
+        }
+
+        assert!(!budget.spend(1));
+    }
+
+    #[test]
+    fn a_line_the_page_cannot_pay_for_costs_nothing() {
+        let mut budget = PatternBudget { left: 10 };
+
+        assert!(!budget.spend(11));
+        assert!(budget.spend(10));
     }
 }

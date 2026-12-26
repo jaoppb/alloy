@@ -420,8 +420,8 @@ fn paint_text<'tree, F: FontProvider + ?Sized>(
     let content = laid_out.content();
     let line = LineSpan::new(&content, content.min_y().saturating_add(text.baseline()));
 
-    boxes.draw(DecorationKind::Underline, line, builder)?;
-    boxes.draw(DecorationKind::Overline, line, builder)?;
+    decorations.draw(&boxes, DecorationKind::Underline, line, builder)?;
+    decorations.draw(&boxes, DecorationKind::Overline, line, builder)?;
     let color = styled_node.style().color().to_graphics();
     if !color.is_transparent() {
         for run in text.runs() {
@@ -429,7 +429,7 @@ fn paint_text<'tree, F: FontProvider + ?Sized>(
             builder.draw_text(glyphs, color, run.font(), run.size())?;
         }
     }
-    boxes.draw(DecorationKind::LineThrough, line, builder)
+    decorations.draw(&boxes, DecorationKind::LineThrough, line, builder)
 }
 
 fn rect_to_px_rect(rect: Rect) -> PxRect {

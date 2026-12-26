@@ -258,7 +258,7 @@ The lines are drawn by `alloy`, under, over and through the text of each fragmen
 | `text-decoration-skip-ink: auto`                                     | lines run through descenders                                                                 | —    |
 | `text-decoration-thickness`, `text-underline-offset` and `-position` | not supported: the face's metrics decide                                                     | —    |
 | every decorating box draws its lines                                 | at most 32 per fragment, the outermost                                                       | —    |
-| the line's shape in each style is the UA's                           | rectangles; a line of one fragment needing more than 4,096 of them is solid                  | —    |
+| the line's shape in each style is the UA's                           | rectangles; a line needing over 4,096, or past 262,144 of them on the page, is solid         | —    |
 | decorations do not reach out-of-flow boxes                           | `absolute` and `fixed` are left out; there are no floats                                     | —    |
 
 ### Grid storage caps
