@@ -228,7 +228,15 @@ pub mod infrastructure;
 /// on every line box, `letter-spacing` and `word-spacing`, and no longer
 /// collapses or breaks at a no-break space. `PRD-007` §6 carries the migration
 /// note.
-pub const PORT_SCHEMA_VERSION: u32 = 31;
+///
+/// `32` changes types and behaviour (issue #57, ADR-0032): [`ShapedRun`] and
+/// [`PlacedRun`] carry the `FontSize` they were measured at, [`FragmentText`]
+/// its baseline, `FontBackedMeasurer::new` takes no `FontId`, and
+/// [`FontFamilyList`] keeps up to 32 full names in shared storage, so
+/// [`ComputedText`] and [`FontFamily`] are `Clone`, not `Copy`. Text is measured
+/// at its computed size in the face its family, weight, style and characters
+/// select. `PRD-007` §6 carries the migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 32;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///

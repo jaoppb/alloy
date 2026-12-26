@@ -110,3 +110,10 @@ The port is frozen at `F4` (ADR-0011 item 3); each bump of `graphics::PORT_SCHEM
   composited together and the result is blended once. A backend may instead fade a scope that holds a single draw. The
   software backend saves the pixels under each group within a `LayerBudget` (128 MiB by default); a group past it fades
   each draw, which differs only where its draws overlap. No signature changes.
+- **6 → 7 (#57, ADR-0032)**: a `FontId` names a face only, so the size travels beside it. `DisplayCommand::DrawText` and
+  `DisplayListBuilder::draw_text` gain a `FontSize` (an `Au` from 0 to 10,000px), and so do `FontProvider::rasterize`,
+  `glyph_bounds`, `metrics` and `advance`. Added, all required: `face(&FontRequest)`, the face text is set in;
+  `face_for_char(&FontRequest, char)`, the face for a character the primary one lacks; and
+  `rasterize_within(font, glyph, size, area)`, the part of a glyph's mask that meets a rectangle, sampled like the whole
+  mask. The software backend uses the last for masks over 256px on a side and does not cache them. A provider that
+  registers faces drops its size argument.

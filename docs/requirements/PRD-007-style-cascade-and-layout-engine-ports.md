@@ -112,10 +112,9 @@ what a consumer has to change.
 
 `ComputedStyle` gains `font_family: FontFamilyList` (`core/css/src/domain/computed/font.rs`), an inherited property (CSS
 Fonts L4 §5.1) added alongside `color` / `font_size` in `ComputedStyle::inheriting_from`. It is a fixed-capacity `Copy`
-list rather than a `Vec` because `ComputedStyle` was `Copy` (until `8`) and copied per node during layout; the two size
-cuts (`FontFamilyList::CAPACITY` families, `FamilyName::CAPACITY` bytes per name) are declared in
-`core/css/tests/data/MANIFEST.md` beside the Flexbox cuts. Consumers read it through `ComputedStyle::font_family()`; a
-consumer that does not care about fonts is unaffected.
+list rather than a `Vec` because `ComputedStyle` was `Copy` (until `8`) and copied per node during layout (`32` made it
+shared storage); the two size limits are declared in `core/css/tests/data/MANIFEST.md` beside the Flexbox cuts.
+Consumers read it through `ComputedStyle::font_family()`; a consumer that does not care about fonts is unaffected.
 
 ### `4 → 5` — "unstyled real sites" follow-up: the `background` / `border` shorthands
 
@@ -441,3 +440,17 @@ same, and a consumer that counts boxes sees more of them.
   word.
 
 A replacement measurer answers glyphs; a replacement layout adapter places them.
+
+### `31 → 32` — Issue #57: real sizes and installed faces
+
+**Not additive** (ADR-0032).
+
+- **Sizes.** `ShapedRun::new` and `PlacedRun::new` take a `graphics::FontSize`, the size the run was measured at; a
+  painter passes it on. A measurer caps the computed size with `FontSize::new` (10,000px); boxes and `em` lengths keep
+  the uncapped one. `FragmentText` carries the distance from its content top to the baseline.
+- **Faces.** `FontBackedMeasurer::new` takes the provider only. It asks for the face of each style, asks for another
+  when that one lacks a character, and splits the run there. `ShapedText::metrics` is the primary face's
+  (`with_primary_metrics`), so a fallback face never makes a line taller.
+- **Family list.** `FontFamilyList` keeps up to 32 families with full names (256 bytes) in shared storage; `FamilyName`
+  and `FontFamily` are `Clone`, `FamilyName::new` answers `None` past the limit, and `ComputedStyle::font_family`
+  returns a reference. `ComputedText` is `Clone`, no longer `Copy`.
