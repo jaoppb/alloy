@@ -11,13 +11,18 @@
 
 use html::TagName;
 
+use std::iter::once;
+
 use crate::domain::computed::display::Display;
+use crate::domain::computed::inline_style::WhiteSpace;
+use crate::domain::computed::list_style::{ListStyle, ListStylePosition, ListStyleType};
 use crate::domain::computed::style::ComputedStyle;
 use crate::domain::disclosure::{DEFAULT_SUMMARY_LABEL, Disclosures};
 use crate::domain::dom_snapshot::{ChildIds, DomSnapshot, NodeRef, SnapshotId, SnapshotNodeKind};
 use crate::domain::font_context::{FontContext, RootFontSize};
 use crate::domain::input_type::InputType;
 use crate::domain::length::Length;
+use crate::domain::list_marker::{ItemFacts, MarkerKind, counter_text, number_items};
 use crate::domain::node_role::NodeRole;
 use crate::domain::replaced::ReplacedElement;
 use crate::domain::text::TextRun;
@@ -42,25 +47,78 @@ pub struct StyledNode {
     is_foreign_descendant: bool,
     is_body_of_root: bool,
     role: NodeRole,
+    marker: Option<MarkerKind>,
     is_generated: bool,
 }
 
 impl StyledNode {
     /// The summary a `<details>` without one shows: a list item holding its own
     /// text, styled by inheritance alone, out of reach of `summary` rules.
-    fn default_summary(id: SnapshotId, details: SnapshotId, style: &ComputedStyle) -> Self {
+    fn default_summary(
+        id: SnapshotId,
+        details: SnapshotId,
+        style: &ComputedStyle,
+        is_open: bool,
+    ) -> Self {
+        let triangle = if is_open {
+            ListStyleType::DisclosureOpen
+        } else {
+            ListStyleType::DisclosureClosed
+        };
+        let list_style = ListStyle::new(triangle, ListStylePosition::Inside);
         Self {
             node: id,
             parent: Some(details),
             children: ChildIds::new(),
-            style: ComputedStyle::inheriting_from(style).with_display(Display::ListItem),
+            style: ComputedStyle::inheriting_from(style)
+                .with_display(Display::ListItem)
+                .with_list_style(list_style),
             text: Some(TextRun::new(DEFAULT_SUMMARY_LABEL)),
             replaced: None,
             is_foreign_descendant: false,
             is_body_of_root: false,
             role: NodeRole::Ordinary,
+            marker: None,
             is_generated: true,
         }
+    }
+
+    /// The marker of the list item `item`, numbered `number`, or `None` when
+    /// its `list-style-type` shows none (issue #71). Its text keeps the space
+    /// that sets it apart from the content.
+    fn marker_of(id: SnapshotId, item: &Self, number: i32) -> Option<Self> {
+        let list_style = item.style.list_style().kind();
+        let marker = MarkerKind::of(list_style)?;
+        let style = ComputedStyle::inheriting_from(&item.style)
+            .with_display(Display::Inline)
+            .with_white_space(WhiteSpace::Pre);
+        Some(Self {
+            node: id,
+            parent: Some(item.node),
+            children: ChildIds::new(),
+            style,
+            text: counter_text(list_style, number).map(TextRun::new),
+            replaced: None,
+            is_foreign_descendant: false,
+            is_body_of_root: false,
+            role: NodeRole::Ordinary,
+            marker: Some(marker),
+            is_generated: true,
+        })
+    }
+
+    /// Whether this list item may have a marker: what draws its content from
+    /// a resource or an attribute has no room for one.
+    const fn takes_a_marker(&self) -> bool {
+        self.replaced.is_none() && self.text.is_none() && !self.is_foreign_descendant
+            || self.is_generated
+    }
+
+    /// The marker this node is, or `None` for anything but a list item's
+    /// marker (issue #71).
+    #[must_use]
+    pub const fn marker(&self) -> Option<MarkerKind> {
+        self.marker
     }
 
     #[must_use]
@@ -232,7 +290,12 @@ impl StyledTree {
             let default_summary = needs_summary.then(|| {
                 let summary_id =
                     SnapshotId::from_index(snapshot.len().saturating_add(default_summaries.len()));
-                default_summaries.push(StyledNode::default_summary(summary_id, id, &style));
+                default_summaries.push(StyledNode::default_summary(
+                    summary_id,
+                    id,
+                    &style,
+                    disclosures.is_open(id),
+                ));
                 summary_id
             });
             nodes.push(StyledNode {
@@ -245,15 +308,43 @@ impl StyledTree {
                 is_foreign_descendant,
                 is_body_of_root: node_ref.is_body_of_root(),
                 role,
+                marker: None,
                 is_generated: false,
             });
         }
         nodes.append(&mut default_summaries);
+        append_markers(snapshot, &mut nodes);
         Self {
             nodes,
             root: snapshot.root(),
             root_font_size: first_root.unwrap_or(RootFontSize::INITIAL),
         }
+    }
+}
+
+/// Gives every list item that shows a marker one, as its first child (CSS
+/// Lists L3 §3.1, issue #71). A second pass: a `reversed` list numbers its
+/// first item from how many it has.
+fn append_markers(snapshot: &DomSnapshot, nodes: &mut Vec<StyledNode>) {
+    let facts: Vec<ItemFacts<'_>> = nodes
+        .iter()
+        .map(|styled| ItemFacts {
+            parent: styled.parent.map(SnapshotId::index),
+            node: snapshot.node(styled.node),
+            is_list_item: styled.style.display() == Display::ListItem,
+            is_hidden: styled.style.display().is_none(),
+        })
+        .collect();
+    for (index, number) in number_items(&facts) {
+        let id = SnapshotId::from_index(nodes.len());
+        let Some(item) = nodes.get_mut(index).filter(|item| item.takes_a_marker()) else {
+            continue;
+        };
+        let Some(marker) = StyledNode::marker_of(id, item, number) else {
+            continue;
+        };
+        item.children = ChildIds::from_ids(once(id).chain(item.children.iter()));
+        nodes.push(marker);
     }
 }
 

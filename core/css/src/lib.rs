@@ -236,7 +236,12 @@ pub mod infrastructure;
 /// [`ComputedText`] and [`FontFamily`] are `Clone`, not `Copy`. Text is measured
 /// at its computed size in the face its family, weight, style and characters
 /// select. `PRD-007` §6 carries the migration note.
-pub const PORT_SCHEMA_VERSION: u32 = 32;
+///
+/// `33` adds list markers (issue #71): the inherited [`ListStyle`] group
+/// (`list-style`, `list-style-type`, `list-style-position`), and
+/// [`StyledTree`] gives each list item a generated marker node as its first
+/// child, which [`StyledNode::marker`] answers. `PRD-007` §6 carries the migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 33;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///
@@ -256,8 +261,9 @@ pub const PORT_SCHEMA_VERSION: u32 = 32;
 /// (`outline`, `outline-offset`, `outline-color`, `outline-width`,
 /// `outline-style`), and 147 in the issue #65 increment (`border-top`,
 /// `border-right`, `border-bottom`, `border-left`), and 150 in the issue #66
-/// increment (`flex`, `flex-flow`, `order`).
-pub const SUPPORTED_PROPERTIES: [&str; 150] = [
+/// increment (`flex`, `flex-flow`, `order`), and 153 in the issue #71 increment
+/// (`list-style`, `list-style-type`, `list-style-position`).
+pub const SUPPORTED_PROPERTIES: [&str; 153] = [
     "display",
     "color",
     "background-color",
@@ -408,6 +414,9 @@ pub const SUPPORTED_PROPERTIES: [&str; 150] = [
     "outline-color",
     "outline-width",
     "outline-style",
+    "list-style",
+    "list-style-type",
+    "list-style-position",
 ];
 
 /// The selector and `@media` forms this crate parses and matches against a
@@ -451,8 +460,9 @@ pub use domain::computed::outline::ParseOutlineStyleError;
 pub use domain::computed::style::INITIAL_FONT_SIZE;
 pub use domain::computed::{
     ComputedStyle, Display, FamilyName, FontFamily, FontFamilyList, GenericFamily, IntrinsicSize,
-    LengthEdges, MarginEdges, Outline, OutlineStyle, Overflow, OverflowStyle, PositionStyle,
-    PositionType, Sizing, SizingConstraints, Visibility, ZIndex,
+    LengthEdges, ListStyle, ListStylePosition, ListStyleType, MarginEdges, Outline, OutlineStyle,
+    Overflow, OverflowStyle, PositionStyle, PositionType, Sizing, SizingConstraints, Visibility,
+    ZIndex,
 };
 pub use domain::declaration::{Declaration, DeclarationBlock, DeclarationValue, Importance};
 pub use domain::dom_snapshot::{
@@ -465,6 +475,7 @@ pub use domain::identifier::Identifier;
 pub use domain::input_type::InputType;
 pub use domain::layout_box_tree::{EdgeSizes, FragmentText, LayoutBox, LayoutBoxTree, PlacedRun};
 pub use domain::length::Length;
+pub use domain::list_marker::{MarkerKind, MarkerShape};
 pub use domain::media::{MediaCondition, MediaFeature, MediaQuery};
 pub use domain::node_role::NodeRole;
 pub use domain::parse_notes::{ParseNote, ParseNotes};
