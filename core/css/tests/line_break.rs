@@ -252,7 +252,7 @@ fn a_br_root_element_is_still_blockified() {
     // inline coercion, so the root is never inline-level.
     let mut tree = dom::DomTree::new();
     let document = tree.document();
-    let br = tree.create_element(html::TagName::Br);
+    let br = tree.create_element(html::TagName::Br).unwrap();
     tree.append_child(document, br).unwrap();
     let dom = snapshot(&tree, document);
     let sheets = collect_style_sheets(&dom);

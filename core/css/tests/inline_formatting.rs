@@ -36,7 +36,9 @@ fn element(
     id: &str,
     text_content: &str,
 ) -> dom::NodeId {
-    let node = tree.create_element(html::TagName::new("div").unwrap());
+    let node = tree
+        .create_element(html::TagName::new("div").unwrap())
+        .unwrap();
     tree.append_child(parent, node).unwrap();
     tree.set_attribute(
         node,
@@ -44,7 +46,9 @@ fn element(
         html::AttributeValue::new(id),
     )
     .unwrap();
-    let text = tree.create_text(dom::TextContent::new(text_content));
+    let text = tree
+        .create_text(dom::TextContent::new(text_content))
+        .unwrap();
     tree.append_child(node, text).unwrap();
     node
 }

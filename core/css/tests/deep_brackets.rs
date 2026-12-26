@@ -45,7 +45,7 @@ fn on_a_small_stack(run: impl FnOnce() + Send + 'static) {
 }
 
 fn child(tree: &mut DomTree, parent: NodeId, tag: &str) -> NodeId {
-    let node = tree.create_element(TagName::new(tag).unwrap());
+    let node = tree.create_element(TagName::new(tag).unwrap()).unwrap();
     tree.append_child(parent, node).unwrap();
     node
 }
@@ -59,7 +59,7 @@ fn paragraph_style(styles: &[&str], inline: &str, linked: &str) -> ComputedStyle
     let body = child(&mut tree, html, "body");
     for style in styles {
         let element = child(&mut tree, body, "style");
-        let text = tree.create_text(TextContent::new(*style));
+        let text = tree.create_text(TextContent::new(*style)).unwrap();
         tree.append_child(element, text).unwrap();
     }
     let paragraph = child(&mut tree, body, "p");

@@ -87,7 +87,9 @@ const fn au(pixels: i32) -> Au {
 }
 
 fn element(tree: &mut dom::DomTree, parent: dom::NodeId, tag: &str, id: &str) -> dom::NodeId {
-    let node = tree.create_element(html::TagName::new(tag).unwrap());
+    let node = tree
+        .create_element(html::TagName::new(tag).unwrap())
+        .unwrap();
     tree.append_child(parent, node).unwrap();
     tree.set_attribute(
         node,
@@ -108,7 +110,7 @@ fn class(tree: &mut dom::DomTree, node: dom::NodeId, name: &str) {
 }
 
 fn text(tree: &mut dom::DomTree, parent: dom::NodeId, content: &str) {
-    let node = tree.create_text(dom::TextContent::new(content));
+    let node = tree.create_text(dom::TextContent::new(content)).unwrap();
     tree.append_child(parent, node).unwrap();
 }
 
