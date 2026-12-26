@@ -6,6 +6,7 @@ use region::ContentRegion;
 use super::node::UiNode;
 use super::node_kind::UiNodeKind;
 use crate::domain::error::UiError;
+use crate::domain::navigation::NavigationButton;
 use crate::domain::theme::OmniboxTheme;
 
 pub(super) fn build_chrome_node(
@@ -15,11 +16,14 @@ pub(super) fn build_chrome_node(
     let chrome_size = Size::new(width_in_app_units, theme.chrome_height().to_au())
         .ok_or(UiError::InvalidDimensions)?;
     let chrome_bounds = Rect::new(Point::new(Au::ZERO, Au::ZERO), chrome_size);
-    let children = theme
+    let omnibox = theme
         .input_box_bounds(width_in_app_units)
-        .map(|omnibox_bounds| UiNode::new(UiNodeKind::Omnibox, omnibox_bounds))
-        .into_iter()
-        .collect();
+        .map(|bounds| UiNode::new(UiNodeKind::Omnibox, bounds));
+    let buttons = NavigationButton::ALL.into_iter().filter_map(|button| {
+        let bounds = theme.button_bounds(button, width_in_app_units)?;
+        Some(UiNode::new(UiNodeKind::Button(button), bounds))
+    });
+    let children = buttons.chain(omnibox).collect();
     Ok(UiNode::with_children(
         UiNodeKind::Chrome,
         chrome_bounds,

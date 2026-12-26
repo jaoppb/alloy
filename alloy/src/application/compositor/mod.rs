@@ -23,7 +23,7 @@ use css::StyleSheetSet;
 use graphics::{Au, DisplayListBuilder, FontProvider, RenderBackend, SurfaceSize as LayerSize};
 use region::ContentScroll;
 use tracing::trace_span;
-use ui::OmniboxPainter;
+use ui::{OmniboxPainter, paint_navigation};
 use window::Presenter;
 
 pub use self::damage::{Damage, PendingDamage};
@@ -348,13 +348,17 @@ impl<B: RenderBackend> Compositor<B> {
     ) -> Result<(), AlloyError> {
         let chrome = scene.chrome();
         let mut builder = DisplayListBuilder::new();
+        let width = surface_length_to_au(chrome.size().width())?;
         OmniboxPainter::new(scene.fonts().as_ref())
             .with_theme(*chrome.theme())
-            .paint(
-                chrome.omnibox(),
-                surface_length_to_au(chrome.size().width())?.to_px(),
-                &mut builder,
-            )?;
+            .paint(chrome.omnibox(), width.to_px(), &mut builder)?;
+        paint_navigation(
+            chrome.theme(),
+            width,
+            chrome.navigation(),
+            chrome.highlight(),
+            &mut builder,
+        )?;
         let display_list = builder.build()?;
 
         let framebuffer = raster_frame(&mut self.chrome_backend, chrome.size(), &display_list)?;

@@ -63,7 +63,8 @@ where
                 self.ui.omnibox().state(),
                 self.theme.omnibox(),
                 self.ui_tree.chrome_size()?,
-            ),
+            )
+            .with_navigation(self.ui.navigation(), self.button_highlight),
             ContentScene::new(
                 self.browsing.document(),
                 self.ui_tree.content_size()?,

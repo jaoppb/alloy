@@ -5,25 +5,52 @@ use std::sync::Arc;
 
 use browser::{Document, ScrollPosition};
 use graphics::SurfaceSize as LayerSize;
-use ui::{BarHighlight, OmniboxState, OmniboxTheme, ScrollbarTheme};
+use ui::{
+    BarHighlight, ButtonHighlight, NavigationFacts, OmniboxState, OmniboxTheme, ScrollbarTheme,
+};
 use window::SurfaceSize;
 
-/// The omnibox strip: its state, the theme it is painted with, and the size of
+/// The chrome strip: the omnibox's state, the navigation buttons', the theme it is painted with, and the size of
 /// the layer it is rastered into.
 pub struct ChromeScene<'a> {
     omnibox: &'a OmniboxState,
     theme: &'a OmniboxTheme,
     size: LayerSize,
+    navigation: NavigationFacts,
+    highlight: ButtonHighlight,
 }
 
 impl<'a> ChromeScene<'a> {
     #[must_use]
-    pub const fn new(omnibox: &'a OmniboxState, theme: &'a OmniboxTheme, size: LayerSize) -> Self {
+    pub fn new(omnibox: &'a OmniboxState, theme: &'a OmniboxTheme, size: LayerSize) -> Self {
         Self {
             omnibox,
             theme,
             size,
+            navigation: NavigationFacts::default(),
+            highlight: ButtonHighlight::default(),
         }
+    }
+
+    /// Says what the navigation buttons offer and which the pointer is on;
+    /// without this they are all disabled.
+    #[must_use]
+    pub const fn with_navigation(
+        mut self,
+        navigation: NavigationFacts,
+        highlight: ButtonHighlight,
+    ) -> Self {
+        self.navigation = navigation;
+        self.highlight = highlight;
+        self
+    }
+
+    pub(super) const fn navigation(&self) -> NavigationFacts {
+        self.navigation
+    }
+
+    pub(super) const fn highlight(&self) -> ButtonHighlight {
+        self.highlight
     }
 
     pub(super) const fn omnibox(&self) -> &OmniboxState {

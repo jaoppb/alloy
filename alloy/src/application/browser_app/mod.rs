@@ -16,6 +16,8 @@ mod render;
 #[cfg(test)]
 mod bar_tests;
 #[cfg(test)]
+mod button_tests;
+#[cfg(test)]
 mod click_tests;
 #[cfg(test)]
 mod clipboard_tests;
@@ -45,7 +47,7 @@ use graphics::{FontProvider, RenderBackend};
 use history::UndoManager;
 use network::Url;
 use platform::{HostOs, HostPlatform};
-use ui::{BarHighlight, Keymap, TextEdit, Theme, UiController, UiRenderTree};
+use ui::{BarHighlight, ButtonHighlight, Keymap, TextEdit, Theme, UiController, UiRenderTree};
 use window::{
     CursorIcon, InputText, KeyEvent, PhysicalPosition, Presenter, SurfaceSize, WindowTitle,
 };
@@ -92,6 +94,8 @@ pub struct BrowserApp<F, X, W, B> {
     cursor: CursorIcon,
     /// What the scrollbars were last drawn lit up with.
     highlight: BarHighlight,
+    /// The same for the navigation buttons.
+    button_highlight: ButtonHighlight,
     ui_tree: UiRenderTree,
     /// Boxed, unlike the other collaborators: it is used on a key press, never
     /// per frame, and most sessions in tests have none.
@@ -137,6 +141,7 @@ where
             edits: UndoManager::default(),
             cursor: CursorIcon::Default,
             highlight: BarHighlight::default(),
+            button_highlight: ButtonHighlight::default(),
             ui_tree,
             clipboard: Box::new(NoClipboard),
             clock: Box::new(SessionClock::default()),

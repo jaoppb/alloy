@@ -319,7 +319,7 @@ fn tree_with(region: ContentRegion) -> UiRenderTree {
 }
 
 fn chrome_position() -> PhysicalPosition {
-    PhysicalPosition::new(20.0, 20.0)
+    PhysicalPosition::new(200.0, 20.0)
 }
 
 fn content_position(document_y: f64) -> PhysicalPosition {

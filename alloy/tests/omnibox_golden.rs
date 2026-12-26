@@ -40,9 +40,12 @@ use ui::theme::{
     INPUT_BOX_MARGIN_X, INPUT_BOX_RADIUS, INVALID_BORDER_COLOR, TEXT_COLOR,
 };
 use ui::{
-    ChromeHeight, OmniboxPainter, OmniboxState, OmniboxTheme, Theme, compute_cursor_offset,
-    paint_omnibox, paint_omnibox_with_theme,
+    ButtonHighlight, ChromeHeight, NavigationFacts, OmniboxPainter, OmniboxState, OmniboxTheme,
+    Theme, compute_cursor_offset, paint_navigation, paint_omnibox, paint_omnibox_with_theme,
 };
+
+/// Where the input box begins beside the navigation buttons.
+const BOX_LEFT: Au = Au::from_raw(104 * graphics::AU_PER_PX);
 
 fn golden_path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -96,12 +99,13 @@ fn unfocused_omnibox_emits_expected_display_command_sequence() {
             color,
             corner_radius,
         } => {
-            assert_eq!(rect.origin().horizontal(), INPUT_BOX_MARGIN_X);
+            assert_eq!(rect.origin().horizontal(), BOX_LEFT);
             assert_eq!(
                 rect.size().width(),
                 Au::from_px(Px::new(800.0))
                     .expect("au")
-                    .saturating_sub(INPUT_BOX_MARGIN_X.saturating_add(INPUT_BOX_MARGIN_X))
+                    .saturating_sub(BOX_LEFT)
+                    .saturating_sub(INPUT_BOX_MARGIN_X)
             );
             assert_eq!(rect.size().height(), INPUT_BOX_HEIGHT);
             assert_eq!(*color, INPUT_BACKGROUND_COLOR);
@@ -182,7 +186,7 @@ fn focused_omnibox_emits_active_border_and_caret() {
         } => {
             assert_eq!(
                 rect.origin().horizontal(),
-                INPUT_BOX_MARGIN_X.saturating_add(FOCUS_BORDER_WIDTH)
+                BOX_LEFT.saturating_add(FOCUS_BORDER_WIDTH)
             );
             assert_eq!(*color, INPUT_BACKGROUND_COLOR);
             assert_eq!(*corner_radius, Au::from_px(FOCUS_INNER_RADIUS).expect("au"));
@@ -361,9 +365,9 @@ fn painter_input_box_bounds_is_consistent_with_geometry() {
     let vertical_space = DEFAULT_CHROME_HEIGHT.saturating_sub(INPUT_BOX_HEIGHT);
     let vertical_offset = Au::from_raw(vertical_space.raw() / 2);
     let expected = PxRect::new(
-        INPUT_BOX_MARGIN_X.to_px(),
+        BOX_LEFT.to_px(),
         vertical_offset.to_px(),
-        Px::new(800.0 - 24.0),
+        Px::new(800.0 - 116.0),
         INPUT_BOX_HEIGHT.to_px(),
     );
     assert_eq!(bounds, expected);
@@ -377,6 +381,15 @@ fn rasterize_omnibox(
     let mut builder = DisplayListBuilder::new();
     let width_px = Px::new(width as f32);
     paint_omnibox(state, width_px, &*provider, &mut builder)?;
+    let facts = NavigationFacts::default().with_back().with_reload();
+    let width_au = Au::from_px(width_px).expect("a small width");
+    paint_navigation(
+        &OmniboxTheme::DEFAULT,
+        width_au,
+        facts,
+        ButtonHighlight::default(),
+        &mut builder,
+    )?;
     let display_list = builder.build()?;
 
     let surface_size = SurfaceSize::new(width, 42).expect("valid surface size");

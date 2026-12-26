@@ -13,6 +13,7 @@ use window::{
 };
 
 use super::bar_pointer::BarPointer;
+use super::button_pointer::ButtonPointer;
 use super::input_router::InputRouter;
 use super::scroll_steps::{command_scroll, wheel_scroll};
 use super::scrollbar_pointer::ScrollbarPointer;
@@ -21,6 +22,7 @@ use crate::domain::input::{
     BrowserCommand, FocusTarget, Keymap, PointerCapture, PointerGesture, PointerPhase, UiEffect,
     UiEffects, UiInput,
 };
+use crate::domain::navigation::{ButtonHighlight, NavigationFacts};
 use crate::domain::omnibox::{
     CursorPosition, CutRequest, EditJournal, EditTicket, OmniboxState, TextEdit,
 };
@@ -43,6 +45,8 @@ pub struct UiController {
     pointer: PointerCapture,
     bar: BarPointer,
     scrollbar: ScrollbarPointer,
+    button: ButtonPointer,
+    navigation: NavigationFacts,
 }
 
 impl UiController {
@@ -54,6 +58,8 @@ impl UiController {
             pointer: PointerCapture::default(),
             bar: BarPointer::default(),
             scrollbar: ScrollbarPointer::default(),
+            button: ButtonPointer::default(),
+            navigation: NavigationFacts::default(),
         }
     }
 
@@ -95,6 +101,22 @@ impl UiController {
     /// Reads keys by the rules of `host`.
     pub const fn set_host(&mut self, host: HostOs) {
         self.router.set_host(host);
+    }
+
+    /// What the navigation buttons can do with the page.
+    #[must_use]
+    pub const fn navigation(&self) -> NavigationFacts {
+        self.navigation
+    }
+
+    /// Takes what the page now allows, and answers with chrome damage if the
+    /// buttons change.
+    pub fn set_navigation(&mut self, facts: NavigationFacts) -> UiEffects {
+        if self.navigation == facts {
+            return UiEffects::none();
+        }
+        self.navigation = facts;
+        UiEffect::ChromeDamaged.into()
     }
 
     /// Replaces the key bindings (init or reload).
@@ -145,7 +167,10 @@ impl UiController {
         pointer: Option<PhysicalPosition>,
     ) -> UiEffects {
         let over = pointer.and_then(|position| tree.hit_test(position));
-        if matches!(over, Some(UiHitTarget::Omnibox | UiHitTarget::Chrome)) {
+        if matches!(
+            over,
+            Some(UiHitTarget::Omnibox | UiHitTarget::Button(_) | UiHitTarget::Chrome)
+        ) {
             return UiEffects::none();
         }
         wheel_scroll(delta, modifiers).into()
@@ -161,8 +186,9 @@ impl UiController {
     /// release. A press on the address bar places the caret or selects, one on
     /// the rest of the chrome focuses it, one on the page moves focus there
     /// (cancelling address editing, which damages the chrome), and one on a
-    /// link also asks the browser to follow it. One on a scrollbar scrolls and
-    /// leaves the focus where it is.
+    /// link also asks the browser to follow it. One on a scrollbar scrolls, and
+    /// one on a navigation button waits for the release; both leave the focus
+    /// where it is.
     pub fn handle_press<F: FontProvider>(
         &mut self,
         tree: &UiRenderTree,
@@ -182,6 +208,10 @@ impl UiController {
                 self.point_in_bar(position, layout, |bar, state, view, x| {
                     bar.press(state, view.offset_at(x), position, at, extend);
                 })
+            }
+            Some(UiHitTarget::Button(button)) => {
+                self.button.press(button, self.navigation);
+                UiEffects::none()
             }
             Some(UiHitTarget::Chrome) => self.omnibox.focus().into(),
             Some(UiHitTarget::PageLink(region)) => {
@@ -297,8 +327,8 @@ impl UiController {
         self.on_gesture(tree, gesture, layout)
     }
 
-    /// Gives a held press's movement to what was pressed: the address bar or
-    /// a scrollbar.
+    /// Gives a held press's movement to what was pressed: the address bar, a
+    /// scrollbar or a navigation button.
     fn on_gesture<F: FontProvider>(
         &mut self,
         tree: &UiRenderTree,
@@ -311,6 +341,9 @@ impl UiController {
         match gesture.target() {
             UiHitTarget::Omnibox => {}
             UiHitTarget::Scrollbar => return self.scrollbar.follow(tree, gesture),
+            UiHitTarget::Button(_) => {
+                return self.button.follow(tree, gesture, self.navigation);
+            }
             _ => return UiEffects::none(),
         }
         let position = gesture.position();
@@ -332,6 +365,17 @@ impl UiController {
     ) -> BarHighlight {
         self.scrollbar
             .highlight(tree, self.pointer_held_on(), pointer)
+    }
+
+    /// The navigation button to draw as hovered or pressed, with the pointer
+    /// at `pointer`.
+    #[must_use]
+    pub fn button_highlight(
+        &self,
+        tree: &UiRenderTree,
+        pointer: Option<PhysicalPosition>,
+    ) -> ButtonHighlight {
+        self.button.highlight(tree, self.pointer_held_on(), pointer)
     }
 
     /// The pointer image for where it is, or for what it is dragging.

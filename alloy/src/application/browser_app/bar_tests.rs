@@ -22,7 +22,7 @@ use crate::composition::initial_window_attributes;
 const SHIFT: Modifiers = Modifiers::NONE.with_shift();
 const CTRL: Modifiers = Modifiers::NONE.with_control();
 /// Where the text starts: the box's margin and its padding.
-const TEXT_LEFT: f64 = 22.0;
+const TEXT_LEFT: f64 = 114.0;
 const BAR_Y: f64 = 20.0;
 /// The address the loaded page leaves in the bar.
 const ADDRESS: &str = "http://example.com/";

@@ -127,6 +127,10 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `hidden`/`clip` never). The pipeline lays the page out again per bar (three passes at most); `core/browser` hands out
   `region::ContentScroll`, `core/ui` owns geometry, presses and painting, and the compositor lays the strips over the
   frame. No relayout on scroll or hover; `alloy render` draws none.
+- **#499 — navigation buttons**: back, forward and reload left of the address bar, rect-drawn, acting on release;
+  `alloy`'s executor hands `core/ui` their `NavigationFacts`. Reload is stop (`BrowsingContext::stop`, Escape on the
+  page) while the document, a sheet or an image is unanswered; stopped subresources are asked for again. Below about 120
+  px of address bar the buttons are left out; the window asks for 320 px at least.
 - **#109 — `core/ui`** (epic #110, ADR-0026): the render tree, hit testing, theme, omnibox and `OmniboxClassifier` moved
   out of `alloy` (and `network`) into `core/ui`, with no re-export left behind. `core/region` holds the ids `ui` and
   `browser` share; `arch-lint.toml` (`ui-isolated`, `region-isolated`) keeps the two siblings apart.
@@ -157,7 +161,7 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
 - **#372 — session history** (ADR-0019 and ADR-0027 amendments): `core/browser`'s `SessionHistory` (50 entries of
   address, title and offset) changes only when a page lands; section entries of one document are traversed without a
   fetch; a returned page is held at its saved offset until the user scrolls. Keys are per host (`Keymap::for_host`),
-  mouse buttons are chords (`mouse:back`). No buttons (#499) or saved history (#501) yet.
+  mouse buttons are chords (`mouse:back`). No saved history (#501) yet.
 - **#373 — reload**: `BrowsingContext::reload` is a traversal to the entry shown (no new entry, offset restored, a load
   in flight superseded; nothing without an entry). F5, Ctrl+R (Cmd+R) and the refresh media key; Ctrl+F5 and
   Ctrl/Cmd+Shift+R are the same reload until the HTTP cache (#510).

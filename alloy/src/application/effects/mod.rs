@@ -9,7 +9,7 @@ use browser::{BrowserEffect, BrowsingContext, Effects, FetchResult, MarkupDiscov
 use clipboard::ClipboardText;
 use history::UndoManager;
 use network::Url;
-use ui::{CutRequest, TextEdit, UiController, UiEffect, UiEffects};
+use ui::{CutRequest, NavigationFacts, TextEdit, UiController, UiEffect, UiEffects};
 
 use crate::application::clipboard_access::{ClipboardAccess, ClipboardReply, NoClipboard};
 use crate::application::compositor::{Damage, PendingDamage};
@@ -226,5 +226,31 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
             }
         }
         self.keep_history();
+        self.show_navigation();
     }
+
+    /// Tells the chrome's buttons what the page now allows.
+    fn show_navigation(&mut self) {
+        let effects = self.ui.set_navigation(navigation_of(self.browsing));
+        for effect in effects {
+            self.execute_ui_effect(effect);
+        }
+    }
+}
+
+fn navigation_of(browsing: &BrowsingContext<MarkupDiscoverer>) -> NavigationFacts {
+    let mut facts = NavigationFacts::default();
+    if browsing.can_go_back() {
+        facts = facts.with_back();
+    }
+    if browsing.can_go_forward() {
+        facts = facts.with_forward();
+    }
+    if browsing.can_reload() {
+        facts = facts.with_reload();
+    }
+    if browsing.is_loading() {
+        facts = facts.with_loading();
+    }
+    facts
 }

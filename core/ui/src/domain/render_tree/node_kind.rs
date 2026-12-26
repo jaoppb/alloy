@@ -2,6 +2,8 @@
 
 use region::RegionId;
 
+use crate::domain::navigation::NavigationButton;
+
 /// The role and identity of a node in the UI render tree.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UiNodeKind {
@@ -9,6 +11,8 @@ pub enum UiNodeKind {
     Window,
     /// The browser chrome top bar container.
     Chrome,
+    /// A navigation button within the chrome.
+    Button(NavigationButton),
     /// The omnibox address/search input field within the chrome.
     Omnibox,
     /// The web document content area below the chrome.

@@ -18,6 +18,7 @@ pub mod application;
 pub mod domain;
 
 pub use application::input::{InputRouter, UiController};
+pub use application::navigation::paint_navigation;
 pub use application::omnibox::{
     BarLayout, OmniboxController, OmniboxPainter, compute_cursor_offset, paint_omnibox,
     paint_omnibox_with_theme,
@@ -28,6 +29,9 @@ pub use domain::input::{
     ActionName, BrowserCommand, ChordKey, ChordText, ChordWord, FocusTarget, HOLD_TICK, KeyChord,
     Keymap, KeymapBinding, KeymapError, PointerCapture, PointerGesture, PointerPhase, UiEffect,
     UiEffects, UiInput,
+};
+pub use domain::navigation::{
+    ButtonAction, ButtonHighlight, NavigationButton, NavigationFacts, NavigationTheme,
 };
 pub use domain::omnibox::{
     CursorPosition, CutRequest, EditGate, EditJournal, EditKey, EditTicket, GapBuffer, Motion,

@@ -28,7 +28,7 @@ fn resizing_below_chrome_height_updates_ui_tree_to_fallback() {
     assert_eq!(app.ui_tree.content_size().unwrap(), None);
     assert_eq!(
         app.ui_tree
-            .hit_test(window::PhysicalPosition::new(20.0, 20.0)),
+            .hit_test(window::PhysicalPosition::new(200.0, 20.0)),
         None
     );
 
@@ -39,7 +39,7 @@ fn resizing_below_chrome_height_updates_ui_tree_to_fallback() {
     assert!(app.ui_tree.content_size().unwrap().is_some());
     assert_eq!(
         app.ui_tree
-            .hit_test(window::PhysicalPosition::new(20.0, 20.0)),
+            .hit_test(window::PhysicalPosition::new(200.0, 20.0)),
         Some(ui::UiHitTarget::Omnibox)
     );
 }

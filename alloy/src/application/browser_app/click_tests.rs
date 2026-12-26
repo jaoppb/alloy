@@ -173,7 +173,7 @@ fn clicks_in_chrome_region_target_omnibox_and_do_not_trigger_links() {
 
     // y = 20 is inside the chrome bar, above the link at the top of the page.
     system.schedule(WindowEvent::PointerMoved {
-        position: window::PhysicalPosition::new(20.0, 20.0),
+        position: window::PhysicalPosition::new(200.0, 20.0),
     });
     system.schedule(WindowEvent::PointerButton {
         button: window::PointerButton::Left,
@@ -466,7 +466,7 @@ fn a_key_pressed_before_a_click_is_applied_before_it() {
 /// A press at y = 20, inside the chrome bar, on the omnibox.
 fn click_chrome(system: &mut HeadlessWindowSystem) {
     system.schedule(WindowEvent::PointerMoved {
-        position: window::PhysicalPosition::new(20.0, 20.0),
+        position: window::PhysicalPosition::new(200.0, 20.0),
     });
     system.schedule(WindowEvent::PointerButton {
         button: window::PointerButton::Left,
