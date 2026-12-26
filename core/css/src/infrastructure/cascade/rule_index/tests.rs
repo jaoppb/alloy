@@ -46,6 +46,7 @@ fn random_compound(random: &mut Random) -> String {
             ":first-child",
             ":nth-child(2n)",
             ":hover",
+            ":root",
         ]));
     }
     if compound.is_empty() {
@@ -164,6 +165,14 @@ fn unrelated_rules(count: usize) -> String {
         .unwrap();
         source
     })
+}
+
+/// `:root` requires no id, class or tag, so every element tries it.
+#[test]
+fn a_root_selector_is_filed_in_the_universal_bucket() {
+    let sheets = parse_stylesheet(":root { top: 0 }", Origin::Author);
+    assert_eq!(IndexedSheets::new(&sheets).index.universal.len(), 1);
+    assert_eq!(evaluations(&sheets, "<body><p></p></body>"), [":root"]);
 }
 
 #[test]

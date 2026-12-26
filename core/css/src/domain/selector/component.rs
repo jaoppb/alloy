@@ -168,6 +168,8 @@ pub enum PseudoClass {
     FirstChild,
     /// `:last-child`.
     LastChild,
+    /// `:root`, the document's root element.
+    Root,
     /// `:nth-child(an+b)`.
     NthChild(NthFormula),
 }
@@ -182,6 +184,7 @@ impl PseudoClass {
             Self::Focus => "focus",
             Self::FirstChild => "first-child",
             Self::LastChild => "last-child",
+            Self::Root => "root",
             Self::NthChild(_) => "nth-child",
         }
     }

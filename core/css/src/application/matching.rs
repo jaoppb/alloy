@@ -311,6 +311,7 @@ fn pseudo_class_matches(
         PseudoClass::Hover | PseudoClass::Active | PseudoClass::Focus => false,
         PseudoClass::FirstChild => element_index_one_based(node, snapshot) == Some(1),
         PseudoClass::LastChild => is_last_element_child(node, snapshot),
+        PseudoClass::Root => node.is_root_element(),
         PseudoClass::NthChild(formula) => nth_child_matches(formula, node, snapshot),
     }
 }

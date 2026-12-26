@@ -42,7 +42,7 @@ enum SelectorProbe {
 }
 
 /// One probe per `css::SUPPORTED_SELECTORS` entry, cross-checked both ways.
-const SELECTOR_PROBES: [(&str, SelectorProbe); 19] = [
+const SELECTOR_PROBES: [(&str, SelectorProbe); 20] = [
     ("E", SelectorProbe::Selects("p")),
     ("*", SelectorProbe::Selects("*")),
     (".class", SelectorProbe::Selects(".lead")),
@@ -59,6 +59,7 @@ const SELECTOR_PROBES: [(&str, SelectorProbe); 19] = [
     (":focus", SelectorProbe::ParsesOnly("p:focus")),
     (":first-child", SelectorProbe::Selects(":first-child")),
     (":last-child", SelectorProbe::Selects(":last-child")),
+    (":root", SelectorProbe::Selects(":root")),
     (":nth-child()", SelectorProbe::Selects("p:nth-child(2n)")),
     (
         "@media (min-width)",

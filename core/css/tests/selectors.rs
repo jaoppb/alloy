@@ -432,3 +432,36 @@ fn a_malformed_selector_is_refused_rather_than_half_read() {
     assert!(refusal("[data-role").contains("only `[attr]`"));
     assert!(refusal("p:").contains("pseudo-class"));
 }
+
+// ---- :root ---------------------------------------------------------------
+
+#[test]
+fn root_matches_the_document_element_and_nothing_else() {
+    let dom = fixture();
+    for source in [":root", ":ROOT", "html:root", "*:Root"] {
+        assert_eq!(selected(source, &dom), vec![1], "{source}");
+    }
+    assert_eq!(selected(":root > body", &dom), vec![2]);
+    assert_eq!(selected(":root span", &dom), vec![10]);
+    assert_eq!(selected("body:root", &dom), Vec::<usize>::new());
+    assert_eq!(selected("div :root", &dom), Vec::<usize>::new());
+}
+
+#[test]
+fn a_projected_subtree_has_no_root_element() {
+    let mut tree = dom::DomTree::new();
+    let document = tree.document();
+    let html = child(&mut tree, document, "html");
+    let body = child(&mut tree, html, "body");
+    child(&mut tree, body, "p");
+    assert_eq!(
+        selected(":root", &snapshot(&tree, body)),
+        Vec::<usize>::new()
+    );
+}
+
+#[test]
+fn root_weighs_as_a_pseudo_class() {
+    assert_eq!(only(":root").specificity(), Specificity::new(0, 1, 0));
+    assert_eq!(only("html:root p").specificity(), Specificity::new(0, 1, 2));
+}

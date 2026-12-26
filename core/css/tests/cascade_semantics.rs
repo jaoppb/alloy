@@ -1098,3 +1098,145 @@ fn a_comment_between_two_names_or_numbers_keeps_them_apart() {
     assert_eq!(paragraph.border().top(), Length::Pixels(4.0));
     assert_eq!(paragraph.visual().border_styles().top(), BorderStyle::Solid);
 }
+
+// ---- :root (Selectors L4 §8.2) ---------------------------------------------
+
+#[test]
+fn custom_properties_declared_on_the_root_reach_a_descendant() {
+    let paragraph = style_of(":root { --a: 10px } p { margin: var(--a) }", "p");
+    assert_eq!(
+        paragraph.margin().top(),
+        Sizing::Fixed(Length::Pixels(10.0))
+    );
+}
+
+#[test]
+fn root_wins_over_the_html_type_selector_in_either_order() {
+    for sheet in [
+        ":root { color: red } html { color: blue }",
+        "html { color: blue } :root { color: red }",
+    ] {
+        assert_eq!(style_of(sheet, "html").color(), RED, "{sheet}");
+    }
+}
+
+// ---- substituted values stay apart (CSS Variables L1 §3) -------------------
+
+const GLUE_VARIABLES: &str = "html { --a: 10px; --b: 40px; --c: solid; --n: 10 }";
+
+#[test]
+fn values_written_without_a_space_stay_two_values() {
+    for margin in [
+        "var(--a)var(--b)",
+        "var(--a)/**/var(--b)",
+        "var(--no, 10px)var(--no, 40px)",
+    ] {
+        let sheet = format!("{GLUE_VARIABLES} p {{ margin: {margin} }}");
+        let paragraph = style_of(&sheet, "p");
+        assert_eq!(
+            paragraph.margin().top(),
+            Sizing::Fixed(Length::Pixels(10.0)),
+            "{margin}"
+        );
+        assert_eq!(
+            paragraph.margin().right(),
+            Sizing::Fixed(Length::Pixels(40.0)),
+            "{margin}"
+        );
+    }
+}
+
+#[test]
+fn a_keyword_and_a_colour_after_a_var_stay_apart() {
+    let sheet = format!("{GLUE_VARIABLES} p {{ border: 4px var(--c)/**/blue }}");
+    let paragraph = style_of(&sheet, "p");
+    assert_eq!(
+        sides_of(&paragraph),
+        [(
+            Length::Pixels(4.0),
+            BorderStyle::Solid,
+            BorderColor::Color(BLUE)
+        ); 4]
+    );
+}
+
+#[test]
+fn a_custom_property_built_from_two_calls_keeps_two_values() {
+    let sheet =
+        format!("{GLUE_VARIABLES} div {{ --m: var(--a)var(--b) }} p {{ margin: var(--m) }}");
+    let paragraph = style_of(&sheet, "p");
+    assert_eq!(
+        paragraph.margin().right(),
+        Sizing::Fixed(Length::Pixels(40.0))
+    );
+}
+
+#[test]
+fn a_number_and_a_unit_never_become_one_dimension() {
+    let sheet = format!("{GLUE_VARIABLES} p {{ margin: 3px; margin: var(--n)px }}");
+    // Invalid at computed-value time: `unset`, not the earlier declaration.
+    assert_eq!(
+        style_of(&sheet, "p").margin().top(),
+        Sizing::Fixed(Length::ZERO)
+    );
+}
+
+// ---- logical border shorthands (CSS Logical L1 §4.4) -----------------------
+
+#[test]
+fn a_logical_border_shorthand_reads_the_values_a_side_shorthand_reads() {
+    let base = "p { border: 1px solid blue }";
+    for value in [
+        "-4px none red",
+        "5% none",
+        "rgb(0, 0, 0) 4px solid",
+        "7px dashed red",
+        "none",
+        "thick double",
+    ] {
+        let physical = sides_of(&style_of(
+            &format!("{base} p {{ border-top: {value} }}"),
+            "p",
+        ))[0];
+        let untouched = sides_of(&style_of(base, "p"))[0];
+        for (property, sides) in [
+            ("border-block", [physical, untouched, physical, untouched]),
+            ("border-inline", [untouched, physical, untouched, physical]),
+        ] {
+            let sheet = format!("{base} p {{ {property}: {value} }}");
+            assert_eq!(
+                sides_of(&style_of(&sheet, "p")),
+                sides,
+                "{property}: {value}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_logical_border_shorthand_follows_the_writing_mode() {
+    let paragraph = style_of(
+        "p { writing-mode: vertical-rl; border-block: 2px solid red }",
+        "p",
+    );
+    let set = (
+        Length::Pixels(2.0),
+        BorderStyle::Solid,
+        BorderColor::Color(RED),
+    );
+    let sides = sides_of(&paragraph);
+    assert_eq!([sides[1], sides[3]], [set, set]);
+    assert_eq!(sides[0].1, BorderStyle::None);
+}
+
+#[test]
+fn a_logical_border_shorthand_takes_css_wide_keywords() {
+    let base = "div { border: 7px dashed red } p { border: 9px solid blue }";
+    let parent = sides_of(&style_of(base, "div"))[0];
+    let own = sides_of(&style_of(base, "p"))[0];
+    let inherited = style_of(&format!("{base} p {{ border-inline: inherit }}"), "p");
+    assert_eq!(sides_of(&inherited), [own, parent, own, parent]);
+    let reset = style_of(&format!("{base} p {{ border-block: initial }}"), "p");
+    let initial = sides_of(&ComputedStyle::initial())[0];
+    assert_eq!(sides_of(&reset), [initial, own, initial, own]);
+}

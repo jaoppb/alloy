@@ -209,7 +209,13 @@ pub mod infrastructure;
 /// longer integers, a negative or percentage line width is refused, and a
 /// percentage `flex-basis` item is measured without its `height`. `PRD-007` §6
 /// carries the migration note.
-pub const PORT_SCHEMA_VERSION: u32 = 28;
+///
+/// `29` adds a variant and changes behaviour (issues #488, #489):
+/// [`PseudoClass::Root`] joins the selector cut, a `var()` substitution never
+/// merges two tokens into one, and `border-block` / `border-inline` set the
+/// style and colour with the width, refusing what `border-top` refuses.
+/// `PRD-007` §6 carries the migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 29;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///
@@ -390,7 +396,7 @@ pub const SUPPORTED_PROPERTIES: [&str; 150] = [
 /// entry names one grammatical form rather than one example. Everything outside
 /// this list is **refused** by the parser, never accepted and ignored;
 /// `core/css/tests/manifest_runner.rs` proves both halves of that sentence.
-pub const SUPPORTED_SELECTORS: [&str; 19] = [
+pub const SUPPORTED_SELECTORS: [&str; 20] = [
     "E",
     "*",
     ".class",
@@ -408,6 +414,7 @@ pub const SUPPORTED_SELECTORS: [&str; 19] = [
     ":first-child",
     ":last-child",
     ":nth-child()",
+    ":root",
     "@media (min-width)",
     "@media (max-width)",
 ];

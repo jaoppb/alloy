@@ -295,7 +295,7 @@ fn source_span_and_stage_print_readably() {
 #[test]
 fn the_port_schema_version_and_support_registries_are_pinned() {
     assert_eq!(
-        PORT_SCHEMA_VERSION, 28,
+        PORT_SCHEMA_VERSION, 29,
         "version 28 types the numeric tokens (issue #464, ADR-0011 item 3)"
     );
     assert_eq!(SUPPORTED_PROPERTIES.len(), 150);
@@ -325,7 +325,7 @@ fn the_port_schema_version_and_support_registries_are_pinned() {
     assert!(SUPPORTED_PROPERTIES.contains(&"font-weight"));
     assert!(SUPPORTED_PROPERTIES.contains(&"grid-template-columns"));
     assert!(SUPPORTED_PROPERTIES.contains(&"writing-mode"));
-    assert_eq!(SUPPORTED_SELECTORS.len(), 19);
+    assert_eq!(SUPPORTED_SELECTORS.len(), 20);
     assert!(SUPPORTED_SELECTORS.contains(&":nth-child()"));
 }
 

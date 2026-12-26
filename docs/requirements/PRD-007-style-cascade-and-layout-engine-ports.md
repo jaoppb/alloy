@@ -404,3 +404,15 @@ adapter that builds through `StyledTree::recompute_in_document_order` gets all o
   content that depends on that height no longer leaks into the basis.
 
 A replacement resolver or layout adapter has to do the same.
+
+### `28 → 29` — Issues #488 and #489: `:root`, separated `var()` values, logical border shorthands
+
+**Not additive.**
+
+- **`PseudoClass::Root`** matches the element whose parent is the document node and no other, and weighs `(0,1,0)`.
+- **A `var()` substitution never makes one token out of two** (CSS Variables L1 §3): an empty comment goes between
+  pieces that would merge, by the pairs of CSS Syntax L3 §9. The comment counts towards the substitution limits.
+- **`border-block` and `border-inline` set width, style and colour** on both sides, as `border-top` does on one,
+  `initial` and `inherit` included, and refuse what it refuses.
+
+A replacement resolver has to do the same.
