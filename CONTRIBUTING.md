@@ -95,6 +95,9 @@ are preferred, matching the existing commit history.
 ## Opening a Pull Request
 
 - Fill out the [pull request template](.github/pull_request_template.md) — in particular, the test plan.
+- If it changes `alloy/`, `core/`, `devtools/` or `extension/`, add one bullet under `Unreleased` in
+  [`CHANGELOG.md`](CHANGELOG.md), ending `(#issue, #PR)`. A change nobody can notice (a refactor, a test) takes the
+  `skip-changelog` label instead.
 - Keep the PR focused on one logical change. Large or stacked work should be split into reviewable increments.
 - Make sure `just gate` is green and CI passes before requesting review.
 - Link the issue the PR closes, if any (`Closes #123`).
@@ -122,6 +125,28 @@ Issue state is also shown on the [Alloy GitHub Project](https://github.com/users
 In progress when you start; the `[workflow]` rules in `tools.toml` derive the rest (Backlog, Ready, In review once a
 pull request links, Done) from labels, milestone, blocked-by links, parent and linked pull requests, and epic cards stay
 where they are. A maintainer runs `just project-cards-check` (writes nothing) and `just project-cards-sync` locally.
+
+## Releasing
+
+For maintainers ([ADR-0030](docs/adr/0030-releases-are-cut-by-jaoppb-tools-and-published-from-main.md)). `main` carries
+the last released version. A milestone `vX.Y.Z` is ready when it has no open issues or pull requests other than the bump
+itself.
+
+1. `just release-issue minor` files the bump issue (`major`, `patch` or `X.Y.Z` work too). A patch release needs its
+   `vX.Y.Z` milestone declared in `tools.toml` and applied with `just repo-sync` first.
+2. In a clean checkout of `main`: `just release-bump minor --issue <n>` (`--dry-run` first to check). It bumps the
+   version, rotates the changelog, closes the milestone in `tools.toml` and opens the pull request.
+3. Run `just repo-sync` to close the milestone on GitHub; until then the Tools workflow is red on the pull request.
+4. **Merging the pull request publishes the release**: the Release workflow builds the binaries, tags the commit and
+   creates the GitHub Release from the changelog section.
+
+If the workflow fails, run it by hand (`gh workflow run release.yml -f tag=vX.Y.Z -f ref=<merge commit>`). It never
+moves an existing tag, and re-uploads the files of an existing release.
+
+Each archive carries the licence notices of the third-party code in its binary (`ci/third_party_notices.sh`). A new
+dependency needs nothing when its package ships its licence text. When `just release-check` says one is missing, add the
+text its upstream repository publishes to `ci/licenses/` and name it in `ci/licenses/overrides.txt`. A licence the
+script does not know needs its identifying phrase there, after the review `deny.toml` asks for.
 
 ## License
 

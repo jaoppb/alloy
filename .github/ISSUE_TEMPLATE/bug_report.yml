@@ -47,8 +47,8 @@ body:
     - type: input
       id: commit
       attributes:
-          label: Commit / branch
-          description: Which commit hash or branch were you on?
+          label: Version / commit
+          description: Output of `alloy --version` for a release, or the commit hash you built.
       validations:
           required: true
 

@@ -3,7 +3,8 @@
 ## Supported Versions
 
 Alloy is pre-1.0 (`0.x`) and under active, rapid development. There are no maintained release branches yet — only the
-latest commit on `main` receives security fixes.
+latest commit on `main` receives security fixes, which reach the next
+[release](https://github.com/jaoppb/alloy/releases).
 
 | Version                 | Supported          |
 | ----------------------- | ------------------ |
@@ -25,7 +26,7 @@ When reporting, please include:
 
 - A description of the vulnerability and its potential impact.
 - Steps to reproduce, or a minimal script/`.rhai` sample if the issue involves script execution.
-- The commit hash or version affected.
+- The version (`alloy --version`) and, for a build from `main`, the commit hash affected.
 - Whether the issue is in the trusted Rhai muscle layer (`core/engine` + `core/runtime/rhai`), the untrusted web-content
   layer (`core/js`), or elsewhere — this changes the severity model (see below).
 

@@ -204,6 +204,10 @@ warnings are errors — never leave one behind. The strict lint set lives in `[w
 new architectural or dependency-direction check, extend `arch-lint.toml` with a rule — a bespoke ad hoc script (a
 `cargo tree | grep`, a manual dependency scan) duplicates a mechanism that almost certainly already exists there.
 
+**Releases (#324, ADR-0030):** a change under `alloy/`, `core/`, `devtools/` or `extension/` adds a bullet under
+`Unreleased` in `CHANGELOG.md` ending `(#issue, #PR)`, or takes `skip-changelog`. The workspace version changes only in
+a release's bump PR, and merging it publishes (`CONTRIBUTING.md`, "Releasing").
+
 Keep `.github/workflows/ci.yml` action versions (`actions/checkout`, `cachix/install-nix-action`, `cache`, …) on their
 current stable major/LTS — check before pinning a version, not after review flags a stale one.
 

@@ -56,6 +56,7 @@ items = [
     { name = "area:tooling", color = "2ea44f", description = "Nix flake, just, CI, lints, repository tooling" },
     { name = "area:docs", color = "2ea44f", description = "Documentation, ADRs, requirements" },
     { name = "audit", color = "c5def5", description = "Found by the codebase audit" },
+    { name = "skip-changelog", color = "ededed", description = "Pull request that needs no CHANGELOG.md entry" },
     # The issue audit recognises an epic by this exact name: the only open issues allowed without a parent.
     { name = "epic", color = "3e4b9e", description = "Groups related child issues" },
 ]
@@ -143,3 +144,26 @@ message = "disabled by tools config migrate: the old toggle effort was false"
 id = "effort-over-limit"
 when = "false"
 message = "disabled by tools config migrate: the old toggle effort was false"
+
+# Release process (#324, ADR-0030), read by `tools release`. `release bump` writes the workspace version and
+# `Cargo.lock`, rotates the changelog and closes the version's milestone above; merging its pull request
+# publishes the release (`.github/workflows/release.yml`).
+[release.version]
+source = "builtin:cargo"
+
+[release.issue]
+labels = ["type:chore", "area:tooling"]
+
+[release.bump]
+verify = ["just release-check", "just check"]
+
+[release.changelog]
+file = "CHANGELOG.md"
+
+# `static = false`: the window stack loads the system's Wayland/X11 libraries at run time (ADR-0030).
+[release.package]
+name = "alloy"
+binaries = ["target/{target}/release/alloy"]
+# ci/release.sh writes the last two for each target (ci/third_party_notices.sh).
+extra = ["LICENSE", "README.md", "CHANGELOG.md", "THIRD-PARTY-NOTICES.txt", "RUST-STD-COPYRIGHT.html"]
+static = false

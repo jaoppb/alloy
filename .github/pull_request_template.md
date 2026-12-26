@@ -28,6 +28,8 @@ Closes #
 - [ ] `just gate` passes locally (fmt, clippy `-D warnings`, check, test, `cargo-deny`, coverage, `arch-lint`,
       `no-engine`).
 - [ ] I added or updated tests for any behavior change.
+- [ ] A change under `alloy/`, `core/`, `devtools/` or `extension/` has a bullet under `Unreleased` in
+      [`CHANGELOG.md`](../CHANGELOG.md), or the `skip-changelog` label.
 - [ ] If this introduces a new architectural or tooling decision, I added an ADR under `docs/adr/` (MADR format) plus a
       row in `docs/adr/README.md`, in this same PR.
 - [ ] If this changes a documented invariant (a PRD or ADR claim), I checked it still holds — or opened a tracked,

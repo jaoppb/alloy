@@ -84,11 +84,16 @@ fix:
 # --- quality gates -------------------------------------------------
 
 # Full local gate (CI minus the 3-OS matrix, cargo-fuzz's 10min/target runs, and benches)
-gate: fmt-check lint check test deny coverage arch layering css-conformance unsafe-audit
+gate: fmt-check lint check test deny coverage arch layering css-conformance unsafe-audit release-check
     @echo "✓ all local gates passed"
 
 # Alias for `gate`
 ci: gate
+
+# Version, CHANGELOG.md and closed milestones agree; release script and third-party notices tests (#324)
+release-check:
+    ./ci/release.sh check
+    ./ci/release_test.sh
 
 # unsafe-by-threat-surface audit (ADR-0018). Blocking since v0.5 Phase P —
 # see ci/unsafe_audit.sh for the forbid-only sweep + direct-dependency scan.
@@ -241,6 +246,18 @@ project-cards-check *args:
 project-cards-sync *args:
     @command -v tools >/dev/null || { echo "tools not found — run: nix develop"; exit 1; }
     tools project cards sync {{args}}
+
+# File the version bump issue of a release (major|minor|patch|X.Y.Z); needs gh authentication
+[group('repo')]
+release-issue *args:
+    @command -v tools >/dev/null || { echo "tools not found — run: nix develop"; exit 1; }
+    tools release issue {{args}}
+
+# Open the pull request that bumps the version (`<target> --issue N`); merging it publishes the release
+[group('repo')]
+release-bump *args:
+    @command -v tools >/dev/null || { echo "tools not found — run: nix develop"; exit 1; }
+    tools release bump {{args}}
 
 # --- misc -------------------------------------------------------------
 

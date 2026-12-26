@@ -1,0 +1,20 @@
+# Licence texts for the crates whose published package holds none: `<crate> <file in this directory>`.
+# ci/third_party_notices.sh fails on a crate that has neither its own text nor a line here, and on a line here
+# for a crate that has started to ship one.
+
+# madsmtm/objc2, `LICENSE.txt` at 4fc083f1 (later revisions replace it with a summary that holds no text).
+block2 objc2-MIT.txt
+objc-sys objc2-MIT.txt
+objc2 objc2-MIT.txt
+objc2-app-kit objc2-MIT.txt
+objc2-core-foundation objc2-MIT.txt
+objc2-core-graphics objc2-MIT.txt
+objc2-encode objc2-MIT.txt
+objc2-foundation objc2-MIT.txt
+objc2-quartz-core objc2-MIT.txt
+# SSheldon/rust-dispatch has no licence file at all: the MIT text with the author its manifest names.
+dispatch dispatch-MIT.txt
+# danielzfranklin/drm-fourcc-rs, `LICENSE`.
+drm-fourcc drm-fourcc-MIT.txt
+# rhaiscript/rhai, `LICENSE-MIT.txt` at aaf90906 (the parent workspace of the crate).
+rhai_codegen rhai-MIT.txt
