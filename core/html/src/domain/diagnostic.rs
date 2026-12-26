@@ -96,6 +96,14 @@ parse_error_codes! {
     /// An attribute name that breaks the strict `AttributeName` rule; the attribute is dropped
     /// (ADR-0024).
     InvalidAttributeName => "invalid-attribute-name",
+    /// A tag name over [`crate::MAX_TAG_NAME_BYTES`]; the tag is dropped.
+    TagNameTooLong => "tag-name-too-long",
+    /// An attribute name over [`crate::MAX_ATTRIBUTE_NAME_BYTES`]; the attribute is dropped.
+    AttributeNameTooLong => "attribute-name-too-long",
+    /// An attribute value over [`crate::MAX_ATTRIBUTE_VALUE_BYTES`]; the attribute is dropped.
+    AttributeValueTooLong => "attribute-value-too-long",
+    /// An attribute past [`crate::MAX_ATTRIBUTES_PER_TAG`]; it is dropped.
+    TooManyAttributes => "too-many-attributes",
     /// An end tag with no matching open element.
     StrayEndTag => "stray-end-tag",
     /// An end tag closing over an open element that is not spec-implied.

@@ -3,6 +3,7 @@
 use crate::domain::error::InvalidAttributeName;
 use crate::domain::location::SourceLocation;
 use core::fmt;
+use std::collections::BTreeSet;
 
 /// A validated attribute name: non-empty, with no control or whitespace characters and none of
 /// `" ' / = >`; lowercased on construction (ADR-0024).
@@ -165,6 +166,8 @@ impl DuplicateAttribute {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AttributeList {
     entries: Vec<AttributeEntry>,
+    /// The names in `entries`, so a duplicate is found without scanning them (#166).
+    names: BTreeSet<AttributeName>,
 }
 
 impl AttributeList {
@@ -173,6 +176,7 @@ impl AttributeList {
     pub const fn new() -> Self {
         Self {
             entries: Vec::new(),
+            names: BTreeSet::new(),
         }
     }
 
@@ -180,7 +184,7 @@ impl AttributeList {
     ///
     /// Uniqueness is the list's invariant so no sink can drift back to last-wins.
     pub fn insert(&mut self, entry: AttributeEntry) -> Result<(), DuplicateAttribute> {
-        if self.entries.iter().any(|kept| kept.name() == entry.name()) {
+        if !self.names.insert(entry.name().clone()) {
             return Err(DuplicateAttribute(entry));
         }
         self.entries.push(entry);

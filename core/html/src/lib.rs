@@ -23,8 +23,9 @@ pub mod infrastructure;
 /// Phase B5 shipped — see `docs/architecture/html-tree-sink-port-contract.md`. `2` = recoverable
 /// diagnostics (#36); `3` = the vocabulary is owned by `html` (#28); `4` = `HtmlEntity` becomes
 /// `NamedCharacterReference` over the full WHATWG table (#31); `5` = foreign content
-/// and `Namespace` support (#86); `6` = RCDATA element parsing for textarea and title (#87).
-pub const PORT_SCHEMA_VERSION: u32 = 6;
+/// and `Namespace` support (#86); `6` = RCDATA element parsing for textarea and title (#87);
+/// `7` = per-tag length and count limits with their parse-error codes (#166).
+pub const PORT_SCHEMA_VERSION: u32 = 7;
 
 pub use application::conformance::run_html_conformance;
 pub use application::ports::{RawKind, ScriptDescriptor, TokenSink, TokenSinkResult, TreeSink};
@@ -34,6 +35,9 @@ pub use domain::attribute::{
 pub use domain::diagnostic::{Diagnostics, ParseDiagnostic, ParseErrorCode};
 pub use domain::error::{HtmlError, InvalidAttributeName, InvalidTagName};
 pub use domain::handle::NodeHandle;
+pub use domain::limits::{
+    MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_VALUE_BYTES, MAX_ATTRIBUTES_PER_TAG, MAX_TAG_NAME_BYTES,
+};
 pub use domain::location::SourceLocation;
 pub use domain::named_reference::{NamedCharacterReference, ReferenceMatch};
 pub use domain::namespace::Namespace;
@@ -110,6 +114,7 @@ pub const SUPPORTED_SYNTAX: &[&str] = &[
     "li tag omission",
     "void tags auto-close",
     "foreign content",
+    "select closes open select",
 ];
 
 /// Declared parse-error codes the tokenizer and tree builder report, verified by the manifest.

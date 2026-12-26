@@ -12,7 +12,7 @@ macro_rules! define_tags {
     ) => {
         /// A strongly-typed HTML tag name representing standard HTML5 W3C elements
         /// or a validated custom element tag.
-        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub enum TagName {
             $(
                 #[doc = concat!("The `<", $void_str, ">` void element tag.")]

@@ -4,6 +4,7 @@ pub mod attribute;
 pub mod diagnostic;
 pub mod error;
 pub mod handle;
+pub mod limits;
 pub mod location;
 pub mod named_reference;
 mod named_references;
@@ -19,6 +20,9 @@ pub use attribute::{
 pub use diagnostic::{Diagnostics, ParseDiagnostic, ParseErrorCode};
 pub use error::{HtmlError, InvalidAttributeName, InvalidTagName};
 pub use handle::NodeHandle;
+pub use limits::{
+    MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_VALUE_BYTES, MAX_ATTRIBUTES_PER_TAG, MAX_TAG_NAME_BYTES,
+};
 pub use location::SourceLocation;
 pub use named_reference::{NamedCharacterReference, ReferenceMatch};
 pub use namespace::Namespace;

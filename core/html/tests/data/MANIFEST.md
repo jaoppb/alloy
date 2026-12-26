@@ -89,6 +89,7 @@ Syntactic constructs handled by the HTML5 tokenizer state machine and tree build
 | `li tag omission`           | B5    | open `<li>` is implicitly closed before opening another `<li>`                |
 | `void tags auto-close`      | B5    | void tags do not trap subsequent elements as children                         |
 | `foreign content`           | #86   | foreign content elements (`<svg>`, `<math>`) and children retain their namespace; HTML elements break out to HTML namespace; breakout start tags follow §13.2.6.5, `</p>` and `</br>` do not break out |
+| `select closes open select` | #481 | a `<select>` or `<input>` start tag closes the open `<select>`, and a nested `<select>` only closes it. Left out: `<hr>` and `<option>` do not imply end tags, so in `<select><option>S<hr><option>L` the `<hr>` and the second `<option>` stay inside the first |
 
 ## Parse errors
 
@@ -134,3 +135,7 @@ probe in `manifest_runner.rs` asserting the exact code and location.
 | `noncharacter-character-reference`                 | #31   | numeric reference to a Unicode noncharacter; kept                                 |
 | `unexpected-character-in-unquoted-attribute-value` | #31   | `"` `'` `<` `=` or a backtick in an unquoted value; kept in the value             |
 | `invalid-attribute-name`                           | #28   | attribute name breaking the strict `AttributeName` rule; the attribute is dropped |
+| `tag-name-too-long` | #166 | tag name over 1 KiB; the tag is dropped, its content is kept |
+| `attribute-name-too-long` | #166 | attribute name over 1 KiB; the attribute is dropped |
+| `attribute-value-too-long` | #166 | attribute value over 16 MiB; the attribute is dropped |
+| `too-many-attributes` | #166 | attribute past the 1,024th kept on one tag; it is dropped |

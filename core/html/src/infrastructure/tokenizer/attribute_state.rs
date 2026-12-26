@@ -3,7 +3,6 @@
 use crate::domain::diagnostic::ParseErrorCode;
 use crate::domain::token::Token;
 use crate::infrastructure::tokenizer::cursor::Cursor;
-use crate::infrastructure::tokenizer::entity::{ReferenceContext, consume_character_reference};
 use crate::infrastructure::tokenizer::pending_tag::PendingTag;
 use crate::infrastructure::tokenizer::state::State;
 use crate::infrastructure::tokenizer::tag_state::{emit_tag, eof_in_tag};
@@ -153,7 +152,7 @@ pub fn handle_before_attribute_value(
             );
             return commit_and_emit(cursor, state, tag);
         }
-        // §13.2.5.36: reconsumed, so the unquoted state's rules cover the first character too.
+        // §13.2.5.35: reconsumed, so the unquoted state's rules cover the first character too.
         *state = State::AttributeValueUnquoted;
         tag.start_value();
         cursor.reconsume(character);
@@ -175,11 +174,7 @@ pub fn handle_attribute_value_quoted(
             return None;
         }
         if character == '&' {
-            consume_character_reference(
-                cursor,
-                tag.value_buffer(),
-                ReferenceContext::AttributeValue,
-            );
+            tag.consume_value_reference(cursor);
             continue;
         }
         tag.push_value_character(character);
@@ -203,11 +198,7 @@ pub fn handle_attribute_value_unquoted(
             return commit_and_emit(cursor, state, tag);
         }
         if character == '&' {
-            consume_character_reference(
-                cursor,
-                tag.value_buffer(),
-                ReferenceContext::AttributeValue,
-            );
+            tag.consume_value_reference(cursor);
             continue;
         }
         report_unexpected_unquoted_character(cursor, character);
