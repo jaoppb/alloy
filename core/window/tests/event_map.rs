@@ -101,6 +101,7 @@ fn mouse_input_maps_button_and_pressed_state() {
         WindowEvent::PointerButton {
             button: PointerButton::Right,
             pressed: true,
+            modifiers: Modifiers::NONE,
         }
     );
 }
@@ -603,6 +604,8 @@ fn named_keys_map_to_their_logical_key() {
         (NamedKey::Enter, LogicalKey::Enter),
         (NamedKey::Tab, LogicalKey::Tab),
         (NamedKey::Space, LogicalKey::Space),
+        (NamedKey::BrowserBack, LogicalKey::BrowserBack),
+        (NamedKey::BrowserForward, LogicalKey::BrowserForward),
         (NamedKey::Backspace, LogicalKey::Backspace),
         (NamedKey::Delete, LogicalKey::Delete),
         (NamedKey::Escape, LogicalKey::Escape),
@@ -892,6 +895,29 @@ fn a_wheel_event_carries_the_held_modifiers_and_keeps_its_axes() {
         Some(WindowEvent::Scroll {
             delta: ScrollDelta::Lines(offset(0.0, 1.0)),
             modifiers: Modifiers::NONE.with_shift(),
+        })
+    );
+}
+
+#[test]
+fn a_button_press_carries_the_modifiers_held() {
+    let mut keyboard = KeyboardState::default();
+    let held = winit::event::WindowEvent::ModifiersChanged(
+        winit::keyboard::ModifiersState::CONTROL.into(),
+    );
+    assert_eq!(map_window_event(held, &mut keyboard), None);
+    let press = winit::event::WindowEvent::MouseInput {
+        device_id: winit::event::DeviceId::dummy(),
+        state: winit::event::ElementState::Pressed,
+        button: winit::event::MouseButton::Back,
+    };
+
+    assert_eq!(
+        map_window_event(press, &mut keyboard),
+        Some(WindowEvent::PointerButton {
+            button: PointerButton::Back,
+            pressed: true,
+            modifiers: Modifiers::NONE.with_control(),
         })
     );
 }

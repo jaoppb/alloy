@@ -251,3 +251,10 @@ rule of #318 and of the 2026-10-28 amendment. A batch still costs at most one ra
 
 The digest that finds two images with the same pixels is computed on the fetch worker, next to the decoding
 (`browser::DecodedPicture`), so the loop only compares pictures whose digests match.
+
+## Amendment — 2026-12-25: history changes when a page lands (#372)
+
+The browsing context keeps the session history. A navigation that fetches is only _pending_ until its document or error
+page is installed under the current `NavigationId`; a superseded one leaves no entry. Back and forward fetch the entry
+again through the same supersession, except between section entries of the document on screen, which move without a
+fetch. A press of a mouse button other than the left one crosses the loop whole, like a key.

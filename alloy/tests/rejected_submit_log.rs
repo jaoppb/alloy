@@ -57,7 +57,7 @@ fn a_rejected_submit_warns_with_the_cause_and_not_the_typed_text() {
     let viewport = SurfaceSize::new(800, 600).unwrap();
     let tree = UiRenderTree::build(viewport, &OmniboxTheme::DEFAULT, []).unwrap();
     let mut browsing = BrowsingContext::new(MarkupDiscoverer);
-    let mut ui = UiController::new(Keymap::default(), HostOs::Other);
+    let mut ui = UiController::new(Keymap::for_host(platform::HostOs::Other), HostOs::Other);
     let mut damage = PendingDamage::default();
     let mut title = PendingTitle::default();
     let letter = InputText::new("l").unwrap();

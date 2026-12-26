@@ -5,6 +5,7 @@ mod document;
 mod document_request;
 mod effect;
 mod fetch;
+mod history;
 mod image_store;
 mod layout_report;
 mod link;
@@ -24,6 +25,7 @@ pub use document::Document;
 pub use document_request::DocumentRequest;
 pub use effect::{BrowserEffect, Effects};
 pub use fetch::{FetchFailure, FetchPayload, FetchRequest, FetchResult, LoadedDocument};
+pub use history::{DocumentKey, HISTORY_LIMIT, HistoryEntry, SessionHistory};
 pub use image_store::{
     ImageBudget, ImageBudgetExceeded, ImageState, ImageStore, StoreSnapshot, image_id_of,
 };

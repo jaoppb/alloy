@@ -110,7 +110,7 @@ The `Keymap`, the input router and `UiInput::{Command, Edit, Insert}` live in `c
   position).
 - **The seam.** `Keymap::from_bindings` takes unvalidated `(chord text, action name)` pairs and returns the keymap with
   the `KeymapError`s of the rejected bindings. A malformed chord or an unknown action rejects that binding alone, a
-  later binding of the same chord replaces an earlier one, and a set with no valid binding yields `Keymap::default()`.
+  later binding of the same chord replaces an earlier one, and a set with no valid binding yields `Keymap::for_host`.
   The composition root resolves the source once before the loop and on reload (hook: #115; script: #50).
 - **Platform facts.** The router takes a `platform::HostOs` (`ADR-0022`) at construction; it is the only source of the
   two platform rules below, so every platform's behaviour is unit-tested on any host. The router decides what an event
@@ -147,6 +147,18 @@ Added with scrolling (#371). Each `BrowserCommand` says two things about itself,
 
 The wheel is not a keymap binding: `UiController` turns it into a distance, ignoring it over the chrome or with Ctrl or
 Super held, and turning it sideways with Shift.
+
+### History keys and mouse buttons
+
+Added with session history (#372).
+
+- **Defaults depend on the host.** `Keymap::for_host` adds Alt+Left/Right to the shared bindings, or Cmd+`[` and Cmd+`]`
+  on macOS (by logical key and, for a non-Latin layout, by position: `code:[`, `code:]`). `browserback` and
+  `browserforward` name the media keys on every host.
+- **Mouse buttons are chords.** `mouse:back`, `mouse:forward`, `mouse:middle` and `mouse:right`, with modifiers matched
+  exactly as for keys. `mouse:left` is not a chord: it follows links and focuses the address bar. A press is resolved
+  wherever the pointer is, under the same page-focus rule as a key.
+- `go_back` and `go_forward` need no page focus and fire once while held.
 
 ### Window mutation commands
 

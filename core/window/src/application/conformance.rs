@@ -94,6 +94,7 @@ fn check_event_vocabulary_coverage() {
         WindowEvent::PointerButton {
             button: crate::domain::event::PointerButton::Left,
             pressed: true,
+            modifiers: Modifiers::NONE,
         },
         WindowEvent::Key(KeyEvent::new(
             LogicalKey::Enter,

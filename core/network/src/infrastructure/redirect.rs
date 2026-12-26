@@ -144,9 +144,6 @@ pub fn next_request(
     Ok(Some(rewrite_for(previous, response, target)))
 }
 
-/// RFC 9110 §15.4: `301`/`302`/`303` rewrite an unsafe method to `GET` and drop
-/// the payload; `307`/`308` preserve both. Credentials never survive a hop to
-/// another origin.
 /// A `Location` without a fragment keeps the one that was asked for (RFC 9110
 /// §10.2.2).
 fn keep_fragment(requested: &Url, target: Url) -> Url {
@@ -156,6 +153,9 @@ fn keep_fragment(requested: &Url, target: Url) -> Url {
     target.with_fragment(requested.fragment().cloned())
 }
 
+/// RFC 9110 §15.4: `301`/`302`/`303` rewrite an unsafe method to `GET` and drop
+/// the payload; `307`/`308` preserve both. Credentials never survive a hop to
+/// another origin.
 fn rewrite_for(previous: &HttpRequest, response: &HttpResponse, target: Url) -> HttpRequest {
     let crossed_origin = !previous.url().has_same_origin_as(&target);
     let mut next = previous.clone().with_url(target);

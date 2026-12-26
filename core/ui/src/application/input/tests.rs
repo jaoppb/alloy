@@ -4,8 +4,8 @@ use graphics::{Au, Point, Rect, Size};
 use platform::HostOs;
 use region::{ContentRegion, ContextId, LayoutEpoch, RegionId};
 use window::{
-    InputText, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers, PhysicalPosition, ScrollDelta,
-    ScrollMovement, SurfaceSize,
+    InputText, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers, PhysicalPosition, PointerButton,
+    ScrollDelta, ScrollMovement, SurfaceSize,
 };
 
 use super::{InputRouter, UiController};
@@ -46,7 +46,7 @@ fn typed(value: &str, physical: KeyCode, modifiers: Modifiers) -> KeyEvent {
 }
 
 fn router(host: HostOs) -> InputRouter {
-    InputRouter::new(Keymap::default(), host)
+    InputRouter::new(Keymap::for_host(HostOs::Other), host)
 }
 
 fn route(event: &KeyEvent) -> Option<UiInput> {
@@ -79,7 +79,10 @@ fn alt_gr_q_types_an_at_sign() {
 #[test]
 fn ctrl_alt_gr_l_stays_bindable() {
     let chord = Modifiers::NONE.with_control().with_alt_graph();
-    let (keymap, _) = Keymap::from_bindings([KeymapBinding::new("ctrl+altgr+l", "focus_omnibox")]);
+    let (keymap, _) = Keymap::from_bindings(
+        HostOs::Other,
+        [KeymapBinding::new("ctrl+altgr+l", "focus_omnibox")],
+    );
     let router = InputRouter::new(keymap, HostOs::Other);
     let event = typed("l", KeyCode::KEY_L, chord);
     assert_eq!(
@@ -90,7 +93,10 @@ fn ctrl_alt_gr_l_stays_bindable() {
 
 #[test]
 fn windows_ctrl_alt_types_text_even_with_a_ctrl_alt_binding() {
-    let (keymap, _) = Keymap::from_bindings([KeymapBinding::new("ctrl+alt+q", "focus_omnibox")]);
+    let (keymap, _) = Keymap::from_bindings(
+        HostOs::Other,
+        [KeymapBinding::new("ctrl+alt+q", "focus_omnibox")],
+    );
     let windows = InputRouter::new(keymap, HostOs::Windows);
     let at_sign = typed("@", KeyCode::KEY_Q, CTRL_ALT);
     assert_eq!(
@@ -270,7 +276,7 @@ fn input_method_commits_route_to_an_insert() {
 
 #[test]
 fn the_controller_focuses_types_and_ignores_unfocused_typing() {
-    let mut controller = UiController::new(Keymap::default(), HostOs::Other);
+    let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
     assert_eq!(controller.focus(), FocusTarget::Content);
     assert_eq!(
         controller.handle_key(&window_tree(), &typed("a", KeyCode::KEY_A, Modifiers::NONE)),
@@ -319,7 +325,7 @@ fn content_position(document_y: f64) -> PhysicalPosition {
 
 #[test]
 fn clicking_the_chrome_focuses_the_omnibox() {
-    let mut controller = UiController::new(Keymap::default(), HostOs::Other);
+    let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
     let tree = tree_with(link_region());
     assert_eq!(
         controller.handle_click(&tree, chrome_position()),
@@ -332,7 +338,7 @@ fn clicking_the_chrome_focuses_the_omnibox() {
 fn clicking_a_link_asks_the_browser_to_follow_it_and_takes_focus_from_the_omnibox() {
     let region = link_region();
     let tree = tree_with(region);
-    let mut controller = UiController::new(Keymap::default(), HostOs::Other);
+    let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
     controller.handle_click(&tree, chrome_position());
     let effect = controller.handle_click(&tree, content_position(20.0));
     let expected = UiEffects::from(UiEffect::ChromeDamaged).then(UiEffect::FollowLink(region.id()));
@@ -347,7 +353,7 @@ fn clicking_a_link_asks_the_browser_to_follow_it_and_takes_focus_from_the_omnibo
 fn clicking_a_link_without_address_editing_only_follows_it() {
     let region = link_region();
     let tree = tree_with(region);
-    let mut controller = UiController::new(Keymap::default(), HostOs::Other);
+    let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
     let effect = controller.handle_click(&tree, content_position(20.0));
     assert_eq!(effect, UiEffects::from(UiEffect::FollowLink(region.id())));
 }
@@ -355,7 +361,7 @@ fn clicking_a_link_without_address_editing_only_follows_it() {
 #[test]
 fn clicking_empty_page_content_only_moves_focus() {
     let tree = tree_with(link_region());
-    let mut controller = UiController::new(Keymap::default(), HostOs::Other);
+    let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
     assert_eq!(
         controller.handle_click(&tree, content_position(300.0)),
         UiEffects::none()
@@ -368,7 +374,7 @@ fn clicking_empty_page_content_only_moves_focus() {
 
 #[test]
 fn enter_in_the_omnibox_navigates_and_returns_focus_to_the_page() {
-    let mut controller = UiController::new(Keymap::default(), HostOs::Other);
+    let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
     controller.handle_key(&window_tree(), &typed("l", KeyCode::KEY_L, CTRL));
     controller.handle_text_committed(text("example.com"));
     let enter = key(
@@ -428,7 +434,7 @@ fn each_default_key_scrolls_the_focused_page_and_repeats_while_held() {
         (LogicalKey::Home, Modifiers::NONE, UiEffect::ScrollToTop),
         (LogicalKey::End, Modifiers::NONE, UiEffect::ScrollToBottom),
     ];
-    let mut controller = UiController::new(Keymap::default(), HostOs::Other);
+    let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
 
     for (logical, modifiers, effect) in expected {
         for state in [KeyState::Pressed, KeyState::Repeated] {
@@ -448,7 +454,7 @@ fn a_page_step_never_moves_less_than_the_overlap() {
     let viewport = SurfaceSize::new(800, 40).unwrap();
     let tree = UiRenderTree::build(viewport, &OmniboxTheme::DEFAULT, [])
         .unwrap_or_else(|_| UiRenderTree::fallback(viewport, &OmniboxTheme::DEFAULT));
-    let mut controller = UiController::new(Keymap::default(), HostOs::Other);
+    let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
     let event = named(LogicalKey::PageDown, Modifiers::NONE, KeyState::Pressed);
 
     assert_eq!(
@@ -460,7 +466,7 @@ fn a_page_step_never_moves_less_than_the_overlap() {
 #[test]
 fn with_the_address_bar_focused_the_same_keys_edit_and_type() {
     let tree = window_tree();
-    let mut controller = UiController::new(Keymap::default(), HostOs::Other);
+    let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
     controller.handle_key(&tree, &typed("l", KeyCode::KEY_L, CTRL));
 
     for logical in [LogicalKey::Home, LogicalKey::Space, LogicalKey::ArrowLeft] {
@@ -473,7 +479,8 @@ fn with_the_address_bar_focused_the_same_keys_edit_and_type() {
 
 #[test]
 fn a_script_can_bind_a_scroll_command_to_another_key() {
-    let (keymap, rejected) = Keymap::from_bindings([KeymapBinding::new("j", "scroll_down")]);
+    let (keymap, rejected) =
+        Keymap::from_bindings(HostOs::Other, [KeymapBinding::new("j", "scroll_down")]);
     assert!(rejected.is_empty());
     let mut controller = UiController::new(keymap, HostOs::Other);
     let event = typed("j", KeyCode::KEY_J, Modifiers::NONE);
@@ -485,7 +492,7 @@ fn a_script_can_bind_a_scroll_command_to_another_key() {
 }
 
 fn wheel(delta: ScrollDelta, modifiers: Modifiers, pointer: Option<f64>) -> Vec<UiEffect> {
-    let controller = UiController::new(Keymap::default(), HostOs::Other);
+    let controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
     let pointer = pointer.map(|y| PhysicalPosition::new(100.0, y));
     effects_of(controller.handle_scroll(&window_tree(), delta, modifiers, pointer))
 }
@@ -526,4 +533,43 @@ fn shift_turns_the_wheel_sideways_and_ctrl_or_super_stops_it() {
 #[test]
 fn the_wheel_does_nothing_over_the_chrome() {
     assert!(wheel(lines(0.0, 1.0), Modifiers::NONE, Some(10.0)).is_empty());
+}
+
+#[test]
+fn history_keys_and_buttons_work_with_the_address_bar_focused() {
+    let tree = window_tree();
+    let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
+    controller.handle_key(&tree, &typed("l", KeyCode::KEY_L, CTRL));
+
+    let alt_left = named(LogicalKey::ArrowLeft, ALT, KeyState::Pressed);
+    assert_eq!(
+        effects_of(controller.handle_key(&tree, &alt_left)),
+        [UiEffect::GoBack]
+    );
+    let forward = controller.handle_button(&tree, PointerButton::Forward, Modifiers::NONE);
+    assert_eq!(effects_of(forward), [UiEffect::GoForward]);
+}
+
+#[test]
+fn a_held_history_key_goes_one_step() {
+    let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
+    let held = named(LogicalKey::ArrowLeft, ALT, KeyState::Repeated);
+
+    assert!(effects_of(controller.handle_key(&window_tree(), &held)).is_empty());
+}
+
+#[test]
+fn a_scroll_command_on_a_button_needs_page_focus() {
+    let (keymap, _) = Keymap::from_bindings(
+        HostOs::Other,
+        [KeymapBinding::new("mouse:middle", "scroll_down")],
+    );
+    let tree = window_tree();
+    let mut controller = UiController::new(keymap, HostOs::Other);
+    let pressed = controller.handle_button(&tree, PointerButton::Middle, Modifiers::NONE);
+    assert_eq!(effects_of(pressed), [scroll_by(0, 40)]);
+
+    controller.handle_click(&tree, PhysicalPosition::new(100.0, 10.0));
+    let pressed = controller.handle_button(&tree, PointerButton::Middle, Modifiers::NONE);
+    assert!(effects_of(pressed).is_empty());
 }

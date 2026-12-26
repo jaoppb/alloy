@@ -27,10 +27,12 @@ pub enum WindowEvent {
     CloseRequested,
     /// The pointer moved within the window, in physical pixels.
     PointerMoved { position: PhysicalPosition },
-    /// A pointer button changed state.
+    /// A pointer button changed state. `modifiers` are those held at that
+    /// moment.
     PointerButton {
         button: PointerButton,
         pressed: bool,
+        modifiers: Modifiers,
     },
     /// One physical key press (or auto-repeat, or release), carrying its
     /// meaning, position, text and modifiers. The adapter never classifies it

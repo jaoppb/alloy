@@ -28,7 +28,9 @@ pub(super) fn command_scroll(command: BrowserCommand, height: Au) -> UiEffect {
         BrowserCommand::ScrollPageDown => vertical(page),
         BrowserCommand::ScrollToTop => UiEffect::ScrollToTop,
         BrowserCommand::ScrollToBottom => UiEffect::ScrollToBottom,
-        BrowserCommand::FocusOmnibox => UiEffect::None,
+        BrowserCommand::FocusOmnibox | BrowserCommand::GoBack | BrowserCommand::GoForward => {
+            UiEffect::None
+        }
     }
 }
 

@@ -2,14 +2,15 @@
 
 use std::collections::HashMap;
 
-use window::KeyEvent;
+use platform::HostOs;
+use window::{KeyEvent, Modifiers, PointerButton};
 
 use super::{BrowserCommand, KeyChord, KeymapBinding, KeymapError};
 
-/// What Alloy binds out of the box, in the same text a script supplies: by
-/// logical key, and by position for layouts whose logical key is not Latin.
-/// No Ctrl+Alt chord, so Windows' left Ctrl+Alt (`AltGr`) still types.
-const DEFAULT_BINDINGS: [(&str, &str); 16] = [
+/// What Alloy binds out of the box on every host, in the same text a script
+/// supplies: by logical key, and by position for layouts whose logical key is
+/// not Latin. No Ctrl+Alt chord, so Windows' left Ctrl+Alt (`AltGr`) still types.
+const SHARED_BINDINGS: [(&str, &str); 20] = [
     ("ctrl+l", "focus_omnibox"),
     ("super+l", "focus_omnibox"),
     ("alt+d", "focus_omnibox"),
@@ -26,7 +27,20 @@ const DEFAULT_BINDINGS: [(&str, &str); 16] = [
     ("space", "scroll_page_down"),
     ("home", "scroll_to_top"),
     ("end", "scroll_to_bottom"),
+    ("browserback", "go_back"),
+    ("browserforward", "go_forward"),
+    ("mouse:back", "go_back"),
+    ("mouse:forward", "go_forward"),
 ];
+
+const MACOS_BINDINGS: [(&str, &str); 4] = [
+    ("cmd+[", "go_back"),
+    ("cmd+]", "go_forward"),
+    ("cmd+code:[", "go_back"),
+    ("cmd+code:]", "go_forward"),
+];
+
+const OTHER_BINDINGS: [(&str, &str); 2] = [("alt+left", "go_back"), ("alt+right", "go_forward")];
 
 /// Chord → [`BrowserCommand`]. Resolved in Rust on every key press; a script
 /// only ever supplies the bindings once, at init or reload (`ADR-0027`).
@@ -40,17 +54,44 @@ impl Keymap {
     /// rejected binding was left out. A malformed chord or an unknown action
     /// rejects that binding alone; a later binding of the same chord replaces
     /// an earlier one. When no binding is valid the keymap is
-    /// [`Keymap::default`], so a bad script never leaves the browser without
+    /// [`Keymap::for_host`], so a bad script never leaves the browser without
     /// shortcuts (`ADR-0004`).
     #[must_use]
     pub fn from_bindings(
+        host: HostOs,
         bindings: impl IntoIterator<Item = KeymapBinding>,
     ) -> (Self, Vec<KeymapError>) {
         let (keymap, rejected) = Self::parse_all(bindings);
         if keymap.bindings.is_empty() {
-            return (Self::default(), rejected);
+            return (Self::for_host(host), rejected);
         }
         (keymap, rejected)
+    }
+
+    /// The default bindings on `host`.
+    #[must_use]
+    pub fn for_host(host: HostOs) -> Self {
+        let history: &[(&str, &str)] = match host {
+            HostOs::MacOs => &MACOS_BINDINGS,
+            _ => &OTHER_BINDINGS,
+        };
+        let defaults = SHARED_BINDINGS
+            .iter()
+            .chain(history)
+            .map(|(chord, action)| KeymapBinding::new(chord, action));
+        Self::parse_all(defaults).0
+    }
+
+    /// The command bound to a press of `button` with `modifiers` held.
+    #[must_use]
+    pub fn resolve_button(
+        &self,
+        button: PointerButton,
+        modifiers: Modifiers,
+    ) -> Option<BrowserCommand> {
+        self.bindings
+            .get(&KeyChord::of_button(button, modifiers))
+            .copied()
     }
 
     /// The command bound to `event`'s chord: the logical key is tried first,
@@ -86,14 +127,5 @@ impl Keymap {
             binding.chord().as_str().parse()?,
             binding.action().as_str().parse()?,
         ))
-    }
-}
-
-impl Default for Keymap {
-    fn default() -> Self {
-        let defaults = DEFAULT_BINDINGS
-            .iter()
-            .map(|(chord, action)| KeymapBinding::new(chord, action));
-        Self::parse_all(defaults).0
     }
 }

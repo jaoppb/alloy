@@ -15,6 +15,8 @@ What works today:
 
 - Opening `http` and `https` pages in a native window, following links, and typing an address or a search in the address
   bar (`Ctrl+L`).
+- Scrolling with the wheel, touchpad or keyboard, and going back and forward (`Alt+Left`/`Alt+Right`, `Cmd+[`/`Cmd+]` on
+  macOS, or the mouse buttons).
 - Rendering a local HTML file to a PNG, without a window.
 - Parsing HTML and laying out a subset of CSS. The supported cut is listed in the
   [HTML](core/html/tests/data/MANIFEST.md) and [CSS](core/css/tests/data/MANIFEST.md) manifests.
@@ -28,7 +30,6 @@ What does not work yet:
 - The browser's own behaviour is not scripted yet: the interface, keyboard shortcuts and page loading are written in
   Rust. A scripted UI is planned.
 - All text is drawn at one size and in one face ([#57](https://github.com/jaoppb/alloy/issues/57)).
-- Pages do not scroll ([#371](https://github.com/jaoppb/alloy/issues/371)).
 
 ## 🚀 Quick start
 

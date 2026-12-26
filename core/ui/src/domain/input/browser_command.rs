@@ -16,6 +16,9 @@ use super::keymap_error::KeymapError;
 pub enum BrowserCommand {
     /// Move focus to the address bar and select its text.
     FocusOmnibox,
+    /// Go to the page before in the session history.
+    GoBack,
+    GoForward,
     ScrollUp,
     ScrollDown,
     ScrollLeft,
@@ -28,8 +31,10 @@ pub enum BrowserCommand {
 
 impl BrowserCommand {
     /// Every command, for name lookup.
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 11] = [
         Self::FocusOmnibox,
+        Self::GoBack,
+        Self::GoForward,
         Self::ScrollUp,
         Self::ScrollDown,
         Self::ScrollLeft,
@@ -45,6 +50,8 @@ impl BrowserCommand {
     pub const fn name(self) -> &'static str {
         match self {
             Self::FocusOmnibox => "focus_omnibox",
+            Self::GoBack => "go_back",
+            Self::GoForward => "go_forward",
             Self::ScrollUp => "scroll_up",
             Self::ScrollDown => "scroll_down",
             Self::ScrollLeft => "scroll_left",
@@ -60,13 +67,13 @@ impl BrowserCommand {
     /// the address bar focused its key edits and types as usual.
     #[must_use]
     pub const fn needs_page_focus(self) -> bool {
-        !matches!(self, Self::FocusOmnibox)
+        !matches!(self, Self::FocusOmnibox | Self::GoBack | Self::GoForward)
     }
 
     /// Whether holding the key runs the command again.
     #[must_use]
     pub const fn repeats(self) -> bool {
-        !matches!(self, Self::FocusOmnibox)
+        self.needs_page_focus()
     }
 }
 

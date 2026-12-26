@@ -29,11 +29,11 @@ pub use application::{
 };
 pub use domain::{
     AxisLock, BrowserEffect, ContextStats, DecodedPicture, Document, DocumentRequest,
-    DocumentTitle, Effects, FetchFailure, FetchPayload, FetchRequest, FetchResult, ImageBudget,
-    ImageBudgetExceeded, ImageRequest, ImageStore, LayoutReport, LinkTarget, LinkTargets,
-    LoadedDocument, NavigationId, Navigations, PageLayout, RegionError, ScrollLocks, ScrollOffset,
-    ScrollPosition, SectionTargets, StoreSnapshot, StylesheetRequest, SubresourceRequest,
-    Subresources, resolve_link,
+    DocumentTitle, Effects, FetchFailure, FetchPayload, FetchRequest, FetchResult, HISTORY_LIMIT,
+    HistoryEntry, ImageBudget, ImageBudgetExceeded, ImageRequest, ImageStore, LayoutReport,
+    LinkTarget, LinkTargets, LoadedDocument, NavigationId, Navigations, PageLayout, RegionError,
+    ScrollLocks, ScrollOffset, ScrollPosition, SectionTargets, SessionHistory, StoreSnapshot,
+    StylesheetRequest, SubresourceRequest, Subresources, resolve_link,
 };
 pub use domain::{ImageState, image_id_of};
 pub use infrastructure::MarkupDiscoverer;

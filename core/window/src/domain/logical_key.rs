@@ -46,10 +46,14 @@ pub enum LogicalKey {
     /// The Windows / Command / Meta key.
     Super,
     CapsLock,
+    /// The dedicated "browser back" media key.
+    BrowserBack,
+    /// The dedicated "browser forward" media key.
+    BrowserForward,
     /// A dead key waiting for the next press to compose with.
     Dead,
-    /// A named key this port has no variant for (media keys, `Copy`,
-    /// `BrowserBack`, …). Use the physical position to bind it.
+    /// A named key this port has no variant for (other media keys, `Copy`,
+    /// …). Use the physical position to bind it.
     Other,
     /// A key the backend could not name at all, or one whose character is not
     /// printable: a `Character` key holding a control character or nothing has
@@ -86,6 +90,8 @@ impl fmt::Display for LogicalKey {
             Self::AltGraph => "AltGraph",
             Self::Super => "Super",
             Self::CapsLock => "CapsLock",
+            Self::BrowserBack => "BrowserBack",
+            Self::BrowserForward => "BrowserForward",
             Self::Dead => "Dead",
             Self::Other => "Other",
             Self::Unidentified => "Unidentified",

@@ -85,6 +85,14 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
                 let effects = self.browsing.scroll_to_bottom();
                 self.execute_browser(effects);
             }
+            UiEffect::GoBack => {
+                let effects = self.browsing.go_back();
+                self.execute_browser(effects);
+            }
+            UiEffect::GoForward => {
+                let effects = self.browsing.go_forward();
+                self.execute_browser(effects);
+            }
             UiEffect::FollowLink(region) => {
                 let effects = self.browsing.follow_link(region);
                 self.execute_browser(effects);
