@@ -115,6 +115,20 @@ fn literal_text_and_fallbacks_are_kept_apart_too() {
     }
 }
 
+/// A name keeps an escaped character whatever it is, so one ending in it still
+/// takes what follows.
+#[test]
+fn a_name_ending_in_an_escaped_character_is_kept_apart() {
+    for name in [r"a\!", r"a\\", r"\)"] {
+        for right in ["b", "("] {
+            let map = map_of(&[("--l", name), ("--r", right)]);
+            let joined = substitute_variables("var(--l)var(--r)", &map).unwrap();
+            let expected = [tokens(name), tokens(right)].concat();
+            assert_eq!(tokens(&joined), expected, "{name} then {right}: {joined}");
+        }
+    }
+}
+
 /// The separators are part of the substituted text, so they cannot be used to
 /// pass the budget.
 #[test]
