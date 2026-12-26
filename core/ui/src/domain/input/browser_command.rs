@@ -3,6 +3,7 @@
 use core::fmt;
 use core::str::FromStr;
 
+use super::focus_target::FocusTarget;
 use super::keymap_binding::ActionName;
 use super::keymap_error::KeymapError;
 
@@ -29,11 +30,19 @@ pub enum BrowserCommand {
     ScrollPageDown,
     ScrollToTop,
     ScrollToBottom,
+    /// Insert the clipboard's text into the address bar.
+    Paste,
+    /// Put the selected address on the clipboard.
+    Copy,
+    /// Copy the selected address and remove it.
+    Cut,
+    /// Select the whole address.
+    SelectAll,
 }
 
 impl BrowserCommand {
     /// Every command, for name lookup.
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 16] = [
         Self::FocusOmnibox,
         Self::GoBack,
         Self::GoForward,
@@ -46,6 +55,10 @@ impl BrowserCommand {
         Self::ScrollPageDown,
         Self::ScrollToTop,
         Self::ScrollToBottom,
+        Self::Paste,
+        Self::Copy,
+        Self::Cut,
+        Self::SelectAll,
     ];
 
     /// The action name scripts use for this command.
@@ -64,23 +77,46 @@ impl BrowserCommand {
             Self::ScrollPageDown => "scroll_page_down",
             Self::ScrollToTop => "scroll_to_top",
             Self::ScrollToBottom => "scroll_to_bottom",
+            Self::Paste => "paste",
+            Self::Copy => "copy",
+            Self::Cut => "cut",
+            Self::SelectAll => "select_all",
         }
     }
 
-    /// Whether the command works only while the page has focus, so that with
-    /// the address bar focused its key edits and types as usual.
+    /// Whether the command does anything while `focus` receives typing. Where
+    /// it does not, its key edits and types as usual.
     #[must_use]
-    pub const fn needs_page_focus(self) -> bool {
-        !matches!(
+    pub const fn works_with(self, focus: FocusTarget) -> bool {
+        match self {
+            Self::FocusOmnibox | Self::GoBack | Self::GoForward | Self::Reload => true,
+            Self::Paste | Self::Copy | Self::Cut | Self::SelectAll => {
+                matches!(focus, FocusTarget::Omnibox)
+            }
+            _ => matches!(focus, FocusTarget::Content),
+        }
+    }
+
+    /// Whether the command scrolls the page.
+    #[must_use]
+    pub const fn scrolls(self) -> bool {
+        matches!(
             self,
-            Self::FocusOmnibox | Self::GoBack | Self::GoForward | Self::Reload
+            Self::ScrollUp
+                | Self::ScrollDown
+                | Self::ScrollLeft
+                | Self::ScrollRight
+                | Self::ScrollPageUp
+                | Self::ScrollPageDown
+                | Self::ScrollToTop
+                | Self::ScrollToBottom
         )
     }
 
     /// Whether holding the key runs the command again.
     #[must_use]
     pub const fn repeats(self) -> bool {
-        self.needs_page_focus()
+        self.scrolls()
     }
 }
 

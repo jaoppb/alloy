@@ -95,10 +95,14 @@ where
     trace_span!(target: PHASE, "input").in_scope(|| app.apply_input(events.take_input()));
     trace_span!(target: PHASE, "fetch").in_scope(|| {
         while let Some(result) = app.next_ready_fetch() {
-            events.observe_fetch();
+            events.observe_reply();
             app.complete_fetch(result);
         }
     });
+    while let Some(reply) = app.next_ready_paste() {
+        events.observe_reply();
+        app.complete_paste(reply);
+    }
     if let Some(title) = app.take_title() {
         system.set_title(title);
     }

@@ -9,6 +9,7 @@ pub mod http_fetch;
 pub mod png_decoder;
 pub mod sleep_pause;
 mod software_compositor;
+pub mod thread_clipboard;
 pub mod thread_fetch;
 
 pub use default_keymap::DefaultKeymapSource;
@@ -16,4 +17,5 @@ pub use http_fetch::HttpFetcher;
 pub use png_decoder::PngImageDecoder;
 pub use sleep_pause::SleepPause;
 pub use software_compositor::software_compositor;
+pub use thread_clipboard::ThreadClipboard;
 pub use thread_fetch::ThreadFetchExecutor;

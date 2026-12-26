@@ -1,5 +1,6 @@
 //! [`UiController`] — the chrome's input entry point.
 
+use clipboard::ClipboardText;
 use graphics::Au;
 use network::Url;
 use platform::HostOs;
@@ -9,6 +10,7 @@ use super::input_router::InputRouter;
 use super::scroll_steps::{command_scroll, wheel_scroll};
 use crate::application::omnibox::OmniboxController;
 use crate::domain::input::{BrowserCommand, FocusTarget, Keymap, UiEffect, UiEffects, UiInput};
+use crate::domain::omnibox::PasteTicket;
 use crate::domain::render_tree::{UiHitTarget, UiRenderTree};
 
 /// Owns the chrome's focus and controllers and turns window input into
@@ -57,6 +59,16 @@ impl UiController {
         self.omnibox.show_loaded_url(url);
     }
 
+    /// Applies the clipboard's answer to a [`UiEffect::RequestPaste`].
+    pub fn paste(&mut self, ticket: PasteTicket, text: &ClipboardText) -> UiEffects {
+        self.omnibox.paste(ticket, text).into()
+    }
+
+    /// Finishes a [`UiEffect::Cut`] the clipboard accepted.
+    pub fn finish_cut(&mut self) -> UiEffects {
+        self.omnibox.delete_selection().into()
+    }
+
     /// Replaces the key bindings (init or reload).
     pub fn set_keymap(&mut self, keymap: Keymap) {
         self.router.set_keymap(keymap);
@@ -86,7 +98,7 @@ impl UiController {
             Some(UiInput::Command(BrowserCommand::GoBack)) => UiEffect::GoBack.into(),
             Some(UiInput::Command(BrowserCommand::GoForward)) => UiEffect::GoForward.into(),
             Some(UiInput::Command(BrowserCommand::Reload)) => UiEffect::Reload.into(),
-            Some(UiInput::Command(command)) if command.needs_page_focus() => {
+            Some(UiInput::Command(command)) if command.scrolls() => {
                 command_scroll(command, page_height(tree)).into()
             }
             routed => self.apply(routed),

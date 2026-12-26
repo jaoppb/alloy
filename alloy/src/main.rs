@@ -19,15 +19,20 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use alloy::error::AlloyError;
-use alloy::infrastructure::{DefaultKeymapSource, SleepPause, ThreadFetchExecutor};
+use alloy::infrastructure::{
+    DefaultKeymapSource, SleepPause, ThreadClipboard, ThreadFetchExecutor,
+};
 use alloy::logging;
 use alloy::{
-    BrowserApp, BrowserServices, RenderOptions, default_runtime_font_provider,
-    initial_window_attributes, render_html_with_font_provider, resolve_keymap, software_compositor,
+    BrowserApp, BrowserServices, ClipboardAccess, NoClipboard, RenderOptions,
+    default_runtime_font_provider, initial_window_attributes, render_html_with_font_provider,
+    resolve_keymap, software_compositor,
 };
 use clap::{Args, CommandFactory, Parser, Subcommand};
+use clipboard::{ClipboardError, open_system_clipboard};
 use dom::serialize_html;
 use engine::profiles;
 use network::{AllowAllPolicy, RealHttpTransport, Url};
@@ -134,10 +139,31 @@ fn run_browse_command(raw_url: &str) -> Result<(), AlloyError> {
     let mut presenter = SoftbufferPresenter::new(window_id, handle)?;
 
     let keymap = resolve_keymap(&DefaultKeymapSource, HostPlatform::new().os());
-    let mut app = BrowserApp::new(attributes.initial_size(), services, compositor, keymap);
+    let mut app = BrowserApp::new(attributes.initial_size(), services, compositor, keymap)
+        .with_clipboard(clipboard_of(&system));
     let stats = app.run(&url, &mut system, &mut presenter)?;
     tracing::info!(relayouts = stats.relayouts(), "browser session ended");
     Ok(())
+}
+
+/// The system clipboard of the window's display, on its own threads. A session
+/// without one still browses.
+fn clipboard_of(system: &WinitSystem) -> Box<dyn ClipboardAccess> {
+    let display = system.display_handle();
+    let opened = open_system_clipboard(Arc::clone(&display))
+        .and_then(|reader| Ok((reader, open_system_clipboard(display)?)))
+        .and_then(|(reader, writer)| {
+            ThreadClipboard::spawn(reader, writer).map_err(|error| ClipboardError::Unavailable {
+                reason: error.to_string(),
+            })
+        });
+    match opened {
+        Ok(clipboard) => Box::new(clipboard),
+        Err(error) => {
+            tracing::warn!(%error, "copy and paste are off");
+            Box::new(NoClipboard)
+        }
+    }
 }
 
 fn run_render_command(args: &RenderArgs) -> Result<(), AlloyError> {

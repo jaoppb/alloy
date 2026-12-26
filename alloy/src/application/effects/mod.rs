@@ -6,9 +6,11 @@
 //! owns nothing, so durable state stays with whoever built the borrows.
 
 use browser::{BrowserEffect, BrowsingContext, Effects, FetchResult, MarkupDiscoverer};
+use clipboard::ClipboardText;
 use network::Url;
 use ui::{UiController, UiEffect, UiEffects};
 
+use crate::application::clipboard_access::{ClipboardAccess, NoClipboard, PasteReply};
 use crate::application::compositor::{Damage, PendingDamage};
 use crate::application::pending_title::PendingTitle;
 use crate::application::ports::FetchExecutor;
@@ -23,6 +25,7 @@ pub struct EffectExecutor<'a, X> {
     damage: &'a mut PendingDamage,
     title: &'a mut PendingTitle,
     fetcher: &'a X,
+    clipboard: &'a dyn ClipboardAccess,
 }
 
 impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
@@ -39,7 +42,43 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
             damage,
             title,
             fetcher,
+            clipboard: &NoClipboard,
         }
+    }
+
+    /// The clipboard copying and pasting go to; without it they do nothing.
+    #[must_use]
+    pub fn with_clipboard(mut self, clipboard: &'a dyn ClipboardAccess) -> Self {
+        self.clipboard = clipboard;
+        self
+    }
+
+    /// Hands the clipboard's answer to the chrome, which decides whether it
+    /// still applies. An unreadable clipboard changes nothing.
+    pub fn paste(&mut self, reply: PasteReply) {
+        match reply.outcome {
+            Ok(text) => {
+                let effects = self.ui.paste(reply.ticket, &text);
+                self.execute_ui(effects);
+            }
+            Err(error) => tracing::warn!(%error, "nothing was pasted"),
+        }
+    }
+
+    /// Removes the text only once the clipboard has taken it.
+    fn cut(&mut self, text: ClipboardText) {
+        if self.copy(text) {
+            let effects = self.ui.finish_cut();
+            self.execute_ui(effects);
+        }
+    }
+
+    fn copy(&self, text: ClipboardText) -> bool {
+        let copied = self.clipboard.copy(text);
+        if let Err(error) = &copied {
+            tracing::warn!(%error, "nothing was copied");
+        }
+        copied.is_ok()
     }
 
     /// Starts navigating to `url`; the document arrives later as a
@@ -73,6 +112,11 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
                 tracing::warn!(%error, "the address bar input was rejected");
                 self.damage.record(Damage::Chrome);
             }
+            UiEffect::RequestPaste(ticket) => self.clipboard.request_paste(ticket),
+            UiEffect::Copy(text) => {
+                self.copy(text);
+            }
+            UiEffect::Cut(text) => self.cut(text),
             UiEffect::ScrollBy { x, y } => {
                 let effects = self.browsing.scroll_by(x, y);
                 self.execute_browser(effects);
