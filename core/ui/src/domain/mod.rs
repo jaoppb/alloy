@@ -5,4 +5,5 @@ pub mod error;
 pub mod input;
 pub mod omnibox;
 pub mod render_tree;
+pub mod scrollbar;
 pub mod theme;

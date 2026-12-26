@@ -22,6 +22,7 @@ pub use application::omnibox::{
     BarLayout, OmniboxController, OmniboxPainter, compute_cursor_offset, paint_omnibox,
     paint_omnibox_with_theme,
 };
+pub use application::scrollbar::{paint_scrollbar_corner, paint_scrollbar_strip};
 pub use domain::error::UiError;
 pub use domain::input::{
     ActionName, BrowserCommand, ChordKey, ChordText, ChordWord, FocusTarget, HOLD_TICK, KeyChord,
@@ -34,4 +35,8 @@ pub use domain::omnibox::{
     TextEdit,
 };
 pub use domain::render_tree::{UiHitTarget, UiNode, UiNodeChildren, UiNodeKind, UiRenderTree};
+pub use domain::scrollbar::{
+    ARROW_STEP, AxisBar, BarAction, BarHighlight, BarSpot, ScrollbarPart, ScrollbarPress,
+    ScrollbarTheme, Scrollbars, Span,
+};
 pub use domain::theme::{self, ChromeHeight, OmniboxTheme, Theme};
