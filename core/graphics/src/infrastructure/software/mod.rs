@@ -397,11 +397,7 @@ fn paint_glyph(
     let whole = clips.leaves_whole((first_column, last_column), (first_row, last_row));
     for row in first_row..last_row {
         for column in first_column..last_column {
-            let clipped = if whole {
-                raster::FULL_COVERAGE
-            } else {
-                clips.coverage(column, row)
-            };
+            let clipped = clip_coverage(clips, whole, (column, row));
             paint_glyph_pixel(
                 frame,
                 clipped,
@@ -412,6 +408,15 @@ fn paint_glyph(
             );
         }
     }
+}
+
+/// What the clips let through of a glyph's pixel: all of it when no clip edge
+/// crosses the glyph.
+fn clip_coverage(clips: &ClipStack, whole: bool, (column, row): (u32, u32)) -> u32 {
+    if whole {
+        return raster::FULL_COVERAGE;
+    }
+    clips.coverage(column, row)
 }
 
 /// Blends one destination pixel against the bitmap cell it maps to, if any of
