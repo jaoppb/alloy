@@ -444,3 +444,22 @@ fn control_keys_backspace_and_arrows_operate_on_focused_omnibox() {
     pump(&mut system, &mut presenter, &mut app);
     assert_eq!(app.ui.omnibox().text(), "coa");
 }
+
+/// A page that finishes loading while an address is being typed keeps it (#480).
+#[test]
+fn a_late_load_does_not_overwrite_the_address_being_typed() {
+    let (mut system, mut presenter, mut app) = loaded_window();
+    pump(&mut system, &mut presenter, &mut app);
+    ctrl_l(&mut system);
+    type_text(&mut system, "abc");
+    pump(&mut system, &mut presenter, &mut app);
+
+    load(&mut app, "<p>late</p>", "http://example.com/late");
+    pump(&mut system, &mut presenter, &mut app);
+
+    assert!(app.ui.omnibox().is_focused());
+    assert_eq!(app.ui.omnibox().text(), "abc");
+    press_named(&mut system, LogicalKey::Escape, KeyCode::UNIDENTIFIED);
+    pump(&mut system, &mut presenter, &mut app);
+    assert_eq!(app.ui.omnibox().text(), "http://example.com/late");
+}

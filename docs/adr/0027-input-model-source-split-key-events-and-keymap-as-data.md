@@ -178,3 +178,8 @@ The same version bump adds `WindowSystem::set_title(WindowTitle)` and `WindowSys
 - `docs/architecture/window-system-port-contract.md` §4, `docs/requirements/PRD-010-window-system-and-presenter-port.md`
   §6
 - `ADR-0003`, `ADR-0004`, `ADR-0011`, `ADR-0019`, epic #110, issues #112, #113, #117
+
+## Amendment — 2026-12-26: a held Enter submits once (#480)
+
+Among the named editing keys, `Enter` is produced by the press only, never by an auto-repeat: it submits, and a rejected
+address keeps the focus (#193), so each repeat would submit it again.

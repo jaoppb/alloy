@@ -41,8 +41,8 @@ impl InputRouter {
     /// exactly Ctrl+Alt + text inserts (the left Ctrl+Alt Windows accepts as
     /// `AltGr`); (4) Ctrl, Super or Alt without `AltGr` drops the press;
     /// (5) otherwise a named editing key edits and text inserts. Shift never
-    /// blocks. A release never produces input, and a held binding fires once
-    /// unless its command repeats.
+    /// blocks. A release never produces input; a held binding fires once unless
+    /// its command repeats, and a held Enter submits once (#480).
     #[must_use]
     pub fn route_key(&self, event: &KeyEvent, focus: FocusTarget) -> Option<UiInput> {
         if event.state().is_released() {
@@ -79,8 +79,9 @@ impl InputRouter {
     fn edit_or_typed(&self, event: &KeyEvent) -> Option<UiInput> {
         let modifiers = event.modifiers();
         if let Some(edit) = EditKey::from_logical(event.logical()) {
-            return self
-                .permits(modifiers, AltMeaning::Command)
+            // A submit is an action, not an edit: an auto-repeat does not repeat it.
+            let repeated_submit = edit == EditKey::Enter && !event.state().is_pressed();
+            return (!repeated_submit && self.permits(modifiers, AltMeaning::Command))
                 .then_some(UiInput::Edit(edit));
         }
         let text = event.text().cloned().map(UiInput::Insert);

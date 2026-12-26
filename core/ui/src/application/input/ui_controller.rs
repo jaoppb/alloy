@@ -52,6 +52,11 @@ impl UiController {
         self.omnibox.reset_to_url(url);
     }
 
+    /// A page finished loading `url`; an address being typed survives it.
+    pub fn show_loaded_url(&mut self, url: &Url) {
+        self.omnibox.show_loaded_url(url);
+    }
+
     /// Replaces the key bindings (init or reload).
     pub fn set_keymap(&mut self, keymap: Keymap) {
         self.router.set_keymap(keymap);

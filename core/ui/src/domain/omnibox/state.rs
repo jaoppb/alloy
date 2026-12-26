@@ -193,6 +193,30 @@ impl OmniboxState {
         self.blur();
     }
 
+    /// Takes the URL of a page that finished loading (#480). A focused bar
+    /// whose text was changed is left as the user has it, so that only Escape
+    /// shows `url`; an untouched focused bar shows it, still selected; an
+    /// unfocused bar resets to it.
+    pub fn show_loaded_url(&mut self, url: &Url) {
+        if !self.is_focused {
+            self.reset_to_url(url);
+            return;
+        }
+        let edited = self.is_edited();
+        self.active_url = Some(url.clone());
+        if edited {
+            return;
+        }
+        self.buffer.set_text(&url.to_text());
+        self.select_all();
+    }
+
+    /// Whether the text differs from the active URL's.
+    fn is_edited(&self) -> bool {
+        let shown = self.active_url.as_ref().map(Url::to_text);
+        self.buffer.text() != shown.unwrap_or_default()
+    }
+
     /// Revert any in-progress edits to the active page URL and clear focus.
     pub fn cancel_editing(&mut self) {
         if let Some(active_url) = self.active_url.as_ref() {

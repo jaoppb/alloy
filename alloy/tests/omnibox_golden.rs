@@ -430,6 +430,11 @@ fn rejected_omnibox_renders_the_error_ring_to_its_golden_reference() {
         "got {ring:?}"
     );
 
+    let marked = list.iter().any(|command| {
+        matches!(command, DisplayCommand::DrawText { color, .. } if *color == INVALID_BORDER_COLOR)
+    });
+    assert!(marked, "a second cue besides the colour of the ring");
+
     let frame = rasterize_omnibox(&state, 640, provider).expect("render invalid");
     assert_matches_golden(&frame, &golden_path("omnibox_invalid.png"));
 }

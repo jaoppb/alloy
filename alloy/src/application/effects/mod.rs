@@ -98,8 +98,11 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
     fn execute_browser(&mut self, effects: Effects) {
         for effect in effects {
             match effect {
+                BrowserEffect::DocumentLoaded(_, url) => {
+                    self.ui.show_loaded_url(&url);
+                    self.damage.record(Damage::Chrome);
+                }
                 BrowserEffect::NavigationStarted(_, url)
-                | BrowserEffect::DocumentLoaded(_, url)
                 | BrowserEffect::AddressChanged(_, url) => {
                     self.ui.reset_to_url(&url);
                     self.damage.record(Damage::Chrome);

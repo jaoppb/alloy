@@ -18,6 +18,9 @@ use crate::domain::theme::{ChromeHeight, OmniboxTheme};
 /// page painter uses the same id (`DEFAULT_FONT`), pinned equal by a test there.
 pub const CHROME_FONT: FontId = FontId::new(1);
 
+/// What marks a rejected address besides the colour of its ring.
+const REJECTED_MARK: &str = "!";
+
 /// Declarative painter for the browser omnibox navigation chrome.
 pub struct OmniboxPainter<'a, F: FontProvider> {
     font_provider: &'a F,
@@ -160,7 +163,53 @@ impl<'a, F: FontProvider> OmniboxPainter<'a, F> {
         let baseline_y = calculate_baseline_y(bounds, metrics);
         let start_x = bounds.min_x().saturating_add(self.theme.text_padding_x());
         self.paint_text(state, start_x, baseline_y, builder)?;
-        self.paint_caret_if_focused(state, start_x, baseline_y, metrics, builder)
+        self.paint_caret_if_focused(state, start_x, baseline_y, metrics, builder)?;
+        self.paint_rejected_mark(state, bounds, baseline_y, builder)
+    }
+
+    /// The cue of a rejected address that does not rely on colour (WCAG 1.4.1):
+    /// a `!` at the right end of the box, on a patch that hides any text there.
+    fn paint_rejected_mark(
+        &self,
+        state: &OmniboxState,
+        bounds: Rect,
+        baseline_y: Au,
+        builder: &mut DisplayListBuilder,
+    ) -> Result<(), GraphicsError> {
+        if !state.is_invalid() {
+            return Ok(());
+        }
+        let Some(patch) = self.rejected_patch(bounds)? else {
+            return Ok(());
+        };
+        // Rounded like the inside of the box, so it leaves the ring's corners.
+        builder.draw_rounded_rect(
+            rect_to_px_rect(patch),
+            self.theme.input_background_color(),
+            self.theme.focus_inner_radius(),
+        )?;
+        let pen_x = patch.min_x().saturating_add(self.theme.text_padding_x());
+        let run = self.build_glyph_run(REJECTED_MARK, pen_x, baseline_y)?;
+        if run.is_empty() {
+            return Ok(());
+        }
+        builder.draw_text(run, self.theme.invalid_border_color(), self.font)
+    }
+
+    /// The part of the box, inside its ring, that the mark takes; `None` when
+    /// the box is too narrow for it.
+    fn rejected_patch(&self, bounds: Rect) -> Result<Option<Rect>, GraphicsError> {
+        let Some(inner) = inset_rect(bounds, self.theme.focus_border_width()) else {
+            return Ok(None);
+        };
+        let advance = accumulate_text_advance(REJECTED_MARK, self.font, self.font_provider)?;
+        let padding = self.theme.text_padding_x();
+        let width = advance.saturating_add(padding).saturating_add(padding);
+        if width > inner.size().width() {
+            return Ok(None);
+        }
+        let origin = Point::new(inner.max_x().saturating_sub(width), inner.min_y());
+        Ok(Size::new(width, inner.size().height()).map(|size| Rect::new(origin, size)))
     }
 
     fn paint_text(

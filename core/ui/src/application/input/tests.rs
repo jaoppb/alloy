@@ -215,6 +215,25 @@ fn a_held_focus_chord_fires_once_but_a_held_edit_key_repeats() {
 }
 
 #[test]
+fn a_held_enter_submits_on_the_press_only() {
+    let enter = |state| {
+        key(
+            LogicalKey::Enter,
+            KeyCode::ENTER,
+            None,
+            Modifiers::NONE,
+            state,
+        )
+    };
+
+    assert_eq!(
+        route(&enter(KeyState::Pressed)),
+        Some(UiInput::Edit(EditKey::Enter))
+    );
+    assert_eq!(route(&enter(KeyState::Repeated)), None);
+}
+
+#[test]
 fn named_editing_keys_edit_unless_a_command_modifier_is_held() {
     let backspace = |modifiers| {
         key(
