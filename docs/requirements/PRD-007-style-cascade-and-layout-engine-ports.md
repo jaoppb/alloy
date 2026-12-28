@@ -512,5 +512,5 @@ Additive to the types, **not additive** in behaviour.
 - A block container with `text-overflow: ellipsis` and a used `overflow-x` other than `visible` loses grapheme clusters
   and atomic inlines from the end of each line that passes its content edge. A consumer may now find a text fragment
   (`…`, or `...`) owned by that container, beside its box fragment.
-- Every node in the removed part keeps a fragment of zero size where it was; a removed text node's holds empty text. A
-  consumer must not read a zero-size box as content.
+- Every element in the removed part, and every text node in it outside a removed atomic inline, keeps a fragment of zero
+  size where it was; a removed text node's holds empty text. A consumer must not read a zero-size box as content.

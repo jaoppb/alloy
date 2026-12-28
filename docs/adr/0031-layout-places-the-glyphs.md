@@ -70,6 +70,7 @@ The ellipsis is layout's too: a line too wide for a block container that asks fo
 so paint draws the `…` as any other text. Cutting at that point changes no line's height and no intrinsic width.
 
 - Removed pieces become marks at the place they were, and a removed atomic inline's boxes become empty ones there, so
-  every removed node keeps a position for section links while painting and link areas see nothing.
+  every removed element, and every text node outside a removed atomic inline, keeps a position for section links while
+  painting and link areas see nothing.
 - The ellipsis is a text fragment owned by the block container, so its font, colour and decorations are the container's.
 - A cut piece is cut from the shaped word it shares with its neighbours, at a cluster edge: nothing is measured again.
