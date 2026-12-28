@@ -33,7 +33,8 @@ reporters for a version they could not name (#324).
    can go out of date, and CI runs it for all four targets so a problem shows on the pull request that brings it. A
    crate with no SPDX licence, an unknown one or no text fails the run, before the tag exists. Where a licence offers
    several, the first of MIT, Apache-2.0, ISC, BSD, Zlib and the rest whose text the crate ships is the one relied on.
-   Texts for crates that publish none are committed in `ci/licenses/`.
+   Texts for crates that publish none are committed in `ci/licenses/`. The LGPL protocol file and the `objc2` note are
+   [ADR-0038](0038-the-lgpl-blur-protocol-and-the-objc2-note-in-released-binaries.md).
 8. **`cargo-about` was not used**: for a crate that ships no licence text it substitutes the generic SPDX text (and
    looks for one online) instead of failing.
 
