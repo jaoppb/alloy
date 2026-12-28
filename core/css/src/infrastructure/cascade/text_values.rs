@@ -7,86 +7,15 @@
 
 use crate::domain::color::ColorOrCurrent;
 use crate::domain::computed::text_advance::{
-    FontStyle, FontWeight, LetterSpacing, LineHeight, LineHeightFactor, LineHeightPercentage,
-    OverflowWrap, TextAdvanceStyle, TextDecoration, TextDecorationLine, TextDecorationStyle,
-    TextOverflow, TextTransform, WordBreak, WordSpacing,
+    FontWeight, LetterSpacing, OverflowWrap, TextAdvanceStyle, TextDecoration, TextDecorationLine,
+    TextDecorationStyle, TextOverflow, TextTransform, WordBreak, WordSpacing,
 };
-use crate::domain::length::Length;
 use crate::infrastructure::cascade::visual_values::parse_border_color;
 use crate::infrastructure::parser::token::Token;
 use crate::infrastructure::parser::values::{component_values, parse_length};
-
-/// Parses `font-weight` keywords and numeric weights.
-#[must_use]
-pub fn parse_font_weight(tokens: &[Token]) -> Option<FontWeight> {
-    match tokens {
-        [Token::Ident(name)] => match name.to_ascii_lowercase().as_str() {
-            "normal" => Some(FontWeight::NORMAL),
-            "bold" => Some(FontWeight::BOLD),
-            _ => None,
-        },
-        [Token::Number(value, _)] => integer_weight(*value).and_then(FontWeight::new),
-        _ => None,
-    }
-}
-
-fn integer_weight(value: f32) -> Option<u16> {
-    format!("{value}").parse::<u16>().ok()
-}
-
-/// Parses `font-weight`, resolving `bolder` / `lighter` against `parent_weight`.
-///
-/// `parent_weight` is the **parent's** computed weight (CSS Fonts 4 §2.2),
-/// never the element's own in-progress one, which a lower-precedence rule such
-/// as the UA's `h1 { font-weight: bold }` may already have raised.
-#[must_use]
-pub fn parse_font_weight_with_parent(
-    tokens: &[Token],
-    parent_weight: FontWeight,
-) -> Option<FontWeight> {
-    let [Token::Ident(name)] = tokens else {
-        return parse_font_weight(tokens);
-    };
-    match name.to_ascii_lowercase().as_str() {
-        "bolder" => Some(parent_weight.bolder()),
-        "lighter" => Some(parent_weight.lighter()),
-        _ => parse_font_weight(tokens),
-    }
-}
-
-/// Parses `font-style`: `normal`, `italic`, `oblique`.
-#[must_use]
-pub fn parse_font_style(tokens: &[Token]) -> Option<FontStyle> {
-    match tokens {
-        [Token::Ident(name)] => match name.to_ascii_lowercase().as_str() {
-            "normal" => Some(FontStyle::Normal),
-            "italic" => Some(FontStyle::Italic),
-            "oblique" => Some(FontStyle::Oblique),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// Parses `line-height`: `normal`, `<length>`, `<number>`, `<percentage>`.
-#[must_use]
-pub fn parse_line_height(tokens: &[Token]) -> Option<LineHeight> {
-    match tokens {
-        [Token::Ident(name)] if name.eq_ignore_ascii_case("normal") => Some(LineHeight::Normal),
-        [Token::Number(value, _)] if *value >= 0.0 => {
-            if *value == 0.0 {
-                return Some(LineHeight::Length(Length::ZERO));
-            }
-            Some(LineHeight::Number(LineHeightFactor::new(*value)))
-        }
-        [Token::Percentage(value)] if *value >= 0.0 => {
-            Some(LineHeight::Percentage(LineHeightPercentage::new(*value)))
-        }
-        _ => parse_length(tokens)
-            .filter(|length| length.magnitude() >= 0.0)
-            .map(LineHeight::Length),
-    }
-}
+pub use crate::infrastructure::parser::values::{
+    parse_font_style, parse_font_weight, parse_font_weight_with_parent, parse_line_height,
+};
 
 /// Parses `letter-spacing`: `normal` or `<length>`.
 #[must_use]

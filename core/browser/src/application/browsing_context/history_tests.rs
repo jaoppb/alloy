@@ -249,10 +249,14 @@ fn returning_to_the_entry_shown_cancels_the_load() {
     let forward = context.go_forward();
     land(&mut context, &back);
 
-    assert_eq!(
-        forward.as_slice(),
-        [BrowserEffect::AddressChanged(context.id(), page("b"))]
-    );
+    let [
+        BrowserEffect::FetchesSuperseded(_),
+        BrowserEffect::AddressChanged(_, address),
+    ] = forward.as_slice()
+    else {
+        panic!("{forward:?}");
+    };
+    assert_eq!(address, &page("b"));
     assert_eq!(entries(&context), (pages(&["a", "b"]), Some(1)));
 }
 

@@ -86,21 +86,27 @@ impl<D> BrowsingContext<D> {
 
     /// Gives up the navigation in flight; the document shown is current again.
     ///
-    /// What that page still awaited is asked for again: the answers that came
-    /// meanwhile were dropped, and the queued fetches discarded.
+    /// Its queued fetches are dropped, and what the page shown still awaited is
+    /// asked for again: the answers that came meanwhile were dropped, and the
+    /// queued fetches discarded.
     pub(super) fn abandon_pending(&mut self) -> Effects {
         self.requested = None;
-        let outstanding = self
-            .pending
-            .take()
-            .and_then(|_| self.document.as_ref().map(Document::outstanding));
         self.navigations.resume(self.installed);
-        let Some(outstanding) = outstanding.filter(|found| found.iter().next().is_some()) else {
+        if self.pending.take().is_none() {
             return Effects::none();
-        };
-        self.navigations.supersede();
-        self.installed = self.navigations.latest();
-        fetches_for(outstanding, self.installed)
+        }
+        let outstanding = self
+            .document
+            .as_ref()
+            .map(Document::outstanding)
+            .unwrap_or_default();
+        if outstanding.iter().next().is_some() {
+            self.navigations.supersede();
+            self.installed = self.navigations.latest();
+        }
+        let mut effects = Effects::from_iter([BrowserEffect::FetchesSuperseded(self.installed)]);
+        effects.extend(fetches_for(outstanding, self.installed));
+        effects
     }
 
     /// Writes down where the page being left is scrolled to. A generated page

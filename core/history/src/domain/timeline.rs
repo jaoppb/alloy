@@ -46,6 +46,10 @@ impl<T, const LIMIT: usize> Timeline<T, LIMIT> {
         self.entries.get(index)
     }
 
+    pub fn entry_mut(&mut self, index: usize) -> Option<&mut T> {
+        self.entries.get_mut(index)
+    }
+
     /// Whether the entry shown is the last one.
     #[must_use]
     pub fn is_at_newest(&self) -> bool {

@@ -5,12 +5,10 @@ use crate::domain::computed::font::FontFamilyList;
 use crate::domain::computed::text_advance::{FontStyle, FontWeight, LineHeight};
 use crate::domain::length::Length;
 use crate::domain::system_font::SystemFont;
-use crate::infrastructure::cascade::text_values::{
-    parse_font_style, parse_font_weight_with_parent, parse_line_height,
-};
 use crate::infrastructure::parser::token::Token;
 use crate::infrastructure::parser::values::{
-    length_from_token, parse_font_family, parse_length, split_top_level_commas,
+    length_from_token, parse_font_family, parse_font_style, parse_font_weight_with_parent,
+    parse_length, parse_line_height, split_top_level_commas,
 };
 
 /// How many of style, variant, weight and width may precede the size.
