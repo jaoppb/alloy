@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use alloy::infrastructure::{SleepPause, ThreadFetchExecutor};
+use alloy::infrastructure::{SessionClock, SleepPause, ThreadFetchExecutor};
 use alloy::{BrowserApp, BrowserServices, initial_window_attributes, software_compositor};
 use graphics::SyntheticFontProvider;
 use network::{
@@ -80,7 +80,13 @@ impl Browser {
         };
         let (executor, inbox) = ThreadFetchExecutor::connected(transport, AllowAllPolicy::new());
         let fonts = Arc::new(SyntheticFontProvider::new());
-        let services = BrowserServices::new(Arc::clone(&fonts), executor, inbox, SleepPause);
+        let services = BrowserServices::new(
+            Arc::clone(&fonts),
+            executor,
+            inbox,
+            SleepPause,
+            Box::new(SessionClock::default()),
+        );
         let bindings = [
             KeymapBinding::new("alt+left", "go_back"),
             KeymapBinding::new("alt+right", "go_forward"),

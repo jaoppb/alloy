@@ -1,13 +1,15 @@
 //! The collaborators one browser session runs on.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use browser::{FetchRequest, FetchResult, NavigationId};
 
+use crate::application::clock::Clock;
 use crate::application::fetch_channel::FetchInbox;
 use crate::application::ports::{FetchExecutor, IdlePause};
 
-/// Font, fetching and pacing collaborators of one browser session.
+/// Font, fetching, pacing and time collaborators of one browser session.
 ///
 /// Bundled so the event loop stays statically dispatched (`F`, `X` and `W` are
 /// monomorphised — no `dyn`) without every function repeating the arguments.
@@ -20,24 +22,40 @@ pub struct BrowserServices<F, X, W> {
     fetch_executor: X,
     fetch_inbox: FetchInbox,
     idle_pause: W,
+    /// Boxed: tests swap it on a built session, and it is read on input only.
+    clock: Box<dyn Clock>,
 }
 
 impl<F, X, W> BrowserServices<F, X, W> {
     /// Services over `font_provider`, the `fetch_executor` whose results
-    /// arrive in `fetch_inbox`, and the `idle_pause` an idle loop waits with.
+    /// arrive in `fetch_inbox`, the `idle_pause` an idle loop waits with and
+    /// the `clock` the session's time is read from.
     #[must_use]
     pub const fn new(
         font_provider: Arc<F>,
         fetch_executor: X,
         fetch_inbox: FetchInbox,
         idle_pause: W,
+        clock: Box<dyn Clock>,
     ) -> Self {
         Self {
             font_provider,
             fetch_executor,
             fetch_inbox,
             idle_pause,
+            clock,
         }
+    }
+
+    /// Takes the time from `clock` from now on.
+    pub fn set_clock(&mut self, clock: Box<dyn Clock>) {
+        self.clock = clock;
+    }
+
+    /// Time since the session began.
+    #[must_use]
+    pub fn now(&self) -> Duration {
+        self.clock.elapsed()
     }
 
     /// The font used for layout measurement and painting.

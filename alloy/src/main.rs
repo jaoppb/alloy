@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use alloy::error::AlloyError;
 use alloy::infrastructure::{
-    DefaultKeymapSource, SleepPause, ThreadClipboard, ThreadFetchExecutor,
+    DefaultKeymapSource, SessionClock, SleepPause, ThreadClipboard, ThreadFetchExecutor,
 };
 use alloy::logging;
 use alloy::{
@@ -123,7 +123,13 @@ fn run_browse_command(raw_url: &str) -> Result<(), AlloyError> {
     let compositor = software_compositor(&font_provider);
     let (fetch_executor, fetch_inbox) =
         ThreadFetchExecutor::connected(RealHttpTransport::new()?, AllowAllPolicy::new());
-    let services = BrowserServices::new(font_provider, fetch_executor, fetch_inbox, SleepPause);
+    let services = BrowserServices::new(
+        font_provider,
+        fetch_executor,
+        fetch_inbox,
+        SleepPause,
+        Box::new(SessionClock::default()),
+    );
 
     let mut system = WinitSystem::new()?;
     let attributes = initial_window_attributes()?;

@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use alloy::application::FetchExecutor;
-use alloy::infrastructure::{PngImageDecoder, SleepPause, ThreadFetchExecutor};
+use alloy::infrastructure::{PngImageDecoder, SessionClock, SleepPause, ThreadFetchExecutor};
 use alloy::{BrowserApp, BrowserServices, Compositor, software_compositor};
 use browser::{FetchRequest, NavigationId};
 use graphics::{SoftwareCpuBackend, SyntheticFontProvider};
@@ -38,7 +38,13 @@ fn services(
 > {
     let (fetch_executor, fetch_inbox) =
         ThreadFetchExecutor::connected(transport, AllowAllPolicy::new());
-    BrowserServices::new(font_provider(), fetch_executor, fetch_inbox, SleepPause)
+    BrowserServices::new(
+        font_provider(),
+        fetch_executor,
+        fetch_inbox,
+        SleepPause,
+        Box::new(SessionClock::default()),
+    )
 }
 
 fn font_provider() -> Arc<SyntheticFontProvider> {
@@ -177,7 +183,13 @@ fn reload_fetches_the_page_a_second_time() {
         inner,
         requested: Arc::clone(&requested),
     };
-    let services = BrowserServices::new(font_provider(), executor, fetch_inbox, SleepPause);
+    let services = BrowserServices::new(
+        font_provider(),
+        executor,
+        fetch_inbox,
+        SleepPause,
+        Box::new(SessionClock::default()),
+    );
     let page_ready = Rc::new(Cell::new(false));
     let mut system = ReloadWhenReadyWindowSystem {
         inner: HeadlessWindowSystem::new(),
@@ -356,7 +368,13 @@ fn unquoted_addresses_request_the_full_urls() {
         inner,
         requested: Arc::clone(&requested),
     };
-    let services = BrowserServices::new(font_provider(), executor, fetch_inbox, SleepPause);
+    let services = BrowserServices::new(
+        font_provider(),
+        executor,
+        fetch_inbox,
+        SleepPause,
+        Box::new(SessionClock::default()),
+    );
     let page_ready = Rc::new(Cell::new(false));
     let mut system = ClickWhenReadyWindowSystem::new(link_position(), Rc::clone(&page_ready));
     let mut presenter = RecordingPresenter::new();

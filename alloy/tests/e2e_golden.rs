@@ -23,7 +23,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use alloy::infrastructure::{SleepPause, ThreadFetchExecutor};
+use alloy::infrastructure::{SessionClock, SleepPause, ThreadFetchExecutor};
 use alloy::{BrowserApp, BrowserServices, software_compositor};
 use graphics::golden::assert_matches_golden;
 use graphics::{Color, Framebuffer, SurfaceSize as GraphicsSurfaceSize, SyntheticFontProvider};
@@ -112,7 +112,13 @@ fn navigated_page_with_stylesheet_and_image_matches_golden_reference() {
     let compositor = software_compositor(&font_provider);
     let (fetch_executor, fetch_inbox) =
         ThreadFetchExecutor::connected(mock_transport(&base), AllowAllPolicy::new());
-    let services = BrowserServices::new(font_provider, fetch_executor, fetch_inbox, SleepPause);
+    let services = BrowserServices::new(
+        font_provider,
+        fetch_executor,
+        fetch_inbox,
+        SleepPause,
+        Box::new(SessionClock::default()),
+    );
 
     // A small viewport keeps the committed golden PNG small — this test
     // proves the pipeline wiring, not a real page's dimensions.
