@@ -40,4 +40,5 @@ pub use domain::{
     Retention, Return,
 };
 pub use domain::{ImageState, image_id_of};
+pub use domain::{SAVED_BYTES_LIMIT, SAVED_HISTORIES_LIMIT, SavedHistories, SavedHistoryError};
 pub use infrastructure::MarkupDiscoverer;

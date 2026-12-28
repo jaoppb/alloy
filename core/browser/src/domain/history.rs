@@ -16,6 +16,16 @@ pub const HISTORY_LIMIT: usize = 50;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DocumentKey(u64);
 
+impl DocumentKey {
+    pub(crate) const fn number(self) -> u64 {
+        self.0
+    }
+
+    pub(crate) const fn from_number(number: u64) -> Self {
+        Self(number)
+    }
+}
+
 /// One page of the history. A kept page lives in the page cache under its
 /// document key (#500), and the address, title and offset are what a saved
 /// history (#501) holds.
@@ -39,6 +49,12 @@ impl HistoryEntry {
             offset: None,
             document,
         }
+    }
+
+    /// The same entry, left at `offset`.
+    pub(crate) const fn scrolled_to(mut self, offset: Option<ScrollOffset>) -> Self {
+        self.offset = offset;
+        self
     }
 
     #[must_use]
@@ -88,6 +104,23 @@ pub struct SessionHistory {
 }
 
 impl SessionHistory {
+    /// A history read back: `entries` oldest first, `current` the one shown.
+    /// `None` for more entries than are kept, or no entry at `current` (an
+    /// empty history has `current` 0).
+    pub(crate) fn restored(entries: Vec<HistoryEntry>, current: usize) -> Option<Self> {
+        let shown = current < entries.len() || (entries.is_empty() && current == 0);
+        if !shown || entries.len() > HISTORY_LIMIT {
+            return None;
+        }
+        let mut history = Self::default();
+        for entry in entries {
+            history.documents = history.documents.max(entry.document.number());
+            history.entries.push(entry);
+        }
+        history.entries.move_to(current);
+        Some(history)
+    }
+
     /// The entries, oldest first.
     #[must_use]
     pub fn entries(&self) -> impl ExactSizeIterator<Item = &HistoryEntry> {

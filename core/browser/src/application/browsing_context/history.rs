@@ -35,6 +35,29 @@ impl<D> BrowsingContext<D> {
         &self.history
     }
 
+    /// The history as it is to be saved: the entry on screen takes the offset
+    /// the page is at now.
+    #[must_use]
+    pub fn history_snapshot(&self) -> SessionHistory {
+        let mut history = self.history.clone();
+        if self.shown_url().is_none() {
+            return history;
+        }
+        if let Some(entry) = history.current_mut() {
+            entry.leave_at(self.position.kept(self.page.is_some()));
+        }
+        history
+    }
+
+    /// Takes a saved history, before any page was asked for; a context that
+    /// has been anywhere keeps its own. [`Self::reload`] then loads the entry
+    /// that was shown.
+    pub fn restore_history(&mut self, history: SessionHistory) {
+        if self.history.current_index().is_none() && self.pending.is_none() {
+            self.history = history;
+        }
+    }
+
     /// Goes to the entry before the one shown, or before the one still
     /// loading. Does nothing when there is none.
     pub fn go_back(&mut self) -> Effects {
@@ -170,7 +193,8 @@ impl<D> BrowsingContext<D> {
         let Some(address) = self.address_of(target) else {
             return Effects::none();
         };
-        if self.history.current_index() == Some(target) {
+        // A restored entry is current before anything is on screen.
+        if self.history.current_index() == Some(target) && self.document.is_some() {
             return self.stay(address);
         }
         if self.shares_the_document(target) {
