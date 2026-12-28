@@ -95,3 +95,16 @@ fn a_textarea_and_pre_wrap_keep_their_white_space_and_wrap() {
         assert_eq!(Laid::new(body).lines(), ["a  b"], "{body}");
     }
 }
+
+#[test]
+fn justify_widens_nothing_before_the_last_tab_of_a_line() {
+    let style = "width:200px;white-space:pre-wrap;text-align:justify";
+    let laid = Laid::new(&format!(
+        "<div style='{style}'>a b\tcc d eeeeeeeeeeeee</div>"
+    ));
+    let first: Vec<i32> = glyphs(&laid).into_iter().take(5).collect();
+
+    // `b` keeps its place before the tab stop, and `d` ends the line.
+    let end = px(200) - ADVANCE;
+    assert_eq!(first, [0, 2 * ADVANCE, 8 * ADVANCE, 9 * ADVANCE, end]);
+}

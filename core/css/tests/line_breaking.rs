@@ -222,19 +222,6 @@ fn a_run_that_starts_with_an_element_breaks_by_the_common_ancestors_rules() {
 }
 
 #[test]
-fn units_of_no_width_ending_in_soft_hyphens_are_laid_out_in_linear_time() {
-    // The word spacing cancels each no-break space, so every unit stays on the
-    // line and each could look through all the ones after it.
-    let text = "\u{a0}\u{ad}".repeat(16_000);
-    let body = format!("<div style='width:1px;word-spacing:-9.59375px'>{text}</div>");
-
-    let started = Instant::now();
-    Laid::new(&body);
-
-    assert!(started.elapsed() < Duration::from_secs(5));
-}
-
-#[test]
 fn a_soft_hyphen_before_or_after_a_tag_still_shows_its_hyphen() {
     for text in [
         "aaaa\u{ad}<b>bbbb</b>",
@@ -265,4 +252,36 @@ fn line_widths(text: &str) -> Vec<i32> {
         *lines.entry(found.content().min_y().raw()).or_insert(0) += width;
     }
     lines.into_values().collect()
+}
+
+#[test]
+fn a_hyphenated_word_stays_whole_when_the_rest_of_it_is_narrower_than_the_hyphen() {
+    // "x aaaa" and the narrowed "b" are 62px; "x aaaa-" would be 67px.
+    let lines = wrapped(
+        "64px",
+        "",
+        "x aaaa\u{ad}<span style='letter-spacing:-5px'>b</span>",
+    );
+
+    assert_eq!(lines, ["x aaaa\u{ad}b"]);
+}
+
+#[test]
+fn keep_all_still_takes_the_breaks_of_overflow_wrap() {
+    let lines = wrapped(NARROW, "word-break:keep-all;overflow-wrap:anywhere", "中文");
+
+    assert_eq!(lines, ["中", "文"]);
+}
+
+#[test]
+fn units_of_no_width_ending_in_soft_hyphens_are_laid_out_in_linear_time() {
+    // The word spacing cancels each no-break space, so every unit stays on the
+    // line and each could look through all the ones after it.
+    let text = "\u{a0}\u{ad}".repeat(16_000);
+    let body = format!("<div style='width:1px;word-spacing:-9.59375px'>{text}</div>");
+
+    let started = Instant::now();
+    Laid::new(&body);
+
+    assert!(started.elapsed() < Duration::from_secs(5));
 }
