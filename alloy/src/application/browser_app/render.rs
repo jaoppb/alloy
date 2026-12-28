@@ -33,6 +33,8 @@ where
     /// [`Compositor::render`](crate::Compositor::render)), and a failed present
     /// by [`Self::repaint`].
     pub fn render<R: Presenter>(&mut self, presenter: &mut R) -> Presented {
+        // Every change of the history damages something, so this sees them all.
+        self.history_saving.keep_changes(&self.browsing);
         let damage = self.damage.take();
         if damage.needs_chrome() {
             self.reveal_caret();

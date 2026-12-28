@@ -1,7 +1,8 @@
 //! Alloy CLI — entry point.
 //!
 //! Features:
-//! - `alloy` with no arguments prints help and exits cleanly (code 0).
+//! - `alloy` with no arguments opens the page saved by the last session (#501),
+//!   or prints help and exits cleanly (code 0) when there is none.
 //! - `alloy --script <path>` compiles the file with [`RhaiEngine`], runs it
 //!   under the execution-limit sandbox with a bound DOM tree (`DOM_READ | DOM_MUTATE`),
 //!   logs any non-unit return value via [`tracing`], and prints serialized HTML.
@@ -23,13 +24,14 @@ use std::sync::Arc;
 
 use alloy::error::AlloyError;
 use alloy::infrastructure::{
-    DefaultKeymapSource, SessionClock, SleepPause, ThreadClipboard, ThreadFetchExecutor,
+    DefaultKeymapSource, HistoryFile, SessionClock, SleepPause, ThreadClipboard,
+    ThreadFetchExecutor, ThreadHistoryWriter,
 };
 use alloy::logging;
 use alloy::{
-    BrowserApp, BrowserServices, ClipboardAccess, NoClipboard, RenderOptions,
-    default_runtime_font_provider, initial_window_attributes, render_html_with_font_provider,
-    resolve_keymap, software_compositor,
+    BrowserApp, BrowserServices, ClipboardAccess, HISTORY_VARIABLE, NoClipboard, RenderOptions,
+    Start, default_runtime_font_provider, history_wanted, initial_window_attributes,
+    render_html_with_font_provider, resolve_keymap, software_compositor,
 };
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use clipboard::{ClipboardError, open_system_clipboard};
@@ -47,7 +49,7 @@ const DEFAULT_DOM_SCRIPT: &str = include_str!("../../scripts/default_dom.rhai");
 
 /// The infinitely malleable web browser.
 #[derive(Debug, Parser)]
-#[command(name = "alloy", version, long_about = None)]
+#[command(name = "alloy", version, long_about = None, args_conflicts_with_subcommands = true)]
 struct Cli {
     /// Compile and run a Rhai muscle script, then log its result.
     #[arg(long, value_name = "PATH")]
@@ -56,6 +58,15 @@ struct Cli {
     /// Open a native window and render this page (v0.5 Phase I4).
     #[arg(value_name = "URL")]
     url: Option<String>,
+
+    /// Neither restore nor save the history in this run; `ALLOY_HISTORY=off`
+    /// does the same for every run.
+    #[arg(long)]
+    no_history: bool,
+
+    /// Delete the saved history and exit.
+    #[arg(long, conflicts_with_all = ["url", "script", "no_history"])]
+    clear_history: bool,
 
     #[command(subcommand)]
     command: Option<Commands>,
@@ -104,21 +115,45 @@ fn run(cli: &Cli) -> Result<(), AlloyError> {
     if let Some(Commands::Render(args)) = &cli.command {
         return run_render_command(args);
     }
-    if let Some(raw_url) = cli.url.as_deref() {
-        return run_browse_command(raw_url);
-    }
-    let Some(path) = cli.script.as_deref() else {
-        let _ = Cli::command().print_help();
+    if cli.clear_history {
+        HistoryFile::open(HostPlatform::new())?.clear()?;
+        tracing::info!("the saved history was deleted");
         return Ok(());
-    };
-    run_script(path)
+    }
+    if let (None, Some(path)) = (cli.url.as_deref(), cli.script.as_deref()) {
+        return run_script(path);
+    }
+    let address = cli.url.as_deref().map(Url::parse).transpose()?;
+    run_browse_command(address, cli.no_history)
 }
 
-/// `alloy <url>`: a real window, real network I/O, `AllowAllPolicy` (the
+/// The saved history, unless it is off, held by another process or unusable.
+fn open_history(no_history: bool) -> Option<HistoryFile<HostPlatform>> {
+    let setting = std::env::var_os(HISTORY_VARIABLE);
+    if !history_wanted(no_history, setting.as_deref()) {
+        return None;
+    }
+    match HistoryFile::open(HostPlatform::new()) {
+        Ok(file) => Some(file),
+        Err(error) => {
+            tracing::warn!(%error, "the history is neither restored nor saved in this run");
+            None
+        }
+    }
+}
+
+/// `alloy [url]`: a real window, real network I/O, `AllowAllPolicy` (the
 /// scriptable `RequestPolicy` of v0.5 Phase M is a `rhai-bindings` concern,
 /// not this binary's default). Runs until the window closes.
-fn run_browse_command(raw_url: &str) -> Result<(), AlloyError> {
-    let url = Url::parse(raw_url)?;
+fn run_browse_command(address: Option<Url>, no_history: bool) -> Result<(), AlloyError> {
+    let history = open_history(no_history);
+    let saved = history.as_ref().map(HistoryFile::shown).unwrap_or_default();
+    let crashed = history.as_ref().is_some_and(HistoryFile::crashed);
+    let start = Start::of(address, &saved, crashed);
+    if start == Start::Help {
+        let _ = Cli::command().print_help();
+        return Ok(());
+    }
     let font_provider = default_runtime_font_provider();
     let compositor = software_compositor(&font_provider);
     let (fetch_executor, fetch_inbox) =
@@ -147,7 +182,17 @@ fn run_browse_command(raw_url: &str) -> Result<(), AlloyError> {
     let keymap = resolve_keymap(&DefaultKeymapSource, HostPlatform::new().os());
     let mut app = BrowserApp::new(attributes.initial_size(), services, compositor, keymap)
         .with_clipboard(clipboard_of(&system));
-    let stats = app.run(&url, &mut system, &mut presenter)?;
+    // Last, so that a failure to open the window is not taken for a crash.
+    if let Some(file) = history {
+        match ThreadHistoryWriter::spawn(file) {
+            Ok(writer) => app = app.with_history(Box::new(writer), saved),
+            Err(error) => tracing::warn!(%error, "the history is not saved"),
+        }
+    }
+    let stats = match start {
+        Start::Address(url) => app.run(&url, &mut system, &mut presenter)?,
+        Start::Saved | Start::Help => app.resume(&mut system, &mut presenter)?,
+    };
     tracing::info!(relayouts = stats.relayouts(), "browser session ended");
     Ok(())
 }

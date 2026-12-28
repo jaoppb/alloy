@@ -36,6 +36,18 @@ pub enum AlloyError {
         source: io::Error,
     },
 
+    /// Another process holds the saved history (#501).
+    #[error("another alloy is using the saved history")]
+    HistoryInUse,
+
+    /// The environment names no directory to keep the history in.
+    #[error("no directory to keep the history in: HOME or LOCALAPPDATA is not set")]
+    NoStateDirectory,
+
+    /// The saved history could not be opened, written or deleted.
+    #[error("cannot use the saved history: {0}")]
+    History(#[from] io::Error),
+
     /// Compiling or running the script under the sandbox failed.
     #[error(transparent)]
     Engine(#[from] EngineError),

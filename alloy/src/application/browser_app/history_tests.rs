@@ -1,6 +1,11 @@
-//! Back and forward through the event loop, headless (#372).
+//! Back and forward through the event loop, headless (#372), and the history
+//! kept across restarts (#501).
 #![allow(clippy::unwrap_used)]
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use browser::{SavedHistories, SessionHistory};
 use network::Url;
 use window::{
     HeadlessWindowSystem, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers, PointerButton,
@@ -8,6 +13,7 @@ use window::{
 };
 
 use super::test_support::{FakeWeb, TestApp, app_over, load, pump};
+use crate::application::ports::HistoryKeeper;
 use crate::composition::initial_window_attributes;
 
 struct Browser {
@@ -137,4 +143,71 @@ impl crate::application::ports::KeymapSource for KeysOfLinux {
             ui::KeymapBinding::new("alt+right", "go_forward"),
         ]
     }
+}
+
+/// Records what a session asks to keep.
+#[derive(Clone, Default)]
+struct Kept {
+    changes: Rc<RefCell<Vec<SessionHistory>>>,
+    closed: Rc<RefCell<Option<SessionHistory>>>,
+}
+
+impl HistoryKeeper for Kept {
+    fn keep(&self, history: SessionHistory) {
+        self.changes.borrow_mut().push(history);
+    }
+
+    fn close(self: Box<Self>, history: SessionHistory) {
+        *self.closed.borrow_mut() = Some(history);
+    }
+}
+
+fn saved_history() -> SessionHistory {
+    let text = "alloy-history 1\nactive 0\nhistory 1\n\
+                entry 1 - -\thttp://example.com/a\t\n\
+                entry 2 - -\thttp://example.com/b\t\nend\n";
+    let saved = SavedHistories::decode(text.as_bytes()).unwrap();
+    saved.active().unwrap().clone()
+}
+
+/// A window with nothing loaded yet, that closes after `events`.
+fn window_closing() -> (HeadlessWindowSystem, RecordingPresenter) {
+    let mut system = HeadlessWindowSystem::new();
+    system
+        .create_window(&initial_window_attributes().unwrap())
+        .unwrap();
+    system.schedule(WindowEvent::CloseRequested);
+    (system, RecordingPresenter::new())
+}
+
+fn shown_address(history: &SessionHistory) -> Url {
+    history.current().unwrap().address().clone()
+}
+
+#[test]
+fn a_resumed_session_opens_the_saved_page_and_closes_with_the_history() {
+    let kept = Kept::default();
+    let mut app = app_over(web(), viewport()).with_history(Box::new(kept.clone()), saved_history());
+    let (mut system, mut presenter) = window_closing();
+
+    app.resume(&mut system, &mut presenter).unwrap();
+
+    let closed = kept.closed.borrow().clone().unwrap();
+    assert_eq!(shown_address(&closed), url("b"));
+    assert_eq!(closed.entries().len(), 2);
+}
+
+#[test]
+fn an_address_opened_over_a_saved_history_is_kept_when_it_lands() {
+    let kept = Kept::default();
+    let mut app = app_over(web(), viewport()).with_history(Box::new(kept.clone()), saved_history());
+    let (mut system, mut presenter) = window_closing();
+
+    app.navigate(url("a"));
+    pump(&mut system, &mut presenter, &mut app);
+
+    let changes = kept.changes.borrow();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(shown_address(&changes[0]), url("a"));
+    assert_eq!(changes[0].entries().len(), 3);
 }
