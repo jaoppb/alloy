@@ -206,3 +206,15 @@ fn a_soft_hyphen_counts_towards_min_content() {
 
     assert_eq!(Laid::new(body).width_of("item"), 5 * ADVANCE);
 }
+
+#[test]
+fn a_run_that_starts_with_an_element_breaks_by_the_common_ancestors_rules() {
+    // The break after the hyphen is between two elements, so their parent's
+    // `white-space` rules it, not the first element's.
+    let nowrap_first = "<span style='white-space:nowrap'>aaaa-</span><a>bbbb</a>";
+    assert_eq!(wrapped("60px", "", nowrap_first), ["aaaa-", "bbbb"]);
+
+    // One level down: `aa` and `cc` meet in the `span`, which may not break.
+    let nested = "<span><b style='word-break:break-all'>aa</b>cc</span>";
+    assert_eq!(wrapped(NARROW, "", nested), ["a", "acc"]);
+}
