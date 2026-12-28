@@ -63,6 +63,19 @@ allow = [
 	"BSL-1.0",
 ]
 confidence-threshold = 0.9
+# KDE's blur protocol, compiled into the Linux binary through `winit` (ADR-0038). Allowed for this crate only.
+exceptions = [{ crate = "wayland-protocols-plasma", allow = ["LGPL-2.1-or-later"] }]
+
+# The crate declares `MIT`, which covers its Rust code and not the protocol files it generates code from. If either
+# hash stops matching, cargo-deny ignores this entry in silence; CI and `just deny` then fail on the unused exception
+# above (`-D license-exception-not-encountered`). Read the licences again before updating a hash.
+[[licenses.clarify]]
+crate = "wayland-protocols-plasma"
+expression = "MIT AND LGPL-2.1-or-later"
+license-files = [
+	{ path = "LICENSE.txt", hash = 0xf0e39348 },
+	{ path = "plasma-wayland-protocols/src/protocols/blur.xml", hash = 0xa40519db },
+]
 
 [bans]
 multiple-versions = "deny"

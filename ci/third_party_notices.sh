@@ -83,6 +83,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir "$work/texts"
 : >"$work/crates"
 : >"$work/xml"
+: >"$work/lgpl"
 
 cd "$tree"
 cargo metadata --locked --format-version 1 >"$work/metadata.json"
@@ -150,6 +151,19 @@ while read -r name version; do
         notice=$(sed -n '/<copyright>/,/<\/copyright>/p' "$file" | sed -E 's/<\/?copyright>|<!\[CDATA\[|\]\]>//g')
         [[ -z $notice ]] || printf '\n%s %s: %s\n%s\n' "$name" "$version" "${file#"$crate"/}" "$notice"
     done >>"$work/xml"
+    # KDE's blur protocol is LGPL although its crate declares MIT, and `winit` compiles it in (ADR-0038). The
+    # statement claims nothing about what a release attaches.
+    if [[ $name == wayland-protocols-plasma ]] &&
+        grep -q 'SPDX-License-Identifier: LGPL' "$crate/plasma-wayland-protocols/src/protocols/blur.xml"; then
+        cat >"$work/lgpl" <<LGPL
+This binary uses KDE's blur protocol for Wayland, plasma-wayland-protocols src/protocols/blur.xml, as packaged in
+the crate $name $version. Code generated from that file is part of the binary. The file and its use are
+covered by the GNU Lesser General Public License, version 2.1 or later (LGPL-2.1-or-later), whatever the licence
+the crate declares for itself; the licence text and the file's copyright notice are below. Its public source is at
+https://crates.io/api/v1/crates/$name/$version/download and
+https://invent.kde.org/libraries/plasma-wayland-protocols
+LGPL
+    fi
     # ring states its holders at the top of each source file, not in its licence files.
     if [[ $name == ring ]]; then
         grep -rhE '^[ ]*(//|/\*|\*|#|;)?[ ]*Copyright ' "$crate"/{src,crypto,include,third_party} |
@@ -169,6 +183,10 @@ The binary also holds the third-party code below, under the terms that follow. T
 under the Mozilla Public License included, can be downloaded from the address listed with it. The notices of the
 Rust standard library, which is linked into the binary, are in RUST-STD-COPYRIGHT.html.
 HEADER
+    if [[ -s $work/lgpl ]]; then
+        rule "Library under the GNU Lesser General Public License"
+        cat "$work/lgpl"
+    fi
     rule "Crates ($count)"
     cat "$work/crates"
     for from in "$work"/texts/*.from; do
