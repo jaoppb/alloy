@@ -43,8 +43,17 @@ impl<C: Reversible> UndoManager<C> {
     pub fn record(&mut self, command: C) {
         if !self.absorbed(&command) {
             self.steps.push(Some(command));
+            self.forget_past_limit();
         }
         self.forget_past_budget();
+    }
+
+    /// Past the step limit the timeline drops the `None` and leaves the oldest
+    /// step first, where it cannot be undone: that entry becomes the `None`.
+    fn forget_past_limit(&mut self) {
+        if let Some(oldest) = self.steps.entry_mut(0) {
+            *oldest = None;
+        }
     }
 
     /// The entry after the `None` is the oldest step; the newest is never
@@ -212,5 +221,33 @@ mod tests {
         manager.record(Step(1));
 
         assert_eq!(undone(&mut manager), [Step(1), Step(1)]);
+    }
+
+    /// `big` first, then enough small steps to fill the step limit, and `last`.
+    fn past_the_step_limit(big: Step, last: Step) -> UndoManager<Step> {
+        let mut manager = UndoManager::default();
+        manager.record(big);
+        for small in (1..).take(UNDO_LIMIT - 1) {
+            manager.record(Step(small));
+        }
+        manager.record(last);
+        manager
+    }
+
+    #[test]
+    fn the_step_pushed_past_the_limit_holds_no_bytes() {
+        let manager = past_the_step_limit(holding(3, 0), Step(1_000));
+
+        let small: usize = (1..UNDO_LIMIT).sum();
+        assert_eq!(manager.held_bytes(), small + 1_000);
+        assert_eq!(manager.steps.entry(0), Some(&None));
+    }
+
+    #[test]
+    fn a_step_past_the_limit_counts_for_nothing_in_the_byte_budget() {
+        let mut manager = past_the_step_limit(holding(5, 0), holding(4, 1));
+
+        assert!(manager.held_bytes() <= UNDO_BYTES);
+        assert_eq!(undone(&mut manager).len(), UNDO_LIMIT);
     }
 }
