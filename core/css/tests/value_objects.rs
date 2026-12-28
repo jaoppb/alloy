@@ -291,10 +291,11 @@ fn source_span_and_stage_print_readably() {
 #[test]
 fn the_port_schema_version_and_support_registries_are_pinned() {
     assert_eq!(
-        PORT_SCHEMA_VERSION, 35,
-        "version 35 breaks lines by UAX #14 and cases text (issue #56)"
+        PORT_SCHEMA_VERSION, 36,
+        "version 36 adds the `font` shorthand and the system font port (issue #67)"
     );
-    assert_eq!(SUPPORTED_PROPERTIES.len(), 153);
+    assert_eq!(SUPPORTED_PROPERTIES.len(), 154);
+    assert!(SUPPORTED_PROPERTIES.contains(&"font"));
     assert!(SUPPORTED_PROPERTIES.contains(&"flex"));
     assert!(SUPPORTED_PROPERTIES.contains(&"flex-flow"));
     assert!(SUPPORTED_PROPERTIES.contains(&"order"));
