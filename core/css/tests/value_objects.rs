@@ -291,8 +291,8 @@ fn source_span_and_stage_print_readably() {
 #[test]
 fn the_port_schema_version_and_support_registries_are_pinned() {
     assert_eq!(
-        PORT_SCHEMA_VERSION, 35,
-        "version 35 breaks lines by UAX #14 and cases text (issue #56)"
+        PORT_SCHEMA_VERSION, 37,
+        "version 37 cuts overflowing lines with an ellipsis (issue #57)"
     );
     assert_eq!(SUPPORTED_PROPERTIES.len(), 153);
     assert!(SUPPORTED_PROPERTIES.contains(&"flex"));

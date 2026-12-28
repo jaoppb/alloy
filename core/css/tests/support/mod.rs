@@ -67,6 +67,19 @@ impl Laid {
         lines.into_iter().map(|(_, line)| line).collect()
     }
 
+    /// The first box of the element with `id`.
+    pub fn first_box(&self, id: &str) -> &LayoutBox {
+        let node = self
+            .dom
+            .nodes_in_document_order()
+            .find(|&node| self.dom.node(node).and_then(|n| n.attribute("id")) == Some(id))
+            .unwrap();
+        self.boxes
+            .boxes_in_document_order()
+            .find(|found| found.node() == node)
+            .unwrap()
+    }
+
     /// The width of the box of the element with `id`, in `Au` raw units.
     pub fn width_of(&self, id: &str) -> i32 {
         let node = self
