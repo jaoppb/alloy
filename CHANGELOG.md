@@ -28,6 +28,8 @@ and that section becomes the release notes.
 
 ### Fixed
 
+- A word split at a soft hyphen right before a tag shows the hyphen, a line that starts with a styled element wraps
+  correctly, and pages with very many soft hyphens no longer stall (#531, #538).
 - Cutting from the address bar keeps the text if the clipboard refuses it; pages with many style sheets or characters no
   font has load faster; invisible characters no longer take up space; a redirected return through back or forward no
   longer jumps to the old page's scroll position (#521, #522).
