@@ -6,6 +6,14 @@
 //! is target-independent.
 
 mod host;
+mod storage;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "private_unix.rs"]
+mod private;
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[path = "private_inherited.rs"]
+mod private;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod environment;

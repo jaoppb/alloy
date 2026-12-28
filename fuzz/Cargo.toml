@@ -14,6 +14,7 @@ network = { path = "../core/network", default-features = false }
 graphics = { path = "../core/graphics" }
 css = { path = "../core/css" }
 dom = { path = "../core/dom" }
+browser = { path = "../core/browser" }
 
 [[bin]]
 name = "inflate"
@@ -42,6 +43,12 @@ doc = false
 [[bin]]
 name = "layout"
 path = "fuzz_targets/layout.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "history_file"
+path = "fuzz_targets/history_file.rs"
 test = false
 doc = false
 

@@ -42,7 +42,7 @@ mod test_support;
 #[cfg(test)]
 mod tests;
 
-use browser::{BrowsingContext, FetchResult, MarkupDiscoverer};
+use browser::{BrowsingContext, FetchResult, MarkupDiscoverer, SessionHistory};
 use graphics::{FontProvider, RenderBackend};
 use history::UndoManager;
 use network::Url;
@@ -60,10 +60,11 @@ use crate::application::clock::Clock;
 use crate::application::compositor::{Compositor, Damage, Layout, PendingDamage, Presented};
 use crate::application::effects::EffectExecutor;
 use crate::application::event_loop;
+use crate::application::history_saving::HistorySaving;
 use crate::application::keymap::resolve_keymap;
 use crate::application::loop_stats::LoopStats;
 use crate::application::pending_title::PendingTitle;
-use crate::application::ports::{FetchExecutor, IdlePause, KeymapSource};
+use crate::application::ports::{FetchExecutor, HistoryKeeper, IdlePause, KeymapSource};
 use crate::application::wheel::Wheel;
 use crate::error::AlloyError;
 
@@ -100,6 +101,7 @@ pub struct BrowserApp<F, X, W, B> {
     /// Boxed, unlike the other collaborators: it is used on a key press, never
     /// per frame, and most sessions in tests have none.
     clipboard: Box<dyn ClipboardAccess>,
+    history_saving: HistorySaving,
 }
 
 impl<F, X, W, B> BrowserApp<F, X, W, B>
@@ -141,7 +143,17 @@ where
             button_highlight: ButtonHighlight::default(),
             ui_tree,
             clipboard: Box::new(NoClipboard),
+            history_saving: HistorySaving::default(),
         }
+    }
+
+    /// Starts from the `saved` history and hands every change of it to
+    /// `keeper`.
+    #[must_use]
+    pub fn with_history(mut self, keeper: Box<dyn HistoryKeeper>, saved: SessionHistory) -> Self {
+        self.browsing.restore_history(saved);
+        self.history_saving = HistorySaving::new(keeper, &self.browsing);
+        self
     }
 
     /// Copying and pasting go to `clipboard`; without it they do nothing.
@@ -209,7 +221,37 @@ where
         R: Presenter,
     {
         self.navigate(url.clone());
-        event_loop::run_loop(system, presenter, self, should_stop)
+        self.serve(system, presenter, should_stop)
+    }
+
+    /// [`Self::run`], opening the entry of the restored history that was shown.
+    pub fn resume<S, R>(
+        &mut self,
+        system: &mut S,
+        presenter: &mut R,
+    ) -> Result<LoopStats, AlloyError>
+    where
+        S: window::WindowSystem,
+        R: Presenter,
+    {
+        self.executor().reload();
+        self.serve(system, presenter, |_| false)
+    }
+
+    /// The loop, and the history's last save when it ends normally.
+    fn serve<S, R>(
+        &mut self,
+        system: &mut S,
+        presenter: &mut R,
+        should_stop: impl FnMut(&LoopStats) -> bool,
+    ) -> Result<LoopStats, AlloyError>
+    where
+        S: window::WindowSystem,
+        R: Presenter,
+    {
+        let stats = event_loop::run_loop(system, presenter, self, should_stop)?;
+        self.history_saving.close(&self.browsing);
+        Ok(stats)
     }
 
     /// [`Self::run_until`], stopping as soon as the first frame has been laid

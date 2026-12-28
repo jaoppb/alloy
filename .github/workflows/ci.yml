@@ -277,13 +277,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [inflate, png_decode, css_parse, html_parse, layout]
+        target: [inflate, png_decode, css_parse, html_parse, layout, history_file]
         include:
           # Without seeds and a dictionary the layout target hardly gets past the parser. The first
           # directory receives new inputs; the committed seeds are only read.
           - target: layout
             corpus: fuzz/corpus/layout fuzz/seeds/layout
             options: -dict=fuzz/dictionaries/layout.dict -len_control=0 -max_len=4096
+          - target: history_file
+            corpus: fuzz/corpus/history_file fuzz/seeds/history_file
+            options: -dict=fuzz/dictionaries/history_file.dict
     # The one RUSTFLAGS exception (#153): cargo-fuzz exports its sanitizer flags as `RUSTFLAGS`, which
     # replaces `target.*.rustflags` in .cargo/config.toml and would drop mold. Repeat the flag here;
     # cargo-fuzz appends its own to it. `ci/verify_mold.sh` below fails if it ever stops applying.

@@ -539,3 +539,76 @@ fn a_failed_reload_keeps_the_entry_and_the_offset_for_the_next_one() {
 
     assert_eq!(scrolled_to(&context), down(300));
 }
+
+/// A new context holding what `paths` left, the first of them shown.
+fn restored(paths: &[&str]) -> TestContext {
+    let mut before = visiting(paths);
+    let effects = before.go_back();
+    land(&mut before, &effects);
+    let mut after = context();
+    after.restore_history(before.history_snapshot());
+    after
+}
+
+fn addresses(context: &TestContext) -> Vec<Url> {
+    context
+        .history()
+        .entries()
+        .map(|entry| entry.address().clone())
+        .collect()
+}
+
+#[test]
+fn a_restored_history_reloads_the_entry_that_was_shown() {
+    let mut context = restored(&["a", "b"]);
+
+    let effects = context.reload();
+    land(&mut context, &effects);
+
+    assert_eq!(addresses(&context), [page("a"), page("b")]);
+    assert_eq!(context.history().current_index(), Some(0));
+    assert!(context.can_go_forward());
+}
+
+#[test]
+fn an_address_opened_over_a_restored_history_is_added_after_the_entry_shown() {
+    let mut context = restored(&["a", "b"]);
+
+    visit(&mut context, "c");
+
+    assert_eq!(addresses(&context), [page("a"), page("c")]);
+}
+
+#[test]
+fn going_back_to_a_restored_entry_before_anything_loaded_fetches_it() {
+    let mut context = restored(&["a", "b"]);
+    let _still_loading = context.navigate(page("c"));
+
+    let effects = context.go_back();
+
+    assert_eq!(fetch(&effects).map(|(url, _)| url), Some(page("a")));
+}
+
+#[test]
+fn the_snapshot_holds_where_the_page_on_screen_is() {
+    let mut context = visiting(&["a"]);
+    lay_out(&mut context, 1000);
+    context.scroll_by(Au::ZERO, au(40));
+
+    let snapshot = context.history_snapshot();
+
+    let offset = snapshot
+        .current()
+        .and_then(crate::domain::HistoryEntry::offset);
+    assert_eq!(offset, Some(down(40)));
+    assert_eq!(context.history().current().unwrap().offset(), None);
+}
+
+#[test]
+fn a_context_that_has_been_somewhere_keeps_its_own_history() {
+    let mut context = visiting(&["a"]);
+
+    context.restore_history(restored(&["x", "y"]).history_snapshot());
+
+    assert_eq!(addresses(&context), [page("a")]);
+}

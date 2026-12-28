@@ -20,6 +20,8 @@ and that section becomes the release notes.
   (#468, #528).
 - Underlines, overlines and line-throughs in all five styles, so links are now underlined (#57, #520).
 - List bullets and numbers, the `<details>` triangle, and the `list-style` properties (#71, #519).
+- The history survives a restart, and `alloy` with no address reopens the last page. `--no-history`, `ALLOY_HISTORY=off`
+  and `--clear-history` control it (#501, #548).
 
 ### Changed
 

@@ -72,6 +72,23 @@ just run --script scripts/hello_dom.rhai
 
 `just run --help` lists the options.
 
+### Saved history
+
+Alloy keeps the session history across restarts, so Back and Forward reach the pages of the last session. `just run`
+with no address reopens the last page; with an address, that page comes after it.
+
+- **What is saved:** for at most 50 entries, the address (with its query and `#section`, which can hold search words or
+  tokens), the page title and the scroll position, failed pages included. No page contents. Nothing expires by age.
+- **Where:** `$XDG_STATE_HOME/alloy/` or `~/.local/state/alloy/` on Linux, `~/Library/Application Support/alloy/` on
+  macOS, `%LOCALAPPDATA%\alloy\` on Windows. On Linux and macOS only you can read it; on Windows it has the permissions
+  of `%LOCALAPPDATA%` (your account, SYSTEM and administrators).
+- **Turn it off:** `--no-history` for one run, or `ALLOY_HISTORY=off` in your environment. The file already there is
+  left as it is.
+- **Clear it:** `just run --clear-history`.
+
+Only one Alloy at a time uses the saved history; others start empty and save nothing. After a crash the history is
+restored, but Alloy does not reopen the last page unasked: start it with an address.
+
 ### Test
 
 ```bash

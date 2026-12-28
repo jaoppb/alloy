@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use browser::{
     FetchFailure, FetchPayload, FetchRequest, FetchResult, LoadedDocument, NavigationId,
+    SessionHistory,
 };
 use graphics::{RenderBackend, SoftwareCpuBackend, SyntheticFontProvider};
 use network::Url;
@@ -22,7 +23,7 @@ use crate::application::clock::Clock;
 use crate::application::compositor::Compositor;
 use crate::application::event_loop::pump_once;
 use crate::application::fetch_channel::{FetchOutbox, fetch_channel};
-use crate::application::ports::{FetchExecutor, IdlePause, KeymapSource};
+use crate::application::ports::{FetchExecutor, HistoryKeeper, IdlePause, KeymapSource};
 use crate::composition::initial_window_attributes;
 
 /// The pages a test's fake network serves, by address. Anything else is a
@@ -118,6 +119,11 @@ pub struct TestApp<B = SoftwareBackend> {
 }
 
 impl<B: RenderBackend> TestApp<B> {
+    pub fn with_history(mut self, keeper: Box<dyn HistoryKeeper>, saved: SessionHistory) -> Self {
+        self.app = self.app.with_history(keeper, saved);
+        self
+    }
+
     pub fn with_clock(mut self, clock: Box<dyn Clock>) -> Self {
         self.app = self.app.with_clock(clock);
         self

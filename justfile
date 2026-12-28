@@ -108,11 +108,15 @@ hook-benchmark:
 # and cargo-fuzz — not part of `just gate`, CI-only otherwise).
 fuzz target="":
     @command -v cargo-fuzz >/dev/null || { echo "cargo-fuzz not found — run: nix develop .#fuzz"; exit 1; }
-    @for t in {{ if target == "" { "inflate png_decode css_parse html_parse layout" } else { target } }}; do \
+    @for t in {{ if target == "" { "inflate png_decode css_parse html_parse layout history_file" } else { target } }}; do \
         corpus=""; options=""; \
         if [ "$t" = layout ]; then \
             mkdir -p fuzz/corpus/layout; corpus="fuzz/corpus/layout fuzz/seeds/layout"; \
             options="-dict=fuzz/dictionaries/layout.dict -len_control=0 -max_len=4096"; \
+        fi; \
+        if [ "$t" = history_file ]; then \
+            mkdir -p fuzz/corpus/history_file; corpus="fuzz/corpus/history_file fuzz/seeds/history_file"; \
+            options="-dict=fuzz/dictionaries/history_file.dict"; \
         fi; \
         {{ fuzz_env }} cargo fuzz run $t $corpus -- -max_total_time=600 $options || exit 1; \
     done

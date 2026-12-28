@@ -109,6 +109,12 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
         self.execute_browser(effects);
     }
 
+    /// Fetches the history entry shown.
+    pub fn reload(&mut self) {
+        let effects = self.browsing.reload();
+        self.execute_browser(effects);
+    }
+
     /// Applies a finished fetch to the browsing context.
     pub fn complete(&mut self, result: FetchResult) {
         let effects = self.browsing.complete(result);
@@ -187,10 +193,7 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
                 let effects = self.browsing.go_forward();
                 self.execute_browser(effects);
             }
-            UiEffect::Reload => {
-                let effects = self.browsing.reload();
-                self.execute_browser(effects);
-            }
+            UiEffect::Reload => self.reload(),
             UiEffect::Stop => {
                 let effects = self.browsing.stop();
                 self.execute_browser(effects);

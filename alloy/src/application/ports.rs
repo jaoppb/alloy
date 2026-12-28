@@ -2,7 +2,7 @@
 //! (`ADR-0010`): the application says *what* to fetch or decode, never which
 //! thread or codec does it.
 
-use browser::{FetchRequest, NavigationId};
+use browser::{FetchRequest, NavigationId, SessionHistory};
 use graphics::Framebuffer;
 use ui::KeymapBinding;
 
@@ -61,4 +61,17 @@ pub trait ImageDecoder: Send + Sync + 'static {
 pub trait KeymapSource {
     /// The bindings this source supplies right now; empty means "the default".
     fn bindings(&self) -> Vec<KeymapBinding>;
+}
+
+/// Keeps the session history across restarts (#501).
+///
+/// The loop calls it, so neither method waits for a disk except as `close`
+/// says.
+pub trait HistoryKeeper {
+    /// Saves `history`, without waiting for it to be written.
+    fn keep(&self, history: SessionHistory);
+
+    /// Saves `history` as what the session ended with, and returns once it is
+    /// written.
+    fn close(self: Box<Self>, history: SessionHistory);
 }

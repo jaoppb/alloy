@@ -1,5 +1,9 @@
 //! The ports a host OS adapter implements (`ADR-0010` §1, `ADR-0022`).
 
+mod state;
+
+pub use state::StateStorage;
+
 use crate::domain::font::{FontCandidates, FontDirectories, GenericFamily};
 
 /// Where the host OS installs fonts.
