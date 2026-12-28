@@ -122,6 +122,11 @@ paths = ["core/css/src/application/**"]
 name = "css"
 paths = ["core/css/**"]
 
+# `cascade` depends on `parser`, so the parser must not depend back on it (#551).
+[[scopes]]
+name = "css-parser"
+paths = ["core/css/src/infrastructure/parser/**"]
+
 [[scopes]]
 name = "network-domain"
 paths = ["core/network/src/domain/**"]
@@ -439,6 +444,14 @@ name = "css-isolated"
 scope = "css"
 deny = ["alloy::**", "engine::**", "rhai_runtime::**", "rhai_bindings::**"]
 message = "core/css must not import the engine, alloy or a script runtime — the scriptable adapter lives in rhai-bindings (PRD-007). It may import dom, html and graphics."
+
+# `parser` turns tokens into values and `cascade` applies them: the dependency runs one way (#551). A relative
+# `super::super::cascade` path escapes this, as it does every fence here (see the section comment).
+[[restrict-use]]
+name = "css-parser-below-cascade"
+scope = "css-parser"
+deny = ["crate::infrastructure::cascade::**"]
+message = "core/css's parser must not import from the cascade — a function that only turns tokens into values belongs in parser::values."
 
 # core/html realises the TokenSink/TreeSink ports without naming the engine or a script runtime (PRD-008, B5). It is
 # the leaf vocabulary crate: core/dom depends on it, never the other way round (ADR-0024).
