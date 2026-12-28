@@ -1,7 +1,8 @@
 //! The replaceable ports of `PRD-007`: [`CascadeResolver`], [`LayoutEngine`],
-//! [`TextMeasurer`] and — since issue #83 — [`NaturalSizes`].
+//! [`TextMeasurer`], since issue #83 [`NaturalSizes`] and since issue #67
+//! [`SystemFonts`].
 //!
-//! All four are object-safe and `Send + Sync`: every method speaks only this
+//! All are object-safe and `Send + Sync`: every method speaks only this
 //! crate's own types (plus the shared `graphics` units), so `&dyn` handles work
 //! directly and `ADR-0011` item 2 is satisfied without a companion trait — the
 //! same shape as `graphics`'s `RenderBackend`
@@ -15,10 +16,15 @@
 //! and returns a `StyledTree`; a layout engine takes a `&StyledTree` and returns
 //! a `LayoutBoxTree`. Nothing finer.
 //!
+//! [`SystemFonts`] is the lookup a resolver makes for the system font keywords
+//! of `font`, injected the same way.
+//!
 //! [`TextMeasurer`] and [`NaturalSizes`] are the two lookups a layout engine
 //! makes *while* it lays the tree out: Rust-to-Rust, injected into the engine
 //! when it is built, never crossing a script boundary — so the whole-tree rule
 //! does not apply to them (ADR-0028).
+
+use std::fmt;
 
 use crate::domain::dom_snapshot::{DomSnapshot, SnapshotId};
 use crate::domain::error::CssError;
@@ -26,6 +32,7 @@ use crate::domain::layout_box_tree::LayoutBoxTree;
 use crate::domain::replaced::ReplacedResource;
 use crate::domain::styled_tree::StyledTree;
 use crate::domain::stylesheet_set::StyleSheetSet;
+use crate::domain::system_font::{SystemFont, SystemFontStyle};
 use crate::domain::text::{ComputedText, ShapedText, TextRun};
 use crate::domain::viewport::ViewportConstraints;
 
@@ -101,4 +108,14 @@ impl<T: NaturalSizes + ?Sized> NaturalSizes for std::sync::Arc<T> {
     fn resource_of(&self, node: SnapshotId) -> ReplacedResource {
         (**self).resource_of(node)
     }
+}
+
+/// The fonts the operating system uses in its own interface, asked by the
+/// cascade when `font` names one (issue #67).
+///
+/// Deterministic for as long as a resolver holds it: the same keyword gets the
+/// same answer (`ADR-0016`), so an adapter that asks the host asks once.
+pub trait SystemFonts: fmt::Debug + Send + Sync {
+    /// What `font` looks like on this host.
+    fn system_font(&self, font: SystemFont) -> SystemFontStyle;
 }

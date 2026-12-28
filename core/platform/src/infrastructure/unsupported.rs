@@ -27,3 +27,7 @@ mod host_os_tests {
         assert_eq!(host_os(), HostOs::Other);
     }
 }
+
+pub(super) fn ui_fonts(_deadline: std::time::Instant) -> crate::domain::ui_font::UiFonts {
+    crate::domain::ui_font::UiFonts::default()
+}

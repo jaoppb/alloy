@@ -18,6 +18,7 @@
 //! ceiling, and no source is refused whole.
 
 pub mod flex_shorthand;
+pub(crate) mod font_shorthand;
 pub mod media;
 pub mod rules;
 pub mod scanner;

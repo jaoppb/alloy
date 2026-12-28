@@ -6,7 +6,7 @@ rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
 license.workspace = true
-description = "A safe wrapper over smithay-clipboard: the one crate with an `unsafe` block of its own (ADR-0033, ADR-0018)."
+description = "A safe wrapper over smithay-clipboard: a crate with an `unsafe` block of its own (ADR-0033, ADR-0018)."
 
 # Keep this crate as small as its one `unsafe` call needs: nothing else belongs here.
 # `target.cfg` rather than a feature, so no consumer needs a `target_os` branch.

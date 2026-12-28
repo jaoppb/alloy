@@ -1224,6 +1224,7 @@ checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
 dependencies = [
  "bitflags 2.13.1",
  "objc2 0.6.5",
+ "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
 ]
@@ -1567,6 +1568,12 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 [[package]]
 name = "platform"
 version = "0.6.0"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "windows-fonts",
+]
 
 [[package]]
 name = "plotters"
@@ -2679,6 +2686,13 @@ dependencies = [
  "softbuffer",
  "thiserror 2.0.17",
  "winit",
+]
+
+[[package]]
+name = "windows-fonts"
+version = "0.6.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -14,7 +14,7 @@ use browser::{
 };
 use css::{
     BlockLayout, CascadeResolver, DomSnapshot, FontBackedMeasurer, LayoutBoxTree, LayoutEngine,
-    MonospaceMetrics, SnapshotId, StyleSheetSet, StyledTree, TextMeasurer, UaCascade,
+    MonospaceMetrics, SnapshotId, StyleSheetSet, StyledTree, SystemFonts, TextMeasurer, UaCascade,
     ViewportConstraints,
 };
 use graphics::{
@@ -206,6 +206,40 @@ pub fn render_dom_with_links<F: FontProvider + 'static>(
     )
 }
 
+/// What the cascade styles a page with besides the document: the sheets fetched
+/// for it and, in the window, the host's system fonts.
+pub(crate) struct Styling {
+    sheets: StyleSheetSet,
+    system_fonts: Option<Arc<dyn SystemFonts>>,
+}
+
+impl Styling {
+    pub(crate) fn with_system_fonts(self, system_fonts: Option<Arc<dyn SystemFonts>>) -> Self {
+        Self {
+            system_fonts,
+            ..self
+        }
+    }
+
+    fn cascade_resolver(system_fonts: Option<Arc<dyn SystemFonts>>) -> UaCascade {
+        let cascade = UaCascade::new();
+        match system_fonts {
+            Some(fonts) => cascade.with_system_fonts(fonts),
+            None => cascade,
+        }
+    }
+}
+
+/// Sheets alone: the headless paths, which never ask the host.
+impl From<StyleSheetSet> for Styling {
+    fn from(sheets: StyleSheetSet) -> Self {
+        Self {
+            sheets,
+            system_fonts: None,
+        }
+    }
+}
+
 /// A laid-out and painted page, before any of it is rastered.
 pub(crate) struct PageDrawing {
     pub(crate) display_list: DisplayList,
@@ -242,7 +276,7 @@ fn render_document(
 /// [`draw_document`] with real font metrics.
 pub(crate) fn draw_page<F: FontProvider + 'static>(
     dom_tree: &dom::DomTree,
-    extra_sheets: StyleSheetSet,
+    styling: Styling,
     images: &ImageStore,
     surface_size: Gutter,
     font_provider: &Arc<F>,
@@ -253,7 +287,7 @@ pub(crate) fn draw_page<F: FontProvider + 'static>(
     let measurer = FontBackedMeasurer::new(measured_fonts);
     draw_document(
         dom_tree,
-        extra_sheets,
+        styling,
         images,
         surface_size,
         measurer,
@@ -267,7 +301,7 @@ pub(crate) fn draw_page<F: FontProvider + 'static>(
 /// sees the whole width, strips included.
 fn draw_document(
     dom_tree: &dom::DomTree,
-    extra_sheets: StyleSheetSet,
+    styling: impl Into<Styling>,
     images: &ImageStore,
     surface_size: impl Into<Gutter>,
     measurer: impl TextMeasurer,
@@ -276,7 +310,7 @@ fn draw_document(
     let room = surface_size.into();
     let surface_size = room.surface();
     let (snapshot, styled_tree) = trace_span!(target: PHASE, "cascade")
-        .in_scope(|| cascade(dom_tree, extra_sheets, surface_size))?;
+        .in_scope(|| cascade(dom_tree, styling.into(), surface_size))?;
     let LaidOutPage {
         box_tree,
         report,
@@ -292,16 +326,16 @@ fn draw_document(
     })
 }
 
-/// The document's snapshot and the styles its sheets and `extra_sheets` give it
+/// The document's snapshot and the styles its sheets and `styling`'s give it
 /// in a `surface_size` viewport.
 fn cascade(
     dom_tree: &dom::DomTree,
-    extra_sheets: StyleSheetSet,
+    styling: Styling,
     surface_size: SurfaceSize,
 ) -> Result<(DomSnapshot, StyledTree), AlloyError> {
     let snapshot = css::snapshot(dom_tree, dom_tree.document());
     let mut sheets = css::collect_style_sheets(&snapshot);
-    sheets.absorb(extra_sheets);
+    sheets.absorb(styling.sheets);
     let constraints = make_constraints(surface_size)?;
     // Discharge `@media` conditions against the real viewport before the
     // cascade: a `CascadeResolver` is handed no viewport by contract
@@ -310,7 +344,8 @@ fn cascade(
     // never applied.
     let sheets = sheets.matching_viewport(&constraints);
     log_cascade_input(&sheets);
-    let styled_tree = UaCascade::new().resolve(&snapshot, &sheets)?;
+    let cascade = Styling::cascade_resolver(styling.system_fonts);
+    let styled_tree = cascade.resolve(&snapshot, &sheets)?;
     Ok((snapshot, styled_tree))
 }
 

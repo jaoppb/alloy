@@ -42,7 +42,10 @@ mod test_support;
 #[cfg(test)]
 mod tests;
 
+use std::sync::Arc;
+
 use browser::{BrowsingContext, FetchResult, MarkupDiscoverer};
+use css::SystemFonts;
 use graphics::{FontProvider, RenderBackend};
 use history::UndoManager;
 use network::Url;
@@ -148,6 +151,14 @@ where
     #[must_use]
     pub fn with_clipboard(mut self, clipboard: Box<dyn ClipboardAccess>) -> Self {
         self.clipboard = clipboard;
+        self
+    }
+
+    /// The system font keywords of `font` ask `fonts`; without it they are
+    /// `sans-serif` 16px.
+    #[must_use]
+    pub fn with_system_fonts(mut self, fonts: Arc<dyn SystemFonts>) -> Self {
+        self.compositor.set_system_fonts(fonts);
         self
     }
 

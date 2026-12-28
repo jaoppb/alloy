@@ -117,3 +117,11 @@ denies `unsafe_code` and allows it in that one module;
 **every other hand-written crate keeps `#![forbid(unsafe_code)]`**, and `ci/unsafe_audit.sh` fails if any other crate
 root drops it. Nothing else may be added to the crate. `smithay-clipboard`, `arboard` and `raw-window-handle` are row-3
 (platform FFI) allowlist entries.
+
+## Amendment — 2026-12-28: a second crate with `unsafe` of our own (#67, `ADR-0037`)
+
+`windows-sys` offers only `unsafe` functions, and no safe crate wraps `SystemParametersInfoForDpi`. `core/windows-fonts`
+holds that call and `RegGetValueW` behind two safe functions, in the shape of `core/wayland-clipboard`: it denies
+`unsafe_code`, allows it in its one Windows module, and nothing else may be added. Every other hand-written crate keeps
+`#![forbid(unsafe_code)]`, and `ci/unsafe_audit.sh` names the two exceptions. `windows-sys`, `objc2`, `objc2-app-kit`
+and `objc2-foundation` are row-3 (platform FFI) allowlist entries.

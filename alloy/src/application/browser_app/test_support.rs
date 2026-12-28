@@ -123,6 +123,11 @@ impl<B: RenderBackend> TestApp<B> {
         self
     }
 
+    pub fn with_system_fonts(mut self, fonts: Arc<dyn css::SystemFonts>) -> Self {
+        self.app = self.app.with_system_fonts(fonts);
+        self
+    }
+
     pub fn with_clipboard(mut self, clipboard: Box<dyn ClipboardAccess>) -> Self {
         self.app = self.app.with_clipboard(clipboard);
         self

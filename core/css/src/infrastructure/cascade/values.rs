@@ -15,6 +15,7 @@
 //! box edge — that does not normally inherit. Both are checked ahead of a
 //! property's own value grammar, because they are not part of it.
 
+use crate::application::ports::SystemFonts;
 use crate::domain::computed::edges::LengthEdges;
 use crate::domain::computed::line_width::LineWidth;
 use crate::domain::computed::sizing::Sizing;
@@ -24,10 +25,11 @@ use crate::domain::computed::visual::{BorderColorEdges, BorderStyleEdges};
 use crate::domain::declaration::{Declaration, DeclarationValue};
 use crate::domain::length::Length;
 use crate::infrastructure::cascade::{
-    border_side_values, flex_values, font_values, grid_values, list_values, logical_values,
-    outline_values, overflow_values, position_values, sizing_constraints_values, text_values,
-    visual_values,
+    border_side_values, flex_values, font_shorthand, font_values, grid_values, list_values,
+    logical_values, outline_values, overflow_values, position_values, sizing_constraints_values,
+    text_values, visual_values,
 };
+use crate::infrastructure::parser::font_shorthand::parse_font_size;
 use crate::infrastructure::parser::token::Token;
 use crate::infrastructure::parser::values::{
     parse_background_shorthand, parse_box_sizing, parse_color, parse_display, parse_length,
@@ -63,17 +65,26 @@ enum CssWideKeyword {
     Inherit,
 }
 
+/// What a declaration is computed against, apart from the style it changes.
+#[derive(Clone, Copy)]
+pub(crate) struct Surroundings<'element> {
+    /// The parent's style, for `inherit`, `unset` and `bolder`.
+    pub parent: Option<&'element ComputedStyle>,
+    /// What answers the system font keywords of `font`.
+    pub system_fonts: &'element dyn SystemFonts,
+}
+
 /// `style` with `declaration` applied, or `None` when the value is outside the
 /// v0.5 cut.
 #[must_use]
 pub(crate) fn apply_declaration(
     style: &ComputedStyle,
     declaration: &Declaration,
-    parent: Option<&ComputedStyle>,
+    surroundings: Surroundings<'_>,
 ) -> Option<ComputedStyle> {
     apply_declaration_value(
         style,
-        parent,
+        surroundings,
         declaration.property().as_str(),
         declaration.value(),
     )
@@ -84,12 +95,12 @@ pub(crate) fn apply_declaration(
 #[must_use]
 pub(crate) fn apply_declaration_value(
     style: &ComputedStyle,
-    parent: Option<&ComputedStyle>,
+    surroundings: Surroundings<'_>,
     property: &str,
     value: &DeclarationValue,
 ) -> Option<ComputedStyle> {
     let tokens = value_tokens(value);
-    apply_property(style, parent, property, &tokens)
+    apply_property(style, surroundings, property, &tokens)
 }
 
 /// `style` with `property` at its `unset` value (CSS Cascade L4 §7.3): the
@@ -113,13 +124,13 @@ pub(crate) fn unset_property(
 
 fn apply_property(
     style: &ComputedStyle,
-    parent: Option<&ComputedStyle>,
+    surroundings: Surroundings<'_>,
     property: &str,
     tokens: &[Token],
 ) -> Option<ComputedStyle> {
     css_wide_keyword(tokens)
-        .and_then(|keyword| apply_css_wide_keyword(style, parent, property, keyword))
-        .or_else(|| apply_property_value(style, parent, property, tokens))
+        .and_then(|keyword| apply_css_wide_keyword(style, surroundings.parent, property, keyword))
+        .or_else(|| apply_property_value(style, surroundings, property, tokens))
 }
 
 /// The shorthand and singular properties; the twelve edge longhands fall
@@ -127,7 +138,7 @@ fn apply_property(
 /// [`flex_values::apply`].
 fn apply_property_value(
     style: &ComputedStyle,
-    parent: Option<&ComputedStyle>,
+    surroundings: Surroundings<'_>,
     property: &str,
     tokens: &[Token],
 ) -> Option<ComputedStyle> {
@@ -139,7 +150,13 @@ fn apply_property_value(
         }
         "background" => parse_background_shorthand(tokens)
             .map(|value| style.clone().with_background_color(value)),
-        "font-size" => parse_length(tokens).map(|value| style.clone().with_font_size(value)),
+        "font" => font_shorthand::apply(
+            style,
+            parent_font_weight(surroundings.parent),
+            surroundings.system_fonts,
+            tokens,
+        ),
+        "font-size" => parse_font_size(tokens).map(|value| style.clone().with_font_size(value)),
         "margin" => parse_margin_edges(tokens).map(|value| style.clone().with_margin(value)),
         "border-width" => {
             parse_line_width_edges(tokens).map(|value| style.clone().with_border(value))
@@ -154,7 +171,7 @@ fn apply_property_value(
             parse_white_space(tokens).map(|value| style.clone().with_white_space(value))
         }
         "visibility" => parse_visibility(tokens).map(|value| style.clone().with_visibility(value)),
-        _ => apply_edge_or_flex(style, parent, property, tokens),
+        _ => apply_edge_or_flex(style, surroundings.parent, property, tokens),
     }
 }
 
@@ -372,6 +389,7 @@ fn reset_to_initial(style: &ComputedStyle, property: &str) -> Option<ComputedSty
             )
         }
         "padding" => Some(style.clone().with_padding(initial.padding())),
+        "font" => Some(font_shorthand::copy(style, &initial)),
         "font-size" => Some(style.clone().with_font_size(initial.font_size())),
         "width" => Some(style.clone().with_width(initial.width())),
         "height" => Some(style.clone().with_height(initial.height())),
@@ -460,6 +478,7 @@ fn copy_property(
             )
         }
         "padding" => Some(style.clone().with_padding(parent.padding())),
+        "font" => Some(font_shorthand::copy(style, parent)),
         "font-size" => Some(style.clone().with_font_size(parent.font_size())),
         "width" => Some(style.clone().with_width(parent.width())),
         "height" => Some(style.clone().with_height(parent.height())),

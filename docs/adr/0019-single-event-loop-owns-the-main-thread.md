@@ -268,3 +268,10 @@ With no entry it does nothing, so it never cancels the first load.
 A clipboard read waits for another program. `alloy`'s `ThreadClipboard` reads and writes on two threads of its own; a
 paste is asked for on one pump and its answer is folded in on a later one. A late answer is dropped if the user has
 touched the address bar, or a navigation started, since the key.
+
+## Amendment — 2026-12-28: one bounded wait, for the system fonts (#67, `ADR-0037`)
+
+The cascade runs on the loop and needs the answer where it stands. The first system font keyword of a run starts a
+thread that asks the host, and the loop blocks on its channel for at most 100 ms. This is the one place the loop waits
+for something outside the process. The wait happens once; a later answer is dropped, and the thread is never joined, so
+it cannot hold up exit. A Linux portal answered in 15 to 25 ms on the machine this was written on.

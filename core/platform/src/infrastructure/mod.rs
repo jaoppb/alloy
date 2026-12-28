@@ -2,10 +2,12 @@
 //!
 //! The `#[cfg(target_os)]` selection of the `os` module below is the single
 //! place the workspace branches on the build target (`ADR-0022`); every
-//! per-OS module exposes the same two functions, so [`HostPlatform`] itself
+//! per-OS module exposes the same functions, so [`HostPlatform`] itself
 //! is target-independent.
 
 mod host;
+#[cfg(target_os = "linux")]
+mod portal;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod environment;

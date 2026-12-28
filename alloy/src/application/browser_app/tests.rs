@@ -1,10 +1,17 @@
 //! State [`BrowserApp`] keeps between frames.
 #![allow(clippy::unwrap_used)]
 
-use ui::KeymapBinding;
-use window::{InputText, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers, SurfaceSize};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::test_support::{FakeWeb, app_over};
+use css::{DefaultSystemFonts, SystemFont, SystemFontStyle, SystemFonts};
+use ui::KeymapBinding;
+use window::{
+    HeadlessWindowSystem, InputText, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers,
+    RecordingPresenter, SurfaceSize, WindowSystem as _,
+};
+
+use super::test_support::{FakeWeb, app_over, load, pump};
 use crate::application::ports::KeymapSource;
 use crate::composition::initial_window_attributes;
 
@@ -75,4 +82,38 @@ fn reloading_the_keymap_makes_a_new_chord_focus_the_omnibox() {
     app.handle_key(&ctrl_k);
 
     assert!(app.ui.omnibox().is_focused());
+}
+
+/// A system font port that counts what the cascade asks it.
+#[derive(Debug, Default)]
+struct CountingFonts(Arc<AtomicUsize>);
+
+impl SystemFonts for CountingFonts {
+    fn system_font(&self, font: SystemFont) -> SystemFontStyle {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        DefaultSystemFonts.system_font(font)
+    }
+}
+
+/// How often drawing `markup` in the window asks for a system font.
+fn system_fonts_asked(markup: &str) -> usize {
+    let attributes = initial_window_attributes().unwrap();
+    let mut system = HeadlessWindowSystem::new();
+    system.create_window(&attributes).unwrap();
+    let fonts = CountingFonts::default();
+    let asked = Arc::clone(&fonts.0);
+    let mut app =
+        app_over(FakeWeb::new(), attributes.initial_size()).with_system_fonts(Arc::new(fonts));
+    load(&mut app, markup, "http://example.com/");
+
+    pump(&mut system, &mut RecordingPresenter::new(), &mut app);
+
+    assert_eq!(app.stats().relayouts(), 1, "the page was laid out");
+    asked.load(Ordering::SeqCst)
+}
+
+#[test]
+fn the_window_styles_pages_with_the_fonts_it_was_given() {
+    assert_eq!(system_fonts_asked("<p style=\"font: caption\">a</p>"), 1);
+    assert_eq!(system_fonts_asked("<p style=\"font: 12px serif\">a</p>"), 0);
 }

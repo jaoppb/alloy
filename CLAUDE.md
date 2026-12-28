@@ -171,12 +171,19 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `FontSize`. `SystemFontProvider` indexes installed fonts and matches family, weight, style and missing characters; the
   default is the system serif face, the chrome asks for sans-serif. `FontLocator` answers family names. Goldens keep the
   synthetic font. `graphics::PORT_SCHEMA_VERSION = 7`, `css::PORT_SCHEMA_VERSION = 32`.
+- **#67, first PR — the `font` shorthand**: `font` sets the five font longhands and `font-size` takes `xx-small` to
+  `xxx-large`; `small-caps` and width keywords are ignored (#534). System font keywords ask the `SystemFonts` port,
+  `sans-serif` 16px by default. `css::PORT_SCHEMA_VERSION = 36`.
+- **#67, second PR — the host's fonts** (ADR-0037): `platform::UiFontQuery` asks the XDG portal (a D-Bus client of our
+  own), Win32 (`core/windows-fonts`, `unsafe`) or `NSFont`; `alloy`'s `HostSystemFonts` asks at the first keyword, on a
+  thread, and the loop waits 100 ms at most. Only `alloy <url>` asks: headless paths keep the default.
 - **#498 — address bar clipboard** (ADR-0033, PRD-012): `core/clipboard`'s `Clipboard` port
   (`clipboard::PORT_SCHEMA_VERSION = 1`, `MemoryClipboard` headless reference), `smithay-clipboard` on Wayland and
-  `arboard` elsewhere. `core/wayland-clipboard` is the **one crate with `unsafe` of our own** (ADR-0018 amendment); add
-  nothing to it. `alloy`'s `ThreadClipboard` reads off the loop; a late paste is dropped by its `EditTicket`, and a cut
-  removes the address only once the write is answered, under the same rule. Clipboard text is never logged;
-  `ui::PastedText` cleans and caps it. Own backends are #514.
+  `arboard` elsewhere. `core/wayland-clipboard` and `core/windows-fonts` are the
+  **only crates with `unsafe` of our own** (ADR-0018 amendments); add nothing to either. `alloy`'s `ThreadClipboard`
+  reads off the loop; a late paste is dropped by its `EditTicket`, and a cut removes the address only once the write is
+  answered, under the same rule. Clipboard text is never logged; `ui::PastedText` cleans and caps it. Own backends
+  are #514.
 - **#500 — page cache** (ADR-0034): the browsing context keeps the document, sheets and images of the pages left (6 and
   256 MiB besides the one shown, pictures shared and counted once), so back and forward lay them out again and ask only
   for what is unanswered, failed or `no-store`. `CachePolicy` decides; `set_time` gives the context the time. External
@@ -300,7 +307,8 @@ to; hardcoding user-facing policy into Rust violates the core pattern.
 | `core/region`                | `region`        | Leaf shared by `ui` and `browser`: `ContextId`, `LayoutEpoch`, `RegionId`, `ContentRegion` — so neither depends on the other (ADR-0026) |
 | `core/history`               | `history`       | Leaf: `Timeline` (bounded entries and the one shown) and `UndoManager` of `Reversible` commands (ADR-0035) |
 | `core/clipboard`             | `clipboard`     | `Clipboard` port, headless `MemoryClipboard`, system adapters (PRD-012, ADR-0033)                                          |
-| `core/wayland-clipboard`     | `wayland-clipboard` | Safe wrapper over `smithay-clipboard`: the only hand-written `unsafe` (ADR-0018 amendment, ADR-0033)                  |
+| `core/wayland-clipboard`     | `wayland-clipboard` | Safe wrapper over `smithay-clipboard`: hand-written `unsafe` (ADR-0018 amendment, ADR-0033)                  |
+| `core/windows-fonts`         | `windows-fonts` | Safe wrapper over the Win32 interface-font calls: the other hand-written `unsafe` (ADR-0037) |
 | `core/css`                   | `css`           | Parser, selectors, cascade, box model / inline formatting / Flexbox layout (v0.5 B0–B4)                                   |
 | `core/graphics`              | `graphics`      | `DisplayList`, `RenderBackend` port, `SoftwareCpuBackend`, PNG codec, text rasterization (v0.3–v0.5)                      |
 | `core/window`                | `window`        | `WindowSystem` / `Presenter` ports, `winit`+`softbuffer` adapter, headless reference (v0.5 C2)                            |

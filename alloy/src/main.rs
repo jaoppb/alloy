@@ -23,7 +23,8 @@ use std::sync::Arc;
 
 use alloy::error::AlloyError;
 use alloy::infrastructure::{
-    DefaultKeymapSource, SessionClock, SleepPause, ThreadClipboard, ThreadFetchExecutor,
+    DefaultKeymapSource, HostSystemFonts, SessionClock, SleepPause, ThreadClipboard,
+    ThreadFetchExecutor,
 };
 use alloy::logging;
 use alloy::{
@@ -146,7 +147,8 @@ fn run_browse_command(raw_url: &str) -> Result<(), AlloyError> {
 
     let keymap = resolve_keymap(&DefaultKeymapSource, HostPlatform::new().os());
     let mut app = BrowserApp::new(attributes.initial_size(), services, compositor, keymap)
-        .with_clipboard(clipboard_of(&system));
+        .with_clipboard(clipboard_of(&system))
+        .with_system_fonts(Arc::new(HostSystemFonts::new(HostPlatform::new())));
     let stats = app.run(&url, &mut system, &mut presenter)?;
     tracing::info!(relayouts = stats.relayouts(), "browser session ended");
     Ok(())
