@@ -16,6 +16,13 @@ pub(super) fn font_directories() -> FontDirectories {
     directories
 }
 
+pub(super) fn state_directory() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .map(|directory| directory.join("alloy"))
+}
+
 pub(super) const fn generic_family_names(family: GenericFamily) -> &'static [&'static str] {
     match family {
         GenericFamily::SansSerif => &["Segoe UI", "Arial"],

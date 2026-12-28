@@ -19,6 +19,10 @@ pub(super) fn font_directories() -> FontDirectories {
     directories
 }
 
+pub(super) fn state_directory() -> Option<PathBuf> {
+    home_directory().map(|home| home.join("Library/Application Support/alloy"))
+}
+
 pub(super) const fn generic_family_names(family: GenericFamily) -> &'static [&'static str] {
     match family {
         GenericFamily::SansSerif => &["Helvetica"],
