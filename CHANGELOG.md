@@ -27,6 +27,8 @@ and that section becomes the release notes.
   addresses to keep the caret in view (#516, #527).
 - The third-party notices of the Linux archives state that KDE's blur protocol, compiled into the binary, is under the
   LGPL, and where its public source is (#523, #541).
+- Releases attach the source of the LGPL crate behind KDE's blur protocol, with its checksum, and the Linux notices name
+  that file (#536, #542).
 
 ### Fixed
 
