@@ -335,7 +335,8 @@ jobs:
           shell: supply-chain
           entry: toolchain
           save: 'false'
-      - run: cargo deny check
+      # The flag fails a stale licence clarification, which cargo-deny otherwise ignores (ADR-0038).
+      - run: cargo deny check -D license-exception-not-encountered
 
   # ---- ADR-0018: `unsafe` governed by threat surface -----------------------
   # Blocking from v0.5 Phase P: `ci/unsafe_audit.sh` runs the `--forbid-only`

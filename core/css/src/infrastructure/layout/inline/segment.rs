@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use graphics::{Au, FaceMetrics};
 
-use super::breaking::{Boundaries, Join, Rules};
+use super::breaking::{Boundaries, Join, Rules, is_breaking_space};
 use super::case::{Part, cased};
 use super::entry::{Entry, TextEntry};
 use super::extent::Extent;
@@ -385,7 +385,13 @@ impl<'run, M: TextMeasurer> Segmenter<'run, '_, M> {
             shaped.metrics(),
             join,
         );
-        Ok(())
+        // The next node may start with a break, but one at a following space
+        // is the space's, not the soft hyphen's.
+        let after = text.get(token.end..).unwrap_or_default();
+        if after.starts_with(is_breaking_space) {
+            return Ok(());
+        }
+        self.hyphenate_last(&entry.setting)
     }
 
     fn push_slice(

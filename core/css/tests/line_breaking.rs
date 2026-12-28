@@ -6,6 +6,8 @@
 
 mod support;
 
+use std::time::{Duration, Instant};
+
 use support::{ADVANCE, Laid, wrapped};
 
 /// Narrower than any letter, so a line breaks wherever it may.
@@ -205,4 +207,81 @@ fn a_soft_hyphen_counts_towards_min_content() {
         "<div style='width:0'><div id=item style='display:inline-block'>aaaa\u{ad}bb</div></div>";
 
     assert_eq!(Laid::new(body).width_of("item"), 5 * ADVANCE);
+}
+
+#[test]
+fn a_run_that_starts_with_an_element_breaks_by_the_common_ancestors_rules() {
+    // The break after the hyphen is between two elements, so their parent's
+    // `white-space` rules it, not the first element's.
+    let nowrap_first = "<span style='white-space:nowrap'>aaaa-</span><a>bbbb</a>";
+    assert_eq!(wrapped("60px", "", nowrap_first), ["aaaa-", "bbbb"]);
+
+    // One level down: `aa` and `cc` meet in the `span`, which may not break.
+    let nested = "<span><b style='word-break:break-all'>aa</b>cc</span>";
+    assert_eq!(wrapped(NARROW, "", nested), ["a", "acc"]);
+}
+
+#[test]
+fn a_soft_hyphen_before_or_after_a_tag_still_shows_its_hyphen() {
+    for text in [
+        "aaaa\u{ad}<b>bbbb</b>",
+        "<b>aaaa\u{ad}</b>bbbb",
+        "aaaa<b>\u{ad}</b>bbbb",
+    ] {
+        assert_eq!(line_widths(text), [5 * ADVANCE, 4 * ADVANCE], "{text:?}");
+    }
+}
+
+#[test]
+fn a_line_that_wraps_at_the_space_after_a_soft_hyphen_shows_no_hyphen() {
+    for text in [
+        "aaaa\u{ad} bbbb",
+        "aaaa\u{ad}<b> bbbb</b>",
+        "<b>aaaa\u{ad}</b> bbbb",
+    ] {
+        assert_eq!(line_widths(text), [4 * ADVANCE, 4 * ADVANCE], "{text:?}");
+    }
+}
+
+/// The width of each line of `text` in a 60px box, its fragments summed.
+fn line_widths(text: &str) -> Vec<i32> {
+    let laid = Laid::new(&format!("<div style='width:60px'>{text}</div>"));
+    let mut lines = std::collections::BTreeMap::new();
+    for found in laid.fragments() {
+        let width = found.content().size().width().raw();
+        *lines.entry(found.content().min_y().raw()).or_insert(0) += width;
+    }
+    lines.into_values().collect()
+}
+
+#[test]
+fn a_hyphenated_word_stays_whole_when_the_rest_of_it_is_narrower_than_the_hyphen() {
+    // "x aaaa" and the narrowed "b" are 62px; "x aaaa-" would be 67px.
+    let lines = wrapped(
+        "64px",
+        "",
+        "x aaaa\u{ad}<span style='letter-spacing:-5px'>b</span>",
+    );
+
+    assert_eq!(lines, ["x aaaa\u{ad}b"]);
+}
+
+#[test]
+fn keep_all_still_takes_the_breaks_of_overflow_wrap() {
+    let lines = wrapped(NARROW, "word-break:keep-all;overflow-wrap:anywhere", "中文");
+
+    assert_eq!(lines, ["中", "文"]);
+}
+
+#[test]
+fn units_of_no_width_ending_in_soft_hyphens_are_laid_out_in_linear_time() {
+    // The word spacing cancels each no-break space, so every unit stays on the
+    // line and each could look through all the ones after it.
+    let text = "\u{a0}\u{ad}".repeat(16_000);
+    let body = format!("<div style='width:1px;word-spacing:-9.59375px'>{text}</div>");
+
+    let started = Instant::now();
+    Laid::new(&body);
+
+    assert!(started.elapsed() < Duration::from_secs(5));
 }

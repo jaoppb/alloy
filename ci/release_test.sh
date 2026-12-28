@@ -100,6 +100,13 @@ notices="$root/ci/third_party_notices.sh"
 for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc; do
     expect "notices of $target" 0 "crates for $target" "$notices" v0.6.0 "$target" "$work/notices/$target" "$root"
 done
+# KDE's LGPL blur protocol is compiled into the Linux binaries only (ADR-0038).
+linux="$work/notices/x86_64-unknown-linux-gnu/THIRD-PARTY-NOTICES.txt"
+expect "states the LGPL library" 0 "covered by the GNU Lesser General Public License" cat "$linux"
+expect "says where its source is" 0 "crates/wayland-protocols-plasma/" cat "$linux"
+expect "holds the LGPL text" 0 "GNU LESSER GENERAL PUBLIC LICENSE" cat "$linux"
+expect "no LGPL statement without the library" 1 "" \
+    grep -q "covered by the GNU Lesser" "$work/notices/aarch64-apple-darwin/THIRD-PARTY-NOTICES.txt"
 
 # The failures, over a one-dependency tree and a stub cargo.
 mkdir -p "$work/cargo" "$work/fixture/ci/licenses" "$work/dependency"

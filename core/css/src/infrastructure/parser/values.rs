@@ -594,6 +594,9 @@ impl FamilyEntry {
 /// One comma-separated entry of a `font-family` list, `None` for a syntax
 /// error.
 fn family_from_part(tokens: &[Token]) -> Option<FamilyEntry> {
+    if tokens.is_empty() {
+        return None;
+    }
     if let [Token::QuotedString(name)] = tokens {
         return Some(named(name));
     }

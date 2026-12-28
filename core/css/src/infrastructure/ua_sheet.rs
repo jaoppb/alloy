@@ -22,8 +22,9 @@
 //! the styled tree, because neither belongs in the style aggregate.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use crate::application::ports::CascadeResolver;
+use crate::application::ports::{CascadeResolver, SystemFonts};
 use crate::domain::computed::display::Display;
 use crate::domain::computed::style::ComputedStyle;
 use crate::domain::dom_snapshot::{DomSnapshot, NodeRef, SnapshotId, SnapshotNodeKind};
@@ -32,6 +33,8 @@ use crate::domain::styled_tree::StyledTree;
 use crate::domain::stylesheet_set::{Origin, StyleSheetSet};
 use crate::infrastructure::cascade::author_rules::{InheritedContext, apply_author_rules};
 use crate::infrastructure::cascade::rule_index::IndexedSheets;
+use crate::infrastructure::cascade::values::Surroundings;
+use crate::infrastructure::default_system_fonts::DefaultSystemFonts;
 use crate::infrastructure::parser::parse_stylesheet;
 
 /// The embedded user-agent stylesheet's CSS text (`core/css/assets/ua.css`) —
@@ -43,6 +46,7 @@ const UA_SHEET_SOURCE: &str = include_str!("../../assets/ua.css");
 #[derive(Clone, Debug)]
 pub struct UaCascade {
     ua_rules: StyleSheetSet,
+    system_fonts: Arc<dyn SystemFonts>,
 }
 
 impl UaCascade {
@@ -50,7 +54,20 @@ impl UaCascade {
     #[must_use]
     pub fn new() -> Self {
         let ua_rules = parse_ua_sheet();
-        Self { ua_rules }
+        Self {
+            ua_rules,
+            system_fonts: Arc::new(DefaultSystemFonts),
+        }
+    }
+
+    /// The same cascade, answering the system font keywords of `font` from
+    /// `system_fonts` instead of [`DefaultSystemFonts`].
+    #[must_use]
+    pub fn with_system_fonts(self, system_fonts: Arc<dyn SystemFonts>) -> Self {
+        Self {
+            system_fonts,
+            ..self
+        }
     }
 
     /// The UA sheet and `sheets`, in one list — so a single
@@ -82,7 +99,12 @@ impl CascadeResolver for UaCascade {
             dom,
             |node_ref, parent| {
                 let inherited = contexts.of_parent(node_ref);
-                let (style, context) = cascade_style(node_ref, parent, inherited, dom, &indexed);
+                let surroundings = Surroundings {
+                    parent,
+                    system_fonts: self.system_fonts.as_ref(),
+                };
+                let (style, context) =
+                    cascade_style(node_ref, surroundings, inherited, dom, &indexed);
                 contexts.record(node_ref, context);
                 style
             },
@@ -124,13 +146,13 @@ impl InheritedContexts {
 /// `style=` block; with the context its own children inherit.
 fn cascade_style(
     node_ref: NodeRef<'_>,
-    parent: Option<&ComputedStyle>,
+    surroundings: Surroundings<'_>,
     inherited: &InheritedContext,
     dom: &DomSnapshot,
     sheets: &IndexedSheets<'_>,
 ) -> (ComputedStyle, InheritedContext) {
-    let base = base_style(node_ref, parent);
-    apply_author_rules(base, parent, inherited, node_ref, dom, sheets).into_parts()
+    let base = base_style(node_ref, surroundings.parent);
+    apply_author_rules(base, surroundings, inherited, node_ref, dom, sheets).into_parts()
 }
 
 /// The style before any rule applies: inherit from the parent (or take the
@@ -243,7 +265,10 @@ mod tests {
             .unwrap_or_else(|| panic!("the fixture has a <{tag}>"));
         let cascaded = apply_author_rules(
             ComputedStyle::initial(),
-            None,
+            Surroundings {
+                parent: None,
+                system_fonts: &DefaultSystemFonts,
+            },
             &InheritedContext::root(),
             node,
             &dom,

@@ -128,7 +128,7 @@ verify-mold *dirs:
 # Supply-chain audit: licenses, advisories, bans, sources
 deny:
     @command -v cargo-deny >/dev/null || { echo "cargo-deny not found — run: nix develop"; exit 1; }
-    {{cargo}} deny check
+    {{cargo}} deny check -D license-exception-not-encountered
 
 # Just the security-advisory half of `deny` (fast)
 audit:

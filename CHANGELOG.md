@@ -12,6 +12,8 @@ and that section becomes the release notes.
 
 ### Added
 
+- The `font` shorthand, so pages that set type with it no longer lose weight, size, line height and family, and size
+  keywords such as `large` in `font-size` (#67, #540).
 - Back, forward and reload buttons left of the address bar. While a page loads, reload becomes stop, and Escape on the
   page stops it too (#499, #529).
 - Draggable scrollbars beside pages wider or taller than the window, with arrow buttons and click-to-jump on the track
@@ -27,9 +29,13 @@ and that section becomes the release notes.
   `<wbr>` and soft hyphens now take effect (#56, #243, #526).
 - The address bar selects with mouse or keyboard, moves and deletes by word, undoes and redoes, and scrolls long
   addresses to keep the caret in view (#516, #527).
+- The third-party notices of the Linux archives state that KDE's blur protocol, compiled into the binary, is under the
+  LGPL, and where its public source is (#523, #541).
 
 ### Fixed
 
+- A word split at a soft hyphen right before a tag shows the hyphen, a line that starts with a styled element wraps
+  correctly, and pages with very many soft hyphens no longer stall (#531, #538).
 - Cutting from the address bar keeps the text if the clipboard refuses it; pages with many style sheets or characters no
   font has load faster; invisible characters no longer take up space; a redirected return through back or forward no
   longer jumps to the old page's scroll position (#521, #522).
