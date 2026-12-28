@@ -63,6 +63,7 @@ Subsystems (Layout, CSS, UI, DevTools) never issue direct GPU draw calls. Instea
 `DisplayList` streams containing render commands:
 
 - `DrawRect { rect: Rect, color: Color, border_radius: f32 }`
+- `StrokeRect { rect: Rect, color: Color, border_radius: f32, width: f32 }`
 - `DrawText { glyphs: Vec<GlyphInstance>, color: Color, font_id: FontId }`
 - `DrawImage { image_id: ImageId, src_rect: Rect, dst_rect: Rect }`
 - `DrawPath { path: Path2D, fill: Option<Color>, stroke: Option<Stroke> }`
@@ -117,3 +118,5 @@ The port is frozen at `F4` (ADR-0011 item 3); each bump of `graphics::PORT_SCHEM
   `rasterize_within(font, glyph, size, area)`, the part of a glyph's mask that meets a rectangle, sampled like the whole
   mask. The software backend uses the last for masks over 256px on a side and does not cache them. A provider that
   registers faces drops its size argument.
+- **7 → 8 (#71)**: `DisplayCommand::StrokeRect` and `DisplayListBuilder::stroke_rounded_rect`, the outline of a rounded
+  rectangle drawn wholly inside it, and `CommandKind::StrokeRect`. A backend that does not draw it refuses it by name.

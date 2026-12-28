@@ -366,13 +366,14 @@ fn collect_link_targets(
     targets.into_iter().collect()
 }
 
-/// The document node `id` stands for: a generated node's is its parent's.
+/// The document node `id` stands for: a generated node's is that of its
+/// nearest ancestor the document has.
 fn document_node(styled_tree: &StyledTree, id: SnapshotId) -> Option<SnapshotId> {
-    let node = styled_tree.node(id)?;
-    if node.is_generated() {
-        return node.parent();
+    let mut node = styled_tree.node(id)?;
+    while node.is_generated() {
+        node = styled_tree.node(node.parent()?)?;
     }
-    Some(id)
+    Some(node.node())
 }
 
 fn make_constraints(surface_size: SurfaceSize) -> Result<ViewportConstraints, AlloyError> {

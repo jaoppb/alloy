@@ -93,7 +93,9 @@ impl<F: FontProvider> Planner<'_, F> {
             DisplayCommand::PopClip => self.clips.pop(),
             DisplayCommand::PushOpacity { opacity } => self.open_group(*opacity),
             DisplayCommand::PopOpacity => self.close_group(),
-            DisplayCommand::DrawRect { rect, .. } => self.record(*rect),
+            DisplayCommand::DrawRect { rect, .. } | DisplayCommand::StrokeRect { rect, .. } => {
+                self.record(*rect);
+            }
             DisplayCommand::DrawImage { destination, .. } => self.record(*destination),
             DisplayCommand::DrawText {
                 glyphs, font, size, ..

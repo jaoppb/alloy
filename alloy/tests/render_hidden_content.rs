@@ -36,12 +36,24 @@ fn a_dialog_paints_its_content_only_when_open() {
     );
 }
 
+/// What the user-agent sheet gives a `<summary>`, closed and open.
+const CLOSED: &str = "display: list-item; list-style: disclosure-closed inside";
+const OPEN: &str = "display: list-item; list-style: disclosure-open inside";
+
 #[test]
 fn a_details_paints_past_its_summary_only_when_open() {
     let closed = render("<details><summary>S</summary><p>hidden</p></details>");
-    assert_eq!(closed, render("<div><div>S</div></div>"));
+    assert_eq!(
+        closed,
+        render(&format!("<div><div style='{CLOSED}'>S</div></div>"))
+    );
     let open = render("<details open><summary>S</summary><p>hidden</p></details>");
-    assert_eq!(open, render("<div><div>S</div><p>hidden</p></div>"));
+    assert_eq!(
+        open,
+        render(&format!(
+            "<div><div style='{OPEN}'>S</div><p>hidden</p></div>"
+        ))
+    );
     assert_ne!(open, closed);
 }
 
@@ -49,7 +61,7 @@ fn a_details_paints_past_its_summary_only_when_open() {
 fn a_details_without_a_summary_paints_the_default_label() {
     assert_eq!(
         render("<details><p>hidden</p></details>"),
-        render("<div><div>Details</div></div>")
+        render(&format!("<div><div style='{CLOSED}'>Details</div></div>"))
     );
 }
 
