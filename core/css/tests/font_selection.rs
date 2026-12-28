@@ -266,3 +266,21 @@ mod through_layout {
         assert_eq!(sizes, [32, 16, 40].map(|pixels| FontSize::new(au(pixels))));
     }
 }
+
+#[test]
+fn an_ignorable_character_the_face_lacks_takes_no_room() {
+    let provider = Arc::new(Faces::default());
+    let measurer = FontBackedMeasurer::new(shared(&provider));
+
+    for ignorable in ['\u{fe0f}', '\u{200d}', '\u{ad}'] {
+        let shaped = measurer
+            .measure(
+                &TextRun::new(format!("a{ignorable}b")),
+                &ComputedText::new(au(10)),
+            )
+            .unwrap();
+        let runs: Vec<_> = shaped.runs().map(faces_and_advances).collect();
+
+        assert_eq!(runs, [(NORMAL, vec![1, 0, 1])], "{ignorable:?}");
+    }
+}

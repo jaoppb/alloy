@@ -7,25 +7,27 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use clipboard::{Clipboard, ClipboardError, ClipboardText, MemoryClipboard};
-use ui::{PasteTicket, UiEffect, UiEffects};
+use ui::{CutRequest, EditTicket, UiEffect, UiEffects};
 use window::{
     HeadlessWindowSystem, InputText, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers,
     RecordingPresenter, WindowEvent, WindowSystem as _,
 };
 
 use super::test_support::{TestApp, load, loaded_window, pump};
-use crate::application::clipboard_access::{ClipboardAccess, PasteReply};
+use crate::application::clipboard_access::{ClipboardAccess, ClipboardReply};
 use crate::composition::initial_window_attributes;
 
 const PAGE: &str = "http://example.com/";
 
-/// The reference clipboard behind the loop's port. A read is answered when the
-/// test says so, standing in for the program that owns the clipboard.
+/// The reference clipboard behind the loop's port. Reads and cuts are answered
+/// when the test says so, standing in for the program that owns the clipboard.
 #[derive(Clone, Default)]
 struct HeldAnswers {
     held: MemoryClipboard,
-    asked: Rc<RefCell<VecDeque<PasteTicket>>>,
-    ready: Rc<RefCell<VecDeque<PasteReply>>>,
+    asked: Rc<RefCell<VecDeque<EditTicket>>>,
+    cuts: Rc<RefCell<VecDeque<CutRequest>>>,
+    ready: Rc<RefCell<VecDeque<ClipboardReply>>>,
+    refuses: bool,
 }
 
 impl HeldAnswers {
@@ -42,14 +44,38 @@ impl HeldAnswers {
         self.held.held().map(|text| text.as_str().to_owned())
     }
 
-    /// The owner answers every read asked so far.
+    /// A clipboard holding `text` whose owner refuses to give it up.
+    fn occupied(text: &str) -> Self {
+        Self {
+            refuses: true,
+            ..Self::holding(text)
+        }
+    }
+
+    /// The owner answers every cut, then every read, asked so far.
     fn answer(&self) {
+        self.answer_cuts();
         let mut reader = self.held.clone();
         for ticket in self.asked.borrow_mut().drain(..) {
             let outcome = reader.read_text();
             self.ready
                 .borrow_mut()
-                .push_back(PasteReply { ticket, outcome });
+                .push_back(ClipboardReply::Paste { ticket, outcome });
+        }
+    }
+
+    fn answer_cuts(&self) {
+        for cut in self.cuts.borrow_mut().drain(..) {
+            let outcome = if self.refuses {
+                Err(ClipboardError::Failed {
+                    reason: "occupied".to_owned(),
+                })
+            } else {
+                self.held.clone().write_text(cut.text())
+            };
+            self.ready
+                .borrow_mut()
+                .push_back(ClipboardReply::Cut { cut, outcome });
         }
     }
 }
@@ -59,11 +85,16 @@ impl ClipboardAccess for HeldAnswers {
         self.held.clone().write_text(&text)
     }
 
-    fn request_paste(&self, ticket: PasteTicket) {
+    fn request_cut(&self, cut: CutRequest) -> Result<(), ClipboardError> {
+        self.cuts.borrow_mut().push_back(cut);
+        Ok(())
+    }
+
+    fn request_paste(&self, ticket: EditTicket) {
         self.asked.borrow_mut().push_back(ticket);
     }
 
-    fn next_paste(&self) -> Option<PasteReply> {
+    fn next_reply(&self) -> Option<ClipboardReply> {
         self.ready.borrow_mut().pop_front()
     }
 }
@@ -298,9 +329,67 @@ fn cut_takes_the_address_and_removes_it() {
     let mut session = Session::editing(HeldAnswers::default());
 
     session.ctrl("x");
+    assert_eq!(session.text(), PAGE, "nothing is removed before the answer");
+    session.answer();
 
     assert_eq!(session.clipboard.contents().as_deref(), Some(PAGE));
     assert_eq!(session.text(), "");
+}
+
+#[test]
+fn a_cut_the_clipboard_refuses_keeps_the_address_selected() {
+    let mut session = Session::editing(HeldAnswers::occupied("kept"));
+
+    session.ctrl("x");
+    session.answer();
+
+    assert_eq!(session.text(), PAGE);
+    assert!(session.app.ui.omnibox().is_all_selected());
+    assert_eq!(session.clipboard.contents().as_deref(), Some("kept"));
+}
+
+#[test]
+fn a_cut_answered_after_the_user_moved_on_only_copies() {
+    let touches: [fn(&mut Session); 4] = [
+        |session| session.character("z", Modifiers::NONE),
+        |session| session.named(LogicalKey::End),
+        |session| session.named(LogicalKey::Escape),
+        |session| session.ctrl("a"),
+    ];
+    for touch in touches {
+        let mut session = Session::editing(HeldAnswers::default());
+
+        session.ctrl("x");
+        touch(&mut session);
+        let left = session.text();
+        session.answer();
+
+        assert_eq!(session.text(), left);
+        assert_eq!(session.clipboard.contents().as_deref(), Some(PAGE));
+    }
+}
+
+#[test]
+fn a_cut_answered_after_another_page_is_shown_keeps_its_address() {
+    let next = "http://example.com/late";
+    let mut session = Session::editing(HeldAnswers::default());
+
+    session.ctrl("x");
+    load(&mut session.app, "<p>late</p>", next);
+    session.answer();
+
+    assert_eq!(session.text(), next);
+}
+
+#[test]
+fn a_paste_asked_after_a_cut_still_lands() {
+    let mut session = Session::editing(HeldAnswers::holding("example.org"));
+
+    session.ctrl("x");
+    session.ctrl("v");
+    session.answer();
+
+    assert_eq!(session.text(), PAGE, "what was cut is what is pasted");
 }
 
 #[test]

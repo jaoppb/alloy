@@ -99,9 +99,9 @@ where
             app.complete_fetch(result);
         }
     });
-    while let Some(reply) = app.next_ready_paste() {
+    while let Some(reply) = app.next_ready_clipboard_reply() {
         events.observe_reply();
-        app.complete_paste(reply);
+        app.complete_clipboard_reply(reply);
     }
     if let Some(title) = app.take_title() {
         system.set_title(title);

@@ -28,8 +28,8 @@ pub use domain::input::{
     KeymapBinding, KeymapError, UiEffect, UiEffects, UiInput,
 };
 pub use domain::omnibox::{
-    CursorPosition, EditKey, GapBuffer, OmniboxBuffer, OmniboxClassifier, OmniboxDestination,
-    OmniboxState, PasteGate, PasteTicket, PastedText, SearchTemplate,
+    CursorPosition, CutRequest, EditGate, EditKey, EditTicket, GapBuffer, OmniboxBuffer,
+    OmniboxClassifier, OmniboxDestination, OmniboxState, PastedText, SearchTemplate,
 };
 pub use domain::render_tree::{UiHitTarget, UiNode, UiNodeChildren, UiNodeKind, UiRenderTree};
 pub use domain::theme::{self, ChromeHeight, OmniboxTheme, Theme};

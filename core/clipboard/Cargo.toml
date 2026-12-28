@@ -6,7 +6,7 @@ rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
 license.workspace = true
-description = "The replaceable Clipboard port, its headless reference and the system adapters (PRD-011, ADR-0033)."
+description = "The replaceable Clipboard port, its headless reference and the system adapters (PRD-012, ADR-0033)."
 
 # `ADR-0011` item 6: `--no-default-features` is the `no-clipboard` build, with the
 # domain, the port, the conformance suite and `MemoryClipboard` and no system

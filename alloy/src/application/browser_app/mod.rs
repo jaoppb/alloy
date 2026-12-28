@@ -45,7 +45,7 @@ use window::{InputText, KeyEvent, PhysicalPosition, Presenter, SurfaceSize, Wind
 use self::render::ui_tree_for;
 use crate::application::browser_services::BrowserServices;
 use crate::application::button_press::ButtonPress;
-use crate::application::clipboard_access::{ClipboardAccess, NoClipboard, PasteReply};
+use crate::application::clipboard_access::{ClipboardAccess, ClipboardReply, NoClipboard};
 use crate::application::compositor::{Compositor, Damage, Layout, PendingDamage, Presented};
 use crate::application::effects::EffectExecutor;
 use crate::application::event_loop;
@@ -127,14 +127,14 @@ where
         self
     }
 
-    /// The next answer to a paste already waiting, if any.
-    pub fn next_ready_paste(&self) -> Option<PasteReply> {
-        self.clipboard.next_paste()
+    /// The next answer of the clipboard already waiting, if any.
+    pub fn next_ready_clipboard_reply(&self) -> Option<ClipboardReply> {
+        self.clipboard.next_reply()
     }
 
-    /// Applies one answer to a paste.
-    pub fn complete_paste(&mut self, reply: PasteReply) {
-        self.executor().paste(reply);
+    /// Applies one answer of the clipboard.
+    pub fn complete_clipboard_reply(&mut self, reply: ClipboardReply) {
+        self.executor().answer(reply);
     }
 
     /// Navigates to `url`, then pumps until the window closes.

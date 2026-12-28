@@ -27,6 +27,8 @@ use crate::infrastructure::font::ttf_provider::{self, Rasterizer};
 
 /// How many answers to requests, and to characters, are remembered.
 const MAXIMUM_ANSWERS: usize = 65_536;
+/// How many characters no face has are remembered.
+const MAXIMUM_LACKED: usize = 65_536;
 /// How many bytes of `cmap` tables are kept for the character search.
 const MAXIMUM_CMAP_BYTES: usize = 64 * 1024 * 1024;
 /// The order generics are tried in when one has no family installed.
@@ -90,6 +92,12 @@ impl SystemFontProvider {
         self.chooser().store.reads()
     }
 
+    /// How many times a character has been searched for among the faces.
+    #[must_use]
+    pub fn character_searches(&self) -> u64 {
+        self.chooser().searches
+    }
+
     fn index(&self) -> &FontIndex {
         self.index.get_or_init(|| {
             self.directories
@@ -118,6 +126,10 @@ struct Chooser {
     store: FaceStore,
     requests: BTreeMap<FontRequest, FontId>,
     characters: BTreeMap<(FontRequest, char), FontId>,
+    /// Characters no face has: true for every request, so searched once.
+    lacked: BTreeSet<char>,
+    /// How many times every face has been asked for a character.
+    searches: u64,
     /// Faces whose file no longer parses.
     broken: BTreeSet<usize>,
     cmaps: CmapCache,
@@ -264,25 +276,49 @@ impl Chooser {
         request: &FontRequest,
         character: char,
     ) -> Option<FontId> {
+        if self.lacked.contains(&character) {
+            return self.primary(index, request);
+        }
         let key = (request.clone(), character);
         if let Some(id) = self.characters.get(&key) {
             return Some(*id);
         }
+        let Some(id) = self.search(index, request, character) else {
+            self.lack(character);
+            return self.primary(index, request);
+        };
+        remember(&mut self.characters, key, id);
+        Some(id)
+    }
+
+    fn search(
+        &mut self,
+        index: &FontIndex,
+        request: &FontRequest,
+        character: char,
+    ) -> Option<FontId> {
+        self.searches = self.searches.saturating_add(1);
         let wanted = (request.weight(), character);
         let listed = request.families().find_map(|family| {
             let position = self.for_family(index, request, family)?;
             self.having(index, position, wanted)
         });
-        let found = listed
+        listed
             .or_else(|| {
                 let position = self.for_generic(index, request, GenericFamily::Serif)?;
                 self.having(index, position, wanted)
             })
             .or_else(|| self.any_family(index, request, wanted))
-            .or_else(|| (0..index.len()).find_map(|position| self.having(index, position, wanted)));
-        let id = found.map_or_else(|| self.primary(index, request), Some)?;
-        remember(&mut self.characters, key, id);
-        Some(id)
+            .or_else(|| (0..index.len()).find_map(|position| self.having(index, position, wanted)))
+    }
+
+    /// Keeps the lacked characters within [`MAXIMUM_LACKED`], emptying a full
+    /// set.
+    fn lack(&mut self, character: char) {
+        if self.lacked.len() >= MAXIMUM_LACKED {
+            self.lacked.clear();
+        }
+        self.lacked.insert(character);
     }
 }
 

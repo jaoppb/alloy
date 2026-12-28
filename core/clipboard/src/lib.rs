@@ -1,6 +1,6 @@
 //! # `clipboard` — the `Clipboard` port
 //!
-//! Text to and from the system clipboard (`PRD-011`, `ADR-0033`), under the
+//! Text to and from the system clipboard (`PRD-012`, `ADR-0033`), under the
 //! `ADR-0011` Replaceable Port Contract. Mechanism only: what a paste may
 //! contain is the caller's rule (the address bar's is in `core/ui`), and *when*
 //! to wait is the caller's too — a read waits for another program, so `alloy`
@@ -20,7 +20,7 @@ pub mod domain;
 pub mod infrastructure;
 
 /// The observable version of this port's vocabulary (`ADR-0011` item 3). A
-/// change after the freeze needs a migration note in `PRD-011`.
+/// change after the freeze needs a migration note in `PRD-012`.
 ///
 /// `1`: `read_text` and `write_text` over UTF-8 text (#498).
 pub const PORT_SCHEMA_VERSION: u32 = 1;

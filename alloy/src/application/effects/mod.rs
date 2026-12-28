@@ -8,9 +8,9 @@
 use browser::{BrowserEffect, BrowsingContext, Effects, FetchResult, MarkupDiscoverer};
 use clipboard::ClipboardText;
 use network::Url;
-use ui::{UiController, UiEffect, UiEffects};
+use ui::{CutRequest, UiController, UiEffect, UiEffects};
 
-use crate::application::clipboard_access::{ClipboardAccess, NoClipboard, PasteReply};
+use crate::application::clipboard_access::{ClipboardAccess, ClipboardReply, NoClipboard};
 use crate::application::compositor::{Damage, PendingDamage};
 use crate::application::pending_title::PendingTitle;
 use crate::application::ports::FetchExecutor;
@@ -54,31 +54,45 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
     }
 
     /// Hands the clipboard's answer to the chrome, which decides whether it
-    /// still applies. An unreadable clipboard changes nothing.
-    pub fn paste(&mut self, reply: PasteReply) {
-        match reply.outcome {
-            Ok(text) => {
-                let effects = self.ui.paste(reply.ticket, &text);
-                self.execute_ui(effects);
+    /// still applies. A clipboard that failed changes nothing.
+    pub fn answer(&mut self, reply: ClipboardReply) {
+        let effects = match reply {
+            ClipboardReply::Paste {
+                ticket,
+                outcome: Ok(text),
+            } => self.ui.paste(ticket, &text),
+            ClipboardReply::Cut {
+                cut,
+                outcome: Ok(()),
+            } => self.ui.finish_cut(&cut),
+            ClipboardReply::Paste {
+                outcome: Err(error),
+                ..
+            } => {
+                tracing::warn!(%error, "nothing was pasted");
+                return;
             }
-            Err(error) => tracing::warn!(%error, "nothing was pasted"),
-        }
+            ClipboardReply::Cut {
+                outcome: Err(error),
+                ..
+            } => {
+                tracing::warn!(%error, "nothing was cut");
+                return;
+            }
+        };
+        self.execute_ui(effects);
     }
 
-    /// Removes the text only once the clipboard has taken it.
-    fn cut(&mut self, text: ClipboardText) {
-        if self.copy(text) {
-            let effects = self.ui.finish_cut();
-            self.execute_ui(effects);
-        }
-    }
-
-    fn copy(&self, text: ClipboardText) -> bool {
-        let copied = self.clipboard.copy(text);
-        if let Err(error) = &copied {
+    fn copy(&self, text: ClipboardText) {
+        if let Err(error) = self.clipboard.copy(text) {
             tracing::warn!(%error, "nothing was copied");
         }
-        copied.is_ok()
+    }
+
+    fn request_cut(&self, cut: CutRequest) {
+        if let Err(error) = self.clipboard.request_cut(cut) {
+            tracing::warn!(%error, "nothing was cut");
+        }
     }
 
     /// Starts navigating to `url`; the document arrives later as a
@@ -113,10 +127,8 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
                 self.damage.record(Damage::Chrome);
             }
             UiEffect::RequestPaste(ticket) => self.clipboard.request_paste(ticket),
-            UiEffect::Copy(text) => {
-                self.copy(text);
-            }
-            UiEffect::Cut(text) => self.cut(text),
+            UiEffect::Copy(text) => self.copy(text),
+            UiEffect::Cut(cut) => self.request_cut(cut),
             UiEffect::ScrollBy { x, y } => {
                 let effects = self.browsing.scroll_by(x, y);
                 self.execute_browser(effects);

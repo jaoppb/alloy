@@ -9,21 +9,27 @@ use std::thread;
 use std::time::Duration;
 
 use clipboard::{Clipboard, ClipboardError, ClipboardText};
-use ui::PasteTicket;
+use ui::{CutRequest, EditTicket};
 
-use crate::application::clipboard_access::{ClipboardAccess, PasteReply};
+use crate::application::clipboard_access::{ClipboardAccess, ClipboardReply};
 
 /// How long closing waits for each thread: enough to hand the text over to a
 /// clipboard manager, short enough that a silent program cannot hold Alloy open.
 const CLOSING_WAIT: Duration = Duration::from_millis(500);
 
+/// What the writing thread is asked to do.
+enum Write {
+    Copy(ClipboardText),
+    Cut(CutRequest),
+}
+
 /// The clipboard behind two worker threads.
 pub struct ThreadClipboard {
     // The reader is declared first and so closed first: the writer's clipboard
     // must be the last one alive for `arboard` to hand its text over on X11.
-    reader: Worker<PasteTicket>,
-    writer: Worker<ClipboardText>,
-    replies: Receiver<PasteReply>,
+    reader: Worker<EditTicket>,
+    writer: Worker<Write>,
+    replies: Receiver<ClipboardReply>,
 }
 
 impl ThreadClipboard {
@@ -37,14 +43,21 @@ impl ThreadClipboard {
         mut writer: Box<dyn Clipboard>,
     ) -> std::io::Result<Self> {
         let (answer, replies) = channel();
+        let written = answer.clone();
         let reader = Worker::spawn("alloy-clipboard-read", move |ticket| {
             let outcome = reader.read_text();
             // A closed inbox means the session ended.
-            let _ = answer.send(PasteReply { ticket, outcome });
+            let _ = answer.send(ClipboardReply::Paste { ticket, outcome });
         })?;
-        let writer = Worker::spawn("alloy-clipboard-write", move |text| {
-            if let Err(error) = writer.write_text(&text) {
-                tracing::warn!(%error, "the clipboard did not take the copied text");
+        let writer = Worker::spawn("alloy-clipboard-write", move |job| match job {
+            Write::Copy(text) => {
+                if let Err(error) = writer.write_text(&text) {
+                    tracing::warn!(%error, "the clipboard did not take the copied text");
+                }
+            }
+            Write::Cut(cut) => {
+                let outcome = writer.write_text(cut.text());
+                let _ = written.send(ClipboardReply::Cut { cut, outcome });
             }
         })?;
         Ok(Self {
@@ -57,16 +70,20 @@ impl ThreadClipboard {
 
 impl ClipboardAccess for ThreadClipboard {
     fn copy(&self, text: ClipboardText) -> Result<(), ClipboardError> {
-        self.writer.send(text)
+        self.writer.send(Write::Copy(text))
     }
 
-    fn request_paste(&self, ticket: PasteTicket) {
+    fn request_cut(&self, cut: CutRequest) -> Result<(), ClipboardError> {
+        self.writer.send(Write::Cut(cut))
+    }
+
+    fn request_paste(&self, ticket: EditTicket) {
         if let Err(error) = self.reader.send(ticket) {
             tracing::warn!(%error, "the clipboard cannot be read");
         }
     }
 
-    fn next_paste(&self) -> Option<PasteReply> {
+    fn next_reply(&self) -> Option<ClipboardReply> {
         self.replies.try_recv().ok()
     }
 }

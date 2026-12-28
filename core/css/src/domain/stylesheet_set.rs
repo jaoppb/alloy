@@ -11,6 +11,8 @@
 //! [`crate::PORT_SCHEMA_VERSION`] is bumped to 2 for exactly this
 //! (`ADR-0011` item 3).
 
+use std::sync::Arc;
+
 use core::fmt;
 
 use crate::domain::declaration::{DeclarationBlock, Importance};
@@ -136,11 +138,12 @@ impl fmt::Display for StyleRule {
     }
 }
 
-/// A rule tagged with the origin it came from.
+/// A rule tagged with the origin it came from. Sets composed from other sets
+/// share their rules instead of copying them.
 #[derive(Clone, Debug, PartialEq)]
 struct OriginRule {
     origin: Origin,
-    rule: StyleRule,
+    rule: Arc<StyleRule>,
 }
 
 /// The `style=` block of each element that has one, keyed by the snapshot node
@@ -212,6 +215,7 @@ impl StyleSheetSet {
 
     /// Appends a rule for `origin`.
     pub fn push_rule(&mut self, origin: Origin, rule: StyleRule) {
+        let rule = Arc::new(rule);
         self.rules.push(OriginRule { origin, rule });
     }
 
@@ -245,7 +249,9 @@ impl StyleSheetSet {
     }
 
     pub fn rules(&self) -> impl Iterator<Item = (Origin, &StyleRule)> + '_ {
-        self.rules.iter().map(|entry| (entry.origin, &entry.rule))
+        self.rules
+            .iter()
+            .map(|entry| (entry.origin, entry.rule.as_ref()))
     }
 
     /// The presentational hint block of `node`, or `None`.
@@ -313,7 +319,7 @@ impl StyleSheetSet {
             return;
         }
         for entry in &mut self.rules {
-            entry.rule.apply_media(media);
+            Arc::make_mut(&mut entry.rule).apply_media(media);
         }
     }
 }
@@ -322,10 +328,10 @@ impl StyleSheetSet {
 fn unconditional(entry: &OriginRule) -> OriginRule {
     OriginRule {
         origin: entry.origin,
-        rule: StyleRule::new(
+        rule: Arc::new(StyleRule::new(
             entry.rule.selectors.clone(),
             entry.rule.declarations.clone(),
-        ),
+        )),
     }
 }
 
@@ -335,6 +341,21 @@ mod tests {
     use crate::domain::length::Length;
     use crate::domain::media::{MediaCondition, MediaFeature};
     use graphics::Au;
+
+    #[test]
+    fn a_set_absorbed_from_a_clone_shares_its_rules() {
+        let mut source = StyleSheetSet::new();
+        source.push_rule(
+            Origin::Author,
+            StyleRule::new(SelectorList::default(), DeclarationBlock::default()),
+        );
+        let mut composed = StyleSheetSet::new();
+
+        composed.absorb(source.clone());
+
+        let shared = source.rules().zip(composed.rules());
+        assert!(shared.map(|(a, b)| std::ptr::eq(a.1, b.1)).eq([true]));
+    }
 
     fn px(pixels: i32) -> Au {
         Au::from_whole_px(pixels).unwrap()

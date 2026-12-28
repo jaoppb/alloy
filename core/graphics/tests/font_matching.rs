@@ -107,6 +107,28 @@ fn weight_slant_and_width_choose_among_the_faces_of_a_family() {
 }
 
 #[test]
+fn a_family_without_the_wanted_slant_takes_the_other_slanted_face_first() {
+    let face = |advance, italic, oblique| {
+        Named {
+            italic,
+            oblique,
+            ..Named::new("Test", advance)
+        }
+        .font()
+    };
+    let upright = ("upright.ttf", face(100, false, false));
+    let italic = provider(
+        "no-oblique",
+        &[upright.clone(), ("z.ttf", face(200, true, false))],
+    );
+    let oblique = provider("no-italic", &[upright, ("z.ttf", face(300, false, true))]);
+    let asked = |slant| named("Test").with_slant(slant);
+
+    assert_eq!(chosen(&italic, &asked(FaceSlant::Oblique)), 200);
+    assert_eq!(chosen(&oblique, &asked(FaceSlant::Italic)), 300);
+}
+
+#[test]
 fn a_missing_weight_takes_the_next_one_in_css_order() {
     let files: Vec<(String, Vec<u8>)> = [300, 600]
         .into_iter()
@@ -291,6 +313,25 @@ fn a_character_the_face_lacks_is_found_in_list_serif_then_any_family() {
     let heavy = request.clone().with_weight(FaceWeight::new(700));
     let id = fonts.face_for_char(&heavy, 'z').unwrap();
     assert_eq!(units(&fonts, id), 700);
+}
+
+#[test]
+fn a_character_no_face_has_is_searched_for_once_whatever_asks() {
+    let fonts = provider(
+        "lacked",
+        &[
+            ("a.ttf", Named::new("One", 100).font()),
+            ("b.ttf", Named::new("Two", 200).font()),
+        ],
+    );
+    let found = |request: &FontRequest| units(&fonts, fonts.face_for_char(request, '?').unwrap());
+    let heavy = named("Two").with_weight(FaceWeight::new(700));
+
+    assert_eq!(found(&named("One")), 100);
+    assert_eq!(found(&named("Two")), 200, "each keeps its own primary face");
+    assert_eq!(found(&heavy), 200);
+
+    assert_eq!(fonts.character_searches(), 1);
 }
 
 #[test]

@@ -327,6 +327,19 @@ fn a_stylesheet_for_the_current_page_is_absorbed_and_damages_the_content() {
 }
 
 #[test]
+fn a_stylesheet_that_arrives_after_the_sheets_were_read_is_in_the_next_read() {
+    let mut context = context();
+    let navigation = load(&mut context, "<body>hi</body>", &page("a.html"));
+    let answer = |rule| stylesheet_result(navigation, MediaQuery::always(), rule);
+    context.complete(answer("p { color: red }"));
+    assert_eq!(context.document().unwrap().sheets().rules().count(), 1);
+
+    context.complete(answer("a { color: blue }"));
+
+    assert_eq!(context.document().unwrap().sheets().rules().count(), 2);
+}
+
+#[test]
 fn a_stylesheet_with_never_matching_media_is_not_absorbed() {
     let mut context = context();
     let navigation = load(&mut context, "<body>hi</body>", &page("a.html"));
