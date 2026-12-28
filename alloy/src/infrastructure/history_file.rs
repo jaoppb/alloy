@@ -116,6 +116,7 @@ impl<S: StateStorage> HistoryFile<S> {
     pub fn clear(mut self) -> io::Result<()> {
         remove_if_there(&self.directory.join(WRITTEN_FILE))?;
         remove_if_there(&self.directory.join(HISTORY_FILE))?;
+        self.storage.sync_directory(&self.directory)?;
         self.end_session()
     }
 
