@@ -291,8 +291,8 @@ fn source_span_and_stage_print_readably() {
 #[test]
 fn the_port_schema_version_and_support_registries_are_pinned() {
     assert_eq!(
-        PORT_SCHEMA_VERSION, 33,
-        "version 33 adds list-style and the generated marker node (issue #71)"
+        PORT_SCHEMA_VERSION, 34,
+        "version 34 holds a decoration colour as currentcolor or a colour (issue #57)"
     );
     assert_eq!(SUPPORTED_PROPERTIES.len(), 153);
     assert!(SUPPORTED_PROPERTIES.contains(&"flex"));

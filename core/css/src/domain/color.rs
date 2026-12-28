@@ -166,3 +166,42 @@ mod tests {
         );
     }
 }
+
+/// A colour that may be left to the element's `color` property: what borders
+/// and text decorations hold.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ColorOrCurrent {
+    /// `currentcolor`, the CSS `initial` value: resolved at paint time against
+    /// the `color` of the element the value belongs to.
+    #[default]
+    CurrentColor,
+    /// An explicit colour.
+    Color(CssColor),
+}
+
+impl ColorOrCurrent {
+    /// The colour drawn given the element's `color`.
+    #[must_use]
+    pub const fn resolve(self, current_color: CssColor) -> CssColor {
+        match self {
+            Self::CurrentColor => current_color,
+            Self::Color(color) => color,
+        }
+    }
+}
+
+impl From<CssColor> for ColorOrCurrent {
+    fn from(color: CssColor) -> Self {
+        Self::Color(color)
+    }
+}
+
+impl fmt::Display for ColorOrCurrent {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CurrentColor => formatter.write_str("currentcolor"),
+            Self::Color(color) => color.fmt(formatter),
+        }
+    }
+}
