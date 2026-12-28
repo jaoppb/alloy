@@ -54,3 +54,12 @@ Option 1.
 - Bad: layout stores every glyph, so a long page uses more memory.
 - Bad: a painter draws at whatever size its face has; a measurer that scales with `font-size` while the face does not
   (the synthetic test path) shows it, until #57 passes the size to the face.
+
+---
+
+## Amendment (issue #56, line breaking)
+
+Layout finds line breaks with `unicode-linebreak` (UAX #14) and grapheme clusters and words with `unicode-segmentation`
+(UAX #29). Both are dependencies of `core/css`, used only under `infrastructure/`; neither has dependencies of its own,
+and both ship their licence texts (`unicode-linebreak` Apache-2.0, `unicode-segmentation` MIT OR Apache-2.0).
+`unicode-linebreak` had its last release in 2023 and follows Unicode 15: later characters get the default rule.

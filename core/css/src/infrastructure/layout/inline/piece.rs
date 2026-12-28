@@ -3,27 +3,54 @@
 
 use std::rc::Rc;
 
-use graphics::{Au, FontId, FontSize, GlyphId};
+use graphics::{Au, FaceMetrics, FontId, FontSize, GlyphId};
 
+use super::breaking::Join;
 use super::extent::Extent;
-use super::spacing::{NO_BREAK_SPACE, Spacing};
+use super::spacing::{SOFT_HYPHEN, Slice};
 use crate::domain::computed::inline_style::WhiteSpace;
 use crate::domain::dom_snapshot::SnapshotId;
-use crate::domain::text::ShapedText;
 
 /// What a piece of segmented text is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PieceKind {
-    /// Ink: a word, or a whole preserved line under `white-space: pre`.
+    /// Ink: a word, or the part of one a line may break after.
     Word,
-    /// A single space between two words — a soft wrap opportunity.
-    Space,
+    /// Spaces: one collapsed space, or a preserved run of them.
+    Space { trailing: Trailing },
+    /// A preserved tab, which runs to the next multiple of `step` from the
+    /// start of its line.
+    Tab { step: Au, trailing: Trailing },
     /// A `\n` under `white-space: pre` or a `<br>` — a mandatory break.
     Break,
     /// An atomic inline (`inline-block`): placed like a word, never split.
     Atomic,
     /// Where an inline box with no content sits.
     Mark,
+}
+
+/// What becomes of white space a line ends in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Trailing {
+    /// Collapsed space: dropped, at a line's start as at its end.
+    Trimmed,
+    /// Preserved space of text that wraps: it stays, and alignment,
+    /// justification and min-content do not see it.
+    Hangs,
+    /// Preserved space of text that never wraps: as any other content.
+    Stands,
+}
+
+impl Trailing {
+    pub(super) const fn of(white_space: WhiteSpace) -> Self {
+        if white_space.collapses_spaces() {
+            return Self::Trimmed;
+        }
+        if white_space.allows_soft_wrap() {
+            return Self::Hangs;
+        }
+        Self::Stands
+    }
 }
 
 /// A piece's room on its line: how wide, and how far it reaches above and
@@ -50,6 +77,10 @@ impl Metrics {
     /// edge (CSS 2.1 §10.8.1).
     pub(super) const fn on_baseline(width: Au, height: Au) -> Self {
         Self::new(width, height, Au::ZERO)
+    }
+
+    pub(super) const fn with_width(self, width: Au) -> Self {
+        Self { width, ..self }
     }
 
     pub(super) const fn width(self) -> Au {
@@ -114,6 +145,16 @@ impl PieceGlyph {
     pub(super) const fn gaps_before(self) -> i32 {
         self.gaps_before
     }
+
+    /// This glyph as a later piece of its word holds it: moved `shift`, with
+    /// the `gaps` of the pieces before no longer counted.
+    pub(super) const fn rebased(self, shift: Au, gaps: i32) -> Self {
+        Self {
+            offset: self.offset.saturating_add(shift),
+            gaps_before: self.gaps_before.saturating_sub(gaps),
+            ..self
+        }
+    }
 }
 
 /// One measured piece of an inline run, with the text it draws — `None` for
@@ -128,30 +169,29 @@ pub(super) struct Piece {
     /// What the piece asks of its line box's height; `None` for a mark, which
     /// asks nothing.
     pub(super) line: Option<Extent>,
-    pub(super) white_space: WhiteSpace,
+    /// Whether a line may break before it.
+    pub(super) join: Join,
     pub(super) text: Option<Rc<str>>,
     pub(super) glyphs: Rc<[PieceGlyph]>,
+    /// The hyphen to add when a line breaks after the piece.
+    pub(super) hyphen: Option<Rc<Slice>>,
     /// The places justification may widen: the space itself, or each no-break
     /// space of a word.
     pub(super) gaps: i32,
 }
 
 impl Piece {
-    /// A piece that draws nothing.
-    pub(super) fn blank(
-        node: SnapshotId,
-        kind: PieceKind,
-        metrics: Metrics,
-        white_space: WhiteSpace,
-    ) -> Self {
+    /// A piece that draws nothing, held to what precedes it.
+    pub(super) fn blank(node: SnapshotId, kind: PieceKind, metrics: Metrics) -> Self {
         Self {
             node,
             kind,
             metrics,
             line: None,
-            white_space,
+            join: Join::Held,
             text: None,
             glyphs: Rc::from([]),
+            hyphen: None,
             gaps: 0,
         }
     }
@@ -164,33 +204,78 @@ impl Piece {
         }
     }
 
-    /// This piece drawing `text` with the glyphs of `shaped`, spaced: as wide
-    /// as the pen goes, as tall as the face of the first run.
-    pub(super) fn drawing(self, text: &str, shaped: &ShapedText, spacing: Spacing) -> Self {
-        let spaced = spacing.place(text, shaped);
-        let face = shaped.metrics();
+    /// This piece with `join` before it.
+    pub(super) fn joined(self, join: Join) -> Self {
+        Self { join, ..self }
+    }
+
+    /// This piece drawing `text` as `slice` places it: as wide as the pen
+    /// goes, as tall as `face`.
+    pub(super) fn drawing(self, text: &str, slice: Slice, face: FaceMetrics) -> Self {
         let gaps = match self.kind {
-            PieceKind::Space => 1,
-            _ => spaced.no_break_spaces,
+            PieceKind::Space { .. } => i32::try_from(text.len()).unwrap_or(i32::MAX),
+            PieceKind::Tab { .. } => 0,
+            _ => slice.no_break_spaces,
         };
         Self {
-            metrics: Metrics::new(spaced.width, face.ascent(), face.descent()),
+            metrics: Metrics::new(slice.width, face.ascent(), face.descent()),
             text: Some(Rc::from(text)),
-            glyphs: Rc::from(spaced.glyphs),
+            glyphs: Rc::from(slice.glyphs),
             gaps,
             ..self
         }
     }
 
-    /// Whether this piece and `next`, with no space between them, share a
-    /// line: two stretches of one word do, past a hyphen they need not, and a
-    /// box beside them stays only when a no-break space holds it.
-    pub(super) fn holds(&self, next: &Self) -> bool {
-        let before = self.text.as_deref().unwrap_or_default();
-        let after = next.text.as_deref().unwrap_or_default();
-        if before.ends_with(NO_BREAK_SPACE) || after.starts_with(NO_BREAK_SPACE) {
-            return true;
+    /// Whether white space, or a mark, that a line may end in without it.
+    pub(super) const fn may_trail(&self) -> bool {
+        match self.kind {
+            PieceKind::Mark => true,
+            PieceKind::Space { trailing } | PieceKind::Tab { trailing, .. } => {
+                !matches!(trailing, Trailing::Stands)
+            }
+            _ => false,
         }
-        self.kind == PieceKind::Word && next.kind == PieceKind::Word && !before.ends_with('-')
+    }
+
+    pub(super) const fn is_trimmed_space(&self) -> bool {
+        matches!(
+            self.kind,
+            PieceKind::Space {
+                trailing: Trailing::Trimmed
+            }
+        )
+    }
+
+    pub(super) fn ends_in_soft_hyphen(&self) -> bool {
+        self.text
+            .as_deref()
+            .is_some_and(|text| text.ends_with(SOFT_HYPHEN))
+    }
+
+    /// Where the pen is after this piece, from `pen`, and the width that
+    /// takes: its own, or for a tab the way to the next stop.
+    pub(super) const fn width_from(&self, pen: Au) -> Au {
+        let PieceKind::Tab { step, .. } = self.kind else {
+            return self.metrics.width();
+        };
+        let Some(past) = pen.raw().checked_rem(step.raw()) else {
+            return Au::ZERO;
+        };
+        step.saturating_sub(Au::from_raw(past))
+    }
+
+    /// This piece ending a line at its soft hyphen, the hyphen shown.
+    pub(super) fn hyphenated(&self) -> Self {
+        let Some(hyphen) = &self.hyphen else {
+            return self.clone();
+        };
+        let width = self.metrics.width();
+        let added = hyphen.glyphs.iter().map(|glyph| glyph.shifted(width));
+        Self {
+            metrics: self.metrics.with_width(width.saturating_add(hyphen.width)),
+            glyphs: self.glyphs.iter().copied().chain(added).collect(),
+            hyphen: None,
+            ..self.clone()
+        }
     }
 }

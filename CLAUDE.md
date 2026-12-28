@@ -141,7 +141,9 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
 - **#56 — layout places the glyphs** (ADR-0031): `TextMeasurer::measure` answers `ShapedText`, `FragmentText` carries
   `PlacedRun`s and paint only translates and draws them. Line boxes follow CSS 2.1 §10.8 (strut, half-leading),
   `letter-spacing`, `word-spacing` and `justify` are in the glyph positions, and U+00A0 never collapses or breaks.
-  Unicode line breaking, `pre-wrap`/`pre-line`, `<wbr>`, soft hyphens, `text-transform` and `lang` are the second PR.
+  **Second PR**: UAX #14 breaks over the whole inline run (`unicode-linebreak`, `unicode-segmentation`, only in `css`
+  infrastructure), `overflow-wrap`/`word-break`, `pre-wrap`/`pre-line` with tab stops and hanging spaces, `<wbr>`, soft
+  hyphens, `text-transform` with the language rules and `StyledNode::language`. `css::PORT_SCHEMA_VERSION = 35`.
 - **#372 — session history** (ADR-0019 and ADR-0027 amendments): `core/browser`'s `SessionHistory` (50 entries of
   address, title and offset) changes only when a page lands; section entries of one document are traversed without a
   fetch; a returned page is held at its saved offset until the user scrolls. Keys are per host (`Keymap::for_host`),

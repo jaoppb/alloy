@@ -24,6 +24,9 @@ pub enum NodeRole {
     /// A `<br>`: a forced line break inside the inline formatting context
     /// (WHATWG HTML §15.3.4, `br { display-outside: newline }`).
     LineBreak,
+    /// A `<wbr>`: a place a line may break, even where it may not wrap
+    /// (WHATWG HTML §15.3.4, `wbr { display-outside: break-opportunity }`).
+    BreakOpportunity,
     /// A text node. A flex container wraps a contiguous run of them in one
     /// anonymous item (CSS Flexbox L1 §4, issue #234).
     Text,
@@ -37,6 +40,7 @@ impl NodeRole {
         match (kind, tag) {
             (SnapshotNodeKind::Text, _) => Self::Text,
             (_, Some(TagName::Br)) => Self::LineBreak,
+            (_, Some(tag)) if tag.as_str().eq_ignore_ascii_case("wbr") => Self::BreakOpportunity,
             _ => Self::Ordinary,
         }
     }
@@ -45,6 +49,12 @@ impl NodeRole {
     #[must_use]
     pub const fn is_text(self) -> bool {
         matches!(self, Self::Text)
+    }
+
+    /// Whether a line may break at this node.
+    #[must_use]
+    pub const fn is_break_opportunity(self) -> bool {
+        matches!(self, Self::BreakOpportunity)
     }
 
     /// Whether this node forces a line break.
@@ -63,6 +73,7 @@ mod tests {
         let element = |tag| NodeRole::for_node(SnapshotNodeKind::Element, Some(tag));
         assert_eq!(element(&TagName::Br), NodeRole::LineBreak);
         assert_eq!(element(&TagName::Span), NodeRole::Ordinary);
+        assert!(element(&TagName::new("wbr").unwrap()).is_break_opportunity());
         let comment = NodeRole::for_node(SnapshotNodeKind::Comment, None);
         assert_eq!(comment, NodeRole::Ordinary);
         let text = NodeRole::for_node(SnapshotNodeKind::Text, None);

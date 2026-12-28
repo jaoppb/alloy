@@ -11,6 +11,7 @@ pub mod error;
 pub mod font_context;
 pub mod identifier;
 pub mod input_type;
+pub mod language;
 pub mod layout_box_tree;
 pub mod length;
 pub(crate) mod limits;

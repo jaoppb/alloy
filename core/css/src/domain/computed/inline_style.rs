@@ -4,8 +4,8 @@
 //! Both are exposed to the layout engine as **questions**
 //! ([`WhiteSpace::collapses_spaces`], [`WhiteSpace::allows_soft_wrap`],
 //! [`WhiteSpace::preserves_newlines`]) rather than as a variant to `match` on:
-//! the three behaviours are what `inline.rs` actually needs, and keeping the
-//! mapping here means a fourth keyword (`pre-wrap`, v0.7) changes one file.
+//! the three behaviours are what inline layout actually needs, and every
+//! keyword is one combination of them.
 
 use core::fmt;
 
@@ -56,25 +56,29 @@ pub enum WhiteSpace {
     Pre,
     /// White space collapses as in `normal`, but lines never wrap.
     NoWrap,
+    /// White space is preserved and lines wrap.
+    PreWrap,
+    /// White space collapses, a newline breaks a line, and lines wrap.
+    PreLine,
 }
 
 impl WhiteSpace {
     /// Whether a run of white space becomes a single space.
     #[must_use]
     pub const fn collapses_spaces(self) -> bool {
-        matches!(self, Self::Normal | Self::NoWrap)
+        matches!(self, Self::Normal | Self::NoWrap | Self::PreLine)
     }
 
-    /// Whether a line may break at a space or after a hyphen.
+    /// Whether a line may wrap.
     #[must_use]
     pub const fn allows_soft_wrap(self) -> bool {
-        matches!(self, Self::Normal)
+        matches!(self, Self::Normal | Self::PreWrap | Self::PreLine)
     }
 
     /// Whether a `\n` in the source forces a line break.
     #[must_use]
     pub const fn preserves_newlines(self) -> bool {
-        matches!(self, Self::Pre)
+        matches!(self, Self::Pre | Self::PreWrap | Self::PreLine)
     }
 
     /// The keyword as it appears in a stylesheet.
@@ -84,6 +88,8 @@ impl WhiteSpace {
             Self::Normal => "normal",
             Self::Pre => "pre",
             Self::NoWrap => "nowrap",
+            Self::PreWrap => "pre-wrap",
+            Self::PreLine => "pre-line",
         }
     }
 }
@@ -119,6 +125,8 @@ mod tests {
             (WhiteSpace::Normal, true, true, false),
             (WhiteSpace::NoWrap, true, false, false),
             (WhiteSpace::Pre, false, false, true),
+            (WhiteSpace::PreWrap, false, true, true),
+            (WhiteSpace::PreLine, true, true, true),
         ];
         for (mode, collapses, wraps, newlines) in table {
             assert_eq!(mode.collapses_spaces(), collapses, "{mode}");

@@ -390,6 +390,8 @@ pub(crate) fn parse_white_space(tokens: &[Token]) -> Option<WhiteSpace> {
     keyword(tokens).and_then(|name| match name.as_str() {
         "normal" => Some(WhiteSpace::Normal),
         "pre" => Some(WhiteSpace::Pre),
+        "pre-wrap" => Some(WhiteSpace::PreWrap),
+        "pre-line" => Some(WhiteSpace::PreLine),
         "nowrap" => Some(WhiteSpace::NoWrap),
         _ => None,
     })

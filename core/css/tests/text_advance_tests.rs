@@ -435,17 +435,20 @@ fn text_decoration_shorthand_accepts_a_functional_colour() {
 
 #[test]
 fn text_transform_behavior_and_parsing() {
-    assert_eq!(TextTransform::None.apply("alloy browser"), "alloy browser");
     assert_eq!(
-        TextTransform::Uppercase.apply("alloy browser"),
-        "ALLOY BROWSER"
-    );
-    assert_eq!(
-        TextTransform::Lowercase.apply("ALLOY BROWSER"),
+        css::transform_text(TextTransform::None, None, "alloy browser"),
         "alloy browser"
     );
     assert_eq!(
-        TextTransform::Capitalize.apply("alloy browser engine"),
+        css::transform_text(TextTransform::Uppercase, None, "alloy browser"),
+        "ALLOY BROWSER"
+    );
+    assert_eq!(
+        css::transform_text(TextTransform::Lowercase, None, "ALLOY BROWSER"),
+        "alloy browser"
+    );
+    assert_eq!(
+        css::transform_text(TextTransform::Capitalize, None, "alloy browser engine"),
         "Alloy Browser Engine"
     );
 

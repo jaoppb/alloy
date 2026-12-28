@@ -37,8 +37,25 @@ fn merges(left: &str, right: &str) -> bool {
         (_, '%') => last.is_ascii_digit(),
         (_, '.') => last.is_ascii_digit() && second_is_digit,
         // One name or dimension, or with `(` a function.
-        _ => is_identifier_char(last) && (continues_name(first) || first == '('),
+        _ => ends_in_name(left, last) && (continues_name(first) || first == '('),
     }
+}
+
+/// Whether `left`, ending in `last`, ends inside a name: in a name character,
+/// or in an escaped one, which a name keeps whatever it is (`a\!`).
+fn ends_in_name(left: &str, last: char) -> bool {
+    is_identifier_char(last) || is_escaped_last(left)
+}
+
+/// Whether an odd number of backslashes stands before the last character.
+fn is_escaped_last(left: &str) -> bool {
+    let mut before = left.chars().rev().skip(1);
+    before
+        .by_ref()
+        .take_while(|&character| character == '\\')
+        .count()
+        % 2
+        == 1
 }
 
 fn continues_name(character: char) -> bool {

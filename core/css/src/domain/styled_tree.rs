@@ -21,6 +21,7 @@ use crate::domain::disclosure::{DEFAULT_SUMMARY_LABEL, Disclosures};
 use crate::domain::dom_snapshot::{ChildIds, DomSnapshot, NodeRef, SnapshotId, SnapshotNodeKind};
 use crate::domain::font_context::{FontContext, RootFontSize};
 use crate::domain::input_type::InputType;
+use crate::domain::language::Language;
 use crate::domain::length::Length;
 use crate::domain::list_marker::{ItemFacts, MarkerKind, counter_text, number_items};
 use crate::domain::node_role::NodeRole;
@@ -49,6 +50,7 @@ pub struct StyledNode {
     role: NodeRole,
     marker: Option<MarkerKind>,
     is_generated: bool,
+    language: Option<Language>,
 }
 
 impl StyledNode {
@@ -59,6 +61,7 @@ impl StyledNode {
         details: SnapshotId,
         style: &ComputedStyle,
         is_open: bool,
+        language: Option<Language>,
     ) -> Self {
         let triangle = if is_open {
             ListStyleType::DisclosureOpen
@@ -80,6 +83,7 @@ impl StyledNode {
             role: NodeRole::Ordinary,
             marker: None,
             is_generated: true,
+            language,
         }
     }
 
@@ -98,6 +102,7 @@ impl StyledNode {
             role: NodeRole::Text,
             marker: None,
             is_generated: true,
+            language: summary.language,
         }
     }
 
@@ -122,6 +127,7 @@ impl StyledNode {
             role: NodeRole::Ordinary,
             marker: Some(marker),
             is_generated: true,
+            language: item.language,
         })
     }
 
@@ -208,6 +214,13 @@ impl StyledNode {
     #[must_use]
     pub const fn is_generated(&self) -> bool {
         self.is_generated
+    }
+
+    /// The language of its content: the nearest `lang` attribute on the node
+    /// or above it, or `None` when that says nothing.
+    #[must_use]
+    pub const fn language(&self) -> Option<Language> {
+        self.language
     }
 
     #[must_use]
@@ -310,13 +323,15 @@ impl StyledTree {
                 style = style.with_font_size(Length::Pixels(size.to_px().get()));
             }
             let style = disclosures.apply(style, node_ref.parent(), id);
+            let language = language_of(&nodes, node_ref);
             disclosures.record(node_ref, id);
             let needs_summary = disclosures.needs_default_summary(id) && !is_foreign_descendant;
             let default_summary = needs_summary.then(|| {
                 let summary_id =
                     SnapshotId::from_index(snapshot.len().saturating_add(default_summaries.len()));
+                let is_open = disclosures.is_open(id);
                 let summary =
-                    StyledNode::default_summary(summary_id, id, &style, disclosures.is_open(id));
+                    StyledNode::default_summary(summary_id, id, &style, is_open, language);
                 let label = StyledNode::summary_label(&summary);
                 default_summaries.extend([summary, label]);
                 summary_id
@@ -333,6 +348,7 @@ impl StyledTree {
                 role,
                 marker: None,
                 is_generated: false,
+                language,
             });
         }
         nodes.append(&mut default_summaries);
@@ -417,12 +433,13 @@ fn blockified_at_root(style: ComputedStyle, node_ref: NodeRef<'_>) -> ComputedSt
     style.with_display(display)
 }
 
-/// A `<br>` is inline-level whatever its author `display`, unless `none`
+/// A `<br>` or `<wbr>` is inline-level whatever its author `display`, unless `none`
 /// (WHATWG HTML §15.3.4, `br { display-outside: newline }`): coerced here, like
 /// the root's blockification, so block, flex and block-in-inline segmentation
 /// see an ordinary inline box and no resolver can skip the rule (issue #82).
 fn inline_when_line_break(style: ComputedStyle, role: NodeRole) -> ComputedStyle {
-    if !role.is_line_break() || style.display().is_none() {
+    let is_inline_only = role.is_line_break() || role.is_break_opportunity();
+    if !is_inline_only || style.display().is_none() {
         return style;
     }
     style.with_display(Display::Inline)
@@ -520,6 +537,16 @@ fn extract_element_text(element_ref: NodeRef<'_>) -> String {
         }
     }
     content
+}
+
+/// The language `node_ref`'s own `lang` names, else its parent's: an empty
+/// attribute says the language is unknown.
+fn language_of(nodes: &[StyledNode], node_ref: NodeRef<'_>) -> Option<Language> {
+    if let Some(value) = node_ref.attribute("lang") {
+        return Language::from_attribute(value);
+    }
+    let parent = node_ref.parent()?;
+    nodes.get(parent.index()).and_then(StyledNode::language)
 }
 
 /// The already-computed style of `node_ref`'s parent, looked up by index — safe

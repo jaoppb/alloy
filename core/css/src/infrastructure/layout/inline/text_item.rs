@@ -8,9 +8,10 @@ use std::collections::BTreeMap;
 
 use graphics::Au;
 
+use super::breaking::Rules;
 use super::extent::Extent;
 use super::piece::Piece;
-use super::{Atoms, Emitter, Setting, collect_text, place_run, run_widths};
+use super::{Atoms, Emitter, Setting, pieces_of, place_run, run_widths, text_entry};
 use crate::application::ports::TextMeasurer;
 use crate::domain::computed::inline_style::TextAlign;
 use crate::domain::dom_snapshot::SnapshotId;
@@ -35,7 +36,7 @@ impl TextSequence {
         nodes: Vec<SnapshotId>,
         parent_font_size: Au,
     ) -> Result<Self, CssError> {
-        let mut pieces = Vec::new();
+        let mut entries = Vec::new();
         let mut strut = None;
         for node_id in &nodes {
             let styled = context.node(*node_id)?;
@@ -44,8 +45,10 @@ impl TextSequence {
             let setting = Setting::of(context, styled.style(), font_size, None);
             let container = styled.parent().unwrap_or(*node_id);
             strut = Some(setting.strut(context, container)?);
-            collect_text(context, styled, &setting, &mut pieces)?;
+            let shared = Rules::of(context.node(container)?.style());
+            entries.push(text_entry(styled, setting, shared));
         }
+        let pieces = pieces_of(context, &entries)?;
         Ok(Self {
             nodes,
             pieces,

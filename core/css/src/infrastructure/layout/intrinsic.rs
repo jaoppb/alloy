@@ -131,7 +131,7 @@ enum Work {
         segments: std::vec::IntoIter<Segment>,
         /// The block child asked for and not yet measured.
         asked: Option<SnapshotId>,
-        run: Option<InlineFlow>,
+        run: Option<Box<InlineFlow>>,
     },
     Flex(FlexWork),
 }
@@ -277,7 +277,7 @@ fn measure_block<M: TextMeasurer>(
     widest: &mut Span,
     segments: &mut std::vec::IntoIter<Segment>,
     asked: &mut Option<SnapshotId>,
-    run: &mut Option<InlineFlow>,
+    run: &mut Option<Box<InlineFlow>>,
 ) -> Result<Option<Request>, CssError> {
     loop {
         if let Some(flow) = run.as_mut() {
@@ -300,7 +300,7 @@ fn measure_block<M: TextMeasurer>(
             Some(Segment::Inline(items)) => {
                 let containing = ContainingBlock::new(Au::ZERO, None);
                 let input = BlockInput::new(containing, font_size);
-                *run = Some(InlineFlow::new(items, input, TextAlign::Left));
+                *run = Some(Box::new(InlineFlow::new(items, input, TextAlign::Left)));
             }
             Some(Segment::OwnText(node)) => {
                 *widest = widest.larger(inline::own_text_widths(context, node, font_size)?);

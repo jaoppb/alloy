@@ -142,16 +142,21 @@ fn a_space_dropped_at_a_line_end_takes_its_spacing_with_it() {
 
 #[test]
 fn a_justified_line_draws_its_last_word_to_the_content_edge() {
-    // One `Au` over 100px leaves an odd free space over the two gaps of
-    // "a b c".
-    let laid = Laid::new("<div style='width:100.015625px;text-align:justify'>a b c dddddd</div>");
-    let width = px(100) + 1;
-    let free = width - 5 * ADVANCE;
-    let second = ADVANCE * 2 + free / 2 + 1;
-    let third = width - ADVANCE;
+    // Three `Au` over 100px leave a remainder of two over the three gaps of
+    // "a b c d", which the first two of them take.
+    let laid = Laid::new("<div style='width:100.046875px;text-align:justify'>a b c d eeeeee</div>");
+    let width = px(100) + 3;
+    let free = width - 7 * ADVANCE;
+    let gap = ADVANCE + free / 3;
 
-    assert_eq!(free % 2, 1);
-    assert_eq!(laid.glyphs()[..3], [0, second, third]);
+    assert_eq!(free % 3, 2);
+    let expected = [
+        0,
+        ADVANCE + gap + 1,
+        (ADVANCE + gap + 1) * 2,
+        width - ADVANCE,
+    ];
+    assert_eq!(laid.glyphs()[..4], expected);
 }
 
 #[test]

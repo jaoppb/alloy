@@ -247,7 +247,16 @@ pub mod infrastructure;
 /// `parse_text_decoration_color` speak it — and `BorderColor` names the same
 /// type. [`font_request`] and `ComputedText::of` let a painter ask for the
 /// face a style is measured in.
-pub const PORT_SCHEMA_VERSION: u32 = 34;
+///
+/// `35` changes types and behaviour (issue #56, second part): [`WhiteSpace`]
+/// gains `pre-wrap` and `pre-line`, [`NodeRole`] `BreakOpportunity` (`<wbr>`)
+/// and `WordBreak` `BreakWord`; [`StyledNode::language`] answers a
+/// [`Language`]; `TextTransform::apply` is replaced by [`transform_text`].
+/// Lines break by UAX #14 over the text of the whole inline run,
+/// `overflow-wrap`, `word-break`, `text-transform` and soft hyphens take
+/// effect, and a fragment holds its text as transformed. `PRD-007` §6 carries
+/// the migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 35;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///
@@ -479,6 +488,7 @@ pub use domain::error::{CssError, CssStage, SourceSpan};
 pub use domain::font_context::{ElementFontSize, FontContext, RootFontSize};
 pub use domain::identifier::Identifier;
 pub use domain::input_type::InputType;
+pub use domain::language::Language;
 pub use domain::layout_box_tree::{EdgeSizes, FragmentText, LayoutBox, LayoutBoxTree, PlacedRun};
 pub use domain::length::Length;
 pub use domain::list_marker::{MarkerKind, MarkerShape};
@@ -498,7 +508,7 @@ pub use domain::text::{ComputedText, ShapedGlyph, ShapedRun, ShapedText, TextRun
 pub use domain::viewport::ViewportConstraints;
 pub use infrastructure::cascade::UaCascade;
 pub use infrastructure::font_backed_measurer::{FontBackedMeasurer, font_request};
-pub use infrastructure::layout::BlockLayout;
+pub use infrastructure::layout::{BlockLayout, transform_text};
 pub use infrastructure::mock::{MockCascadeResolver, MockLayoutEngine, MockTextMeasurer};
 pub use infrastructure::no_resources::NoResources;
 pub use infrastructure::parser::{

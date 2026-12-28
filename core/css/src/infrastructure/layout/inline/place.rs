@@ -109,11 +109,17 @@ fn place_line(line: &Line, placement: LinePlacement, line_index: usize, placed: 
     let mut cursor = start_offset(line, placement);
     let extra = justification(line, placement);
     let mut gaps = 0;
-    for piece in &line.pieces {
+    let justifiable = line.justifiable();
+    for (index, piece) in line.pieces.iter().enumerate() {
+        let share = if justifiable.contains(&index) {
+            piece.gaps
+        } else {
+            0
+        };
         let width = piece
             .metrics
             .width()
-            .saturating_add(extra.over(gaps, piece.gaps));
+            .saturating_add(extra.over(gaps, share));
         let rect = piece_rect(piece, cursor, width, placement.band);
         placed.push(Placed {
             node: piece.node,
@@ -124,7 +130,7 @@ fn place_line(line: &Line, placement: LinePlacement, line_index: usize, placed: 
             glyphs: widened(&piece.glyphs, extra, gaps),
             is_mark: piece.kind == PieceKind::Mark,
         });
-        gaps = gaps.saturating_add(piece.gaps);
+        gaps = gaps.saturating_add(share);
         cursor = cursor.saturating_add(width);
     }
 }
