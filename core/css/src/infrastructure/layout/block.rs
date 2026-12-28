@@ -508,9 +508,20 @@ fn child_margins_of<M: TextMeasurer>(
 /// common `body { overflow-x: hidden }` must not stop its margins collapsing.
 /// Its computed value, which its children inherit, is untouched.
 pub(crate) fn is_scroll_container(node: &StyledNode, parent: &StyledNode) -> bool {
-    let gives_overflow_to_viewport =
-        node.is_body_of_root() && parent.style().overflow() == OverflowStyle::initial();
-    node.style().overflow().is_scroll_container() && !gives_overflow_to_viewport
+    node.style().overflow().is_scroll_container() && !gives_overflow_to_viewport(node, parent)
+}
+
+/// Whether what overflows `node` sideways is cut: its used `overflow-x` is
+/// not `visible`. The root's and the viewport-giving `<body>`'s are.
+pub(crate) fn cuts_inline_overflow(node: &StyledNode, parent: &StyledNode) -> bool {
+    let is_root = parent.parent().is_none();
+    let overflow = node.style().overflow();
+    let cuts = overflow.is_scroll_container() || overflow.x().is_clipped();
+    cuts && !is_root && !gives_overflow_to_viewport(node, parent)
+}
+
+fn gives_overflow_to_viewport(node: &StyledNode, parent: &StyledNode) -> bool {
+    node.is_body_of_root() && parent.style().overflow() == OverflowStyle::initial()
 }
 
 /// A box that collapses through reports **one** margin set holding all four

@@ -1,13 +1,14 @@
 //! [`Piece`] — one measured, unbreakable stretch of an inline run, and the
 //! glyphs a measurer shaped for it, placed from its left edge (ADR-0031).
 
+use core::ops::Range;
 use std::rc::Rc;
 
 use graphics::{Au, FaceMetrics, FontId, FontSize, GlyphId};
 
 use super::breaking::Join;
 use super::extent::Extent;
-use super::spacing::{SOFT_HYPHEN, Slice};
+use super::spacing::{SOFT_HYPHEN, Slice, Spaced};
 use crate::domain::computed::inline_style::WhiteSpace;
 use crate::domain::dom_snapshot::SnapshotId;
 
@@ -27,6 +28,9 @@ pub(super) enum PieceKind {
     Atomic,
     /// Where an inline box with no content sits.
     Mark,
+    /// What an ellipsis removed (CSS Overflow L3 §4): a mark left `at` the
+    /// place it was, so a link to it still has somewhere to go.
+    Removed { at: Au },
 }
 
 /// What becomes of white space a line ends in.
@@ -178,6 +182,9 @@ pub(super) struct Piece {
     /// The places justification may widen: the space itself, or each no-break
     /// space of a word.
     pub(super) gaps: i32,
+    /// The shaped word or spaces this piece is the bytes of, which an ellipsis
+    /// cuts it by; `None` for one that is only removed whole.
+    source: Option<(Rc<Spaced>, Range<usize>)>,
 }
 
 impl Piece {
@@ -193,6 +200,7 @@ impl Piece {
             glyphs: Rc::from([]),
             hyphen: None,
             gaps: 0,
+            source: None,
         }
     }
 
@@ -224,6 +232,56 @@ impl Piece {
             gaps,
             ..self
         }
+    }
+
+    /// This piece drawing the clusters of `spaced` that start in `bytes`.
+    pub(super) fn sourced(self, spaced: &Rc<Spaced>, bytes: Range<usize>) -> Self {
+        Self {
+            source: Some((Rc::clone(spaced), bytes)),
+            ..self
+        }
+    }
+
+    /// Whether it takes a place on its line that an ellipsis can remove.
+    pub(super) const fn is_content(&self) -> bool {
+        !matches!(
+            self.kind,
+            PieceKind::Mark | PieceKind::Break | PieceKind::Removed { .. }
+        )
+    }
+
+    /// Where this piece may be cut short: how many bytes of its text stay, and
+    /// how wide that is. None for one that goes or stays whole.
+    pub(super) fn cluster_cuts(&self) -> impl Iterator<Item = (usize, Au)> + '_ {
+        self.source.iter().flat_map(|(spaced, bytes)| {
+            spaced.cluster_ends(bytes.clone()).map(move |end| {
+                let width = spaced.width(bytes.start..end);
+                (end.saturating_sub(bytes.start), width)
+            })
+        })
+    }
+
+    /// The first `length` bytes of this piece's text, and no hyphen.
+    pub(super) fn cut_to(&self, length: usize) -> Self {
+        let Some((spaced, bytes)) = &self.source else {
+            return self.clone();
+        };
+        let end = bytes.start.saturating_add(length);
+        let slice = spaced.slice(bytes.start..end);
+        let text = self.text.as_deref().and_then(|text| text.get(..length));
+        Self {
+            metrics: self.metrics.with_width(slice.width),
+            text: text.map(Rc::from),
+            glyphs: Rc::from(slice.glyphs),
+            hyphen: None,
+            ..self.clone()
+        }
+    }
+
+    /// The mark this piece leaves `at` where it was.
+    pub(super) fn removed(&self, at: Au) -> Self {
+        let kind = PieceKind::Removed { at };
+        Self::blank(self.node, kind, Metrics::ZERO)
     }
 
     /// Whether white space, or a mark, that a line may end in without it.

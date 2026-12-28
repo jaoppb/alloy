@@ -263,7 +263,11 @@ pub mod infrastructure;
 /// `16px` ([`DefaultSystemFonts`]) unless [`UaCascade::with_system_fonts`]
 /// says otherwise. A `font-family` list with an empty entry is now refused.
 /// `PRD-007` §6 carries the migration note.
-pub const PORT_SCHEMA_VERSION: u32 = 36;
+///
+/// `37` changes behaviour only (issue #57, ellipsis): under `text-overflow:
+/// ellipsis` a block container may own a text fragment, and what was removed
+/// from its lines has empty boxes. `PRD-007` §6 carries the migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 37;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///

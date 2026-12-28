@@ -64,7 +64,7 @@ impl TextSequence {
 
     /// The height of the text wrapped at `width`.
     pub fn height_at(&self, width: Au) -> Au {
-        place_run(&self.pieces, width, TextAlign::Left, self.strut).height
+        place_run(&self.pieces, width, TextAlign::Left, self.strut, None).height
     }
 
     /// The text nodes' fragments, wrapped at `width` and aligned by `align`.
@@ -74,7 +74,8 @@ impl TextSequence {
         width: Au,
         align: TextAlign,
     ) -> Result<ContentFlow, CssError> {
-        let placements = place_run(&self.pieces, width, align, self.strut);
+        // The anonymous box does not inherit `text-overflow`.
+        let placements = place_run(&self.pieces, width, align, self.strut, None);
         let mut emitter = Emitter::new(context, &placements, Atoms::new());
         for node_id in &self.nodes {
             emitter.emit_node(*node_id)?;

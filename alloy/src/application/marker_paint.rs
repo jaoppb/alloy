@@ -13,6 +13,10 @@ pub fn paint_marker(
 ) -> Result<(), GraphicsError> {
     let square = Square::of(square);
     let side = square.side;
+    // An ellipsis leaves the markers it removed an empty square.
+    if side <= 0.0 {
+        return Ok(());
+    }
     let area = square.slice(0.0, 0.0, side, side);
     let round = Px::new(side / 2.0);
     match shape {

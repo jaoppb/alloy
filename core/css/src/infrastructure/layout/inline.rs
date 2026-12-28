@@ -198,9 +198,17 @@ impl InlineFlow {
         let strut = self.strut(context)?;
         let width = self.input.containing_width();
         let pieces = pieces_of(context, &run.entries)?;
-        let placements = place_run(&pieces, width, self.align, strut);
+        let container = self.container(context)?;
+        let ellipsis = match container {
+            Some(container) => Ellipsis::of(context, container, self.input.parent_font_size())?,
+            None => None,
+        };
+        let placements = place_run(&pieces, width, self.align, strut, ellipsis.as_ref());
         let marks_only = placements.holds_marks_only();
         let mut emitter = Emitter::new(context, &placements, run.atoms);
+        if let Some(container) = container {
+            emitter.emit_ellipses(context.node(container)?, &placements.ellipses);
+        }
         for item in &self.items {
             emitter.emit_node(item.node())?;
         }
@@ -211,16 +219,23 @@ impl InlineFlow {
             .with_first_baseline(placements.first_baseline()))
     }
 
-    /// The strut of the block container the run belongs to: the parent of its
-    /// items.
+    /// The block container the run belongs to: the parent of its items.
+    fn container<M: TextMeasurer>(
+        &self,
+        context: &LayoutContext<'_, M>,
+    ) -> Result<Option<SnapshotId>, CssError> {
+        let Some(item) = self.items.first() else {
+            return Ok(None);
+        };
+        Ok(context.node(item.node())?.parent())
+    }
+
+    /// The strut of the block container the run belongs to.
     fn strut<M: TextMeasurer>(
         &self,
         context: &LayoutContext<'_, M>,
     ) -> Result<Option<Extent>, CssError> {
-        let Some(item) = self.items.first() else {
-            return Ok(None);
-        };
-        let Some(container) = context.node(item.node())?.parent() else {
+        let Some(container) = self.container(context)? else {
             return Ok(None);
         };
         let style = context.node(container)?.style();
@@ -243,8 +258,11 @@ pub fn layout_own_text<M: TextMeasurer>(
     let setting = Setting::of(context, styled.style(), input.parent_font_size(), None);
     let strut = setting.strut(context, node_id)?;
     let pieces = own_pieces(context, styled, setting)?;
-    let placements = place_run(&pieces, input.containing_width(), align, Some(strut));
+    let ellipsis = Ellipsis::of(context, node_id, input.parent_font_size())?;
+    let width = input.containing_width();
+    let placements = place_run(&pieces, width, align, Some(strut), ellipsis.as_ref());
     let mut emitter = Emitter::new(context, &placements, Atoms::new());
+    emitter.emit_ellipses(styled, &placements.ellipses);
     emitter.emit_box(styled)?;
     Ok(ContentFlow::new(placements.height, emitter.finish())
         .with_first_baseline(placements.first_baseline()))
@@ -276,9 +294,13 @@ fn place_run(
     content_width: Au,
     align: TextAlign,
     strut: Option<Extent>,
+    ellipsis: Option<&Ellipsis>,
 ) -> Placements {
-    let lines = fill_lines(pieces, content_width);
-    place(&lines, content_width, align, strut)
+    let mut lines = fill_lines(pieces, content_width);
+    if let Some(ellipsis) = ellipsis {
+        ellipsis.cut(&mut lines, content_width);
+    }
+    place(&lines, content_width, align, strut, ellipsis)
 }
 
 // ---- collection and white-space processing --------------------------------
@@ -558,6 +580,7 @@ pub fn own_text_widths<M: TextMeasurer>(
 
 mod breaking;
 mod case;
+mod ellipsis;
 mod emit;
 mod entry;
 mod extent;
@@ -573,6 +596,7 @@ mod text_item;
 
 use breaking::{Join, Rules};
 pub use case::transform_text;
+use ellipsis::Ellipsis;
 use emit::Emitter;
 use entry::{Entry, TextEntry};
 use extent::Extent;

@@ -52,6 +52,23 @@ impl Fragment {
         }
     }
 
+    /// This fragment's box: moved by `offset`, or `collapsed` to a place,
+    /// where its text has none.
+    fn boxed(&self, offset: Offset, collapsed: Option<Point>) -> Option<LayoutBox> {
+        let Some(at) = collapsed else {
+            return Some(self.placed_at(offset));
+        };
+        self.text.is_none().then(|| {
+            LayoutBox::new(
+                self.node,
+                rect_at(at, Au::ZERO, Au::ZERO),
+                BoxEdges::ZERO,
+                IntrinsicSize::Resolved,
+                self.children.clone(),
+            )
+        })
+    }
+
     /// This fragment as a layout box, moved by `offset`.
     fn placed_at(&self, offset: Offset) -> LayoutBox {
         let origin = Point::new(
@@ -84,6 +101,8 @@ impl Fragment {
 pub struct Fragments {
     parts: Vec<Part>,
     offset: Offset,
+    /// Where every fragment of the run is, empty, in its parent's run.
+    collapsed_at: Option<Point>,
 }
 
 #[derive(Clone)]
@@ -106,6 +125,13 @@ impl Offset {
         }
     }
 
+    const fn moved(self, point: Point) -> Point {
+        Point::new(
+            point.horizontal().saturating_add(self.horizontal),
+            point.vertical().saturating_add(self.vertical),
+        )
+    }
+
     const fn is_zero(self) -> bool {
         self.horizontal.is_zero() && self.vertical.is_zero()
     }
@@ -125,6 +151,7 @@ impl Fragments {
                 horizontal: Au::ZERO,
                 vertical: Au::ZERO,
             },
+            collapsed_at: None,
         }
     }
 
@@ -174,18 +201,33 @@ impl Fragments {
         self.parts.push(Part::Run(Rc::new(moved)));
     }
 
+    /// These fragments as empty boxes all `at` one place, their text dropped:
+    /// what is left of an atomic inline an ellipsis removed. Nothing is walked
+    /// until [`Self::to_boxes`], however often a run is collapsed again.
+    pub fn collapsed(mut self, at: Point) -> Self {
+        self.settle();
+        self.collapsed_at = Some(at);
+        let mut wrapper = Self::new();
+        wrapper.parts.push(Part::Run(Rc::new(self)));
+        wrapper
+    }
+
     /// Every fragment at its final place, in document order.
     pub fn to_boxes(&self) -> Vec<LayoutBox> {
         let mut boxes = Vec::new();
-        let mut open = vec![(self.parts.iter(), self.offset)];
-        while let Some((parts, offset)) = open.last_mut() {
-            let offset = *offset;
+        let mut open = vec![(self.parts.iter(), self.offset, None)];
+        while let Some((parts, offset, collapsed)) = open.last_mut() {
+            let (offset, collapsed) = (*offset, *collapsed);
             match parts.next() {
                 None => {
                     open.pop();
                 }
-                Some(Part::Leaf(fragment)) => boxes.push(fragment.placed_at(offset)),
-                Some(Part::Run(run)) => open.push((run.parts.iter(), offset.plus(run.offset))),
+                Some(Part::Leaf(fragment)) => boxes.extend(fragment.boxed(offset, collapsed)),
+                Some(Part::Run(run)) => {
+                    // The outermost collapse places what is under it.
+                    let inner = collapsed.or_else(|| run.collapsed_at.map(|at| offset.moved(at)));
+                    open.push((run.parts.iter(), offset.plus(run.offset), inner));
+                }
             }
         }
         boxes

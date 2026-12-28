@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use graphics::{Au, Point, Rect};
 
+use super::ellipsis::Ellipsis;
 use super::extent::Extent;
 use super::fill::Line;
 use super::justify::Extra;
@@ -16,6 +17,8 @@ use crate::infrastructure::layout::fragment::rect_at;
 pub(super) struct Placements {
     pub(super) height: Au,
     pub(super) pieces: Vec<Placed>,
+    /// The ellipsis of each line cut short, which is its container's.
+    pub(super) ellipses: Vec<Placed>,
 }
 
 /// One piece on its line: whose it is, where it sits, which line box holds it
@@ -28,6 +31,8 @@ pub(super) struct Placed {
     pub(super) text: Option<Rc<str>>,
     pub(super) glyphs: Rc<[PieceGlyph]>,
     pub(super) is_mark: bool,
+    /// Whether an ellipsis removed it.
+    pub(super) is_removed: bool,
 }
 
 impl Placements {
@@ -51,9 +56,11 @@ pub(super) fn place(
     content_width: Au,
     align: TextAlign,
     strut: Option<Extent>,
+    ellipsis: Option<&Ellipsis>,
 ) -> Placements {
     let mut cursor = Au::ZERO;
     let mut pieces = Vec::new();
+    let mut cut_ends = Vec::new();
     for (index, line) in lines.iter().enumerate() {
         let last = index.saturating_add(1) == lines.len();
         let extent = line.extent.map(|extent| extent.holding(strut));
@@ -64,11 +71,32 @@ pub(super) fn place(
             index,
             &mut pieces,
         );
+        let cut = ellipsis.zip(line.ellipsis);
+        cut_ends.extend(cut.map(|(ellipsis, at)| ellipsis.placed(at, baseline, index)));
         cursor = cursor.saturating_add(extent.map_or(Au::ZERO, Extent::height));
     }
     Placements {
         height: cursor,
         pieces,
+        ellipses: cut_ends,
+    }
+}
+
+impl Ellipsis {
+    /// This ellipsis starting `left` along line number `line`.
+    fn placed(&self, left: Au, baseline: Au, line: usize) -> Placed {
+        let piece = self.piece();
+        let band = Band::new(baseline, baseline);
+        Placed {
+            node: piece.node,
+            rect: piece_rect(piece, left, piece.metrics.width(), band),
+            baseline,
+            line,
+            text: piece.text.clone(),
+            glyphs: Rc::clone(&piece.glyphs),
+            is_mark: false,
+            is_removed: false,
+        }
     }
 }
 
@@ -128,7 +156,8 @@ fn place_line(line: &Line, placement: LinePlacement, line_index: usize, placed: 
             line: line_index,
             text: piece.text.clone(),
             glyphs: widened(&piece.glyphs, extra, gaps),
-            is_mark: piece.kind == PieceKind::Mark,
+            is_mark: matches!(piece.kind, PieceKind::Mark | PieceKind::Removed { .. }),
+            is_removed: matches!(piece.kind, PieceKind::Removed { .. }),
         });
         gaps = gaps.saturating_add(share);
         cursor = cursor.saturating_add(width);
@@ -152,8 +181,11 @@ fn widened(glyphs: &Rc<[PieceGlyph]>, extra: Extra, first: i32) -> Rc<[PieceGlyp
 fn piece_rect(piece: &Piece, left: Au, width: Au, band: Band) -> Rect {
     let metrics = piece.metrics;
     // A mark sits at its line's top, where a link to it should scroll.
-    if piece.kind == PieceKind::Mark {
-        return rect_at(Point::new(left, band.top), Au::ZERO, Au::ZERO);
+    let mark = |at| rect_at(Point::new(at, band.top), Au::ZERO, Au::ZERO);
+    match piece.kind {
+        PieceKind::Mark => return mark(left),
+        PieceKind::Removed { at } => return mark(at),
+        _ => {}
     }
     let top = band.baseline.saturating_sub(metrics.ascent());
     rect_at(Point::new(left, top), width, metrics.height())

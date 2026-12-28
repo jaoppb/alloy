@@ -232,6 +232,7 @@ kept inline-level unless `display: none`) ends its line, and holds a strut-high 
 | `hyphens: auto`, `line-break`, `text-justify`, `text-align-last`, `text-indent`, `tab-size` | not supported: only a soft hyphen hyphenates, and tab stops are eight spaces apart | — |
 | `text-transform: full-width`, and language-dependent line breaking | refused; every language breaks by the same UAX #14 rules (Unicode 15, `SA` scripts such as Thai as letters) | — |
 | the language from an HTTP header, `<meta http-equiv>` or `xml:lang` | only the `lang` attribute names it | — |
+| `text-overflow` with a string or two values, or an ellipsis at a line's start | only `clip` and `ellipsis`, at the end of a left-to-right line | — |
 | segment break transformation (CSS Text L3 §4.1.3) | a newline between two ideographs collapses to a space like any other | — |
 | a forced break other than a newline or `<br>` (U+2028, U+000B, U+0085) | a soft wrap opportunity | — |
 
@@ -408,7 +409,6 @@ through the mapping of the logical properties only.
 | `background-position` | no background image is fetched or painted |  |
 | `background-size` | no background image is fetched or painted |  |
 | `background-repeat` | no background image is fetched or painted |  |
-| `text-overflow` | text is measured and painted without it |  |
 | `grid-template-columns` | `display: grid` is refused | #60 |
 | `grid-template-rows` | `display: grid` is refused | #60 |
 | `grid-template-areas` | `display: grid` is refused | #60 |

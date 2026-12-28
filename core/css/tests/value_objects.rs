@@ -291,8 +291,8 @@ fn source_span_and_stage_print_readably() {
 #[test]
 fn the_port_schema_version_and_support_registries_are_pinned() {
     assert_eq!(
-        PORT_SCHEMA_VERSION, 36,
-        "version 36 adds the `font` shorthand and the system font port (issue #67)"
+        PORT_SCHEMA_VERSION, 37,
+        "version 37 cuts overflowing lines with an ellipsis (issue #57)"
     );
     assert_eq!(SUPPORTED_PROPERTIES.len(), 154);
     assert!(SUPPORTED_PROPERTIES.contains(&"font"));

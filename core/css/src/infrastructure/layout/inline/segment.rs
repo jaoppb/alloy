@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use graphics::{Au, FaceMetrics};
+use graphics::{Au, FaceMetrics, GlyphId};
 
 use super::breaking::{Boundaries, Join, Rules, is_breaking_space};
 use super::case::{Part, cased};
@@ -17,7 +17,7 @@ use crate::application::ports::TextMeasurer;
 use crate::domain::computed::style::ComputedStyle;
 use crate::domain::dom_snapshot::SnapshotId;
 use crate::domain::error::CssError;
-use crate::domain::text::{ComputedText, TextRun};
+use crate::domain::text::{ComputedText, ShapedRun, TextRun};
 use crate::infrastructure::layout::context::LayoutContext;
 
 /// What an atomic inline is in the run's text (UAX #14 class CB).
@@ -25,6 +25,9 @@ const OBJECT: char = '\u{FFFC}';
 
 /// What a `<wbr>` is in the run's text (UAX #14 class ZW).
 const ZERO_WIDTH_SPACE: &str = "\u{200B}";
+
+const ELLIPSIS: &str = "\u{2026}";
+const DOTS: &str = "...";
 
 /// How many space advances apart the tab stops of preserved text are.
 const TAB_SIZE: i32 = 8;
@@ -63,6 +66,27 @@ impl Setting {
                 .flatten(),
             around,
         }
+    }
+
+    /// The `…` a line of `node`'s is cut with, or `...` where no face has it.
+    pub(super) fn ellipsis<M: TextMeasurer>(
+        &self,
+        context: &LayoutContext<'_, M>,
+        node: SnapshotId,
+    ) -> Result<Piece, CssError> {
+        let shaped = context.measure(ELLIPSIS, &self.text)?;
+        let missing = shaped
+            .runs()
+            .flat_map(ShapedRun::glyphs)
+            .any(|glyph| glyph.glyph() == GlyphId::NOTDEF);
+        let (text, shaped) = if missing {
+            (DOTS, context.measure(DOTS, &self.text)?)
+        } else {
+            (ELLIPSIS, shaped)
+        };
+        let slice = self.spacing.place(text, &shaped).slice(0..text.len());
+        let blank = Piece::blank(node, PieceKind::Word, Metrics::ZERO);
+        Ok(blank.drawing(text, slice, shaped.metrics()))
     }
 
     /// What content of this face asks of its line: its own font and every
@@ -359,7 +383,7 @@ impl<'run, M: TextMeasurer> Segmenter<'run, '_, M> {
     ) -> Result<(), CssError> {
         let word = text.get(token.start..token.end).unwrap_or_default();
         let shaped = self.context.measure(word, &entry.setting.text)?;
-        let spaced = entry.setting.spacing.place(word, &shaped);
+        let spaced = Rc::new(entry.setting.spacing.place(word, &shaped));
         let line = entry.setting.reach(shaped.metrics());
         let blank = Piece::blank(entry.node, PieceKind::Word, Metrics::ZERO).reaching(line);
         let mut from = 0;
@@ -398,14 +422,18 @@ impl<'run, M: TextMeasurer> Segmenter<'run, '_, M> {
         &mut self,
         blank: &Piece,
         word: &str,
-        spaced: &Spaced,
+        spaced: &Rc<Spaced>,
         range: core::ops::Range<usize>,
         face: FaceMetrics,
         join: Join,
     ) {
         let text = word.get(range.clone()).unwrap_or_default();
-        let slice = spaced.slice(range);
-        let piece = blank.clone().drawing(text, slice, face).joined(join);
+        let slice = spaced.slice(range.clone());
+        let piece = blank
+            .clone()
+            .drawing(text, slice, face)
+            .sourced(spaced, range);
+        let piece = piece.joined(join);
         self.pieces.push(piece);
     }
 
@@ -444,7 +472,7 @@ impl<'run, M: TextMeasurer> Segmenter<'run, '_, M> {
         // A tab is as wide as the line makes it, in steps of the space.
         let measured = if is_tab { " " } else { white };
         let shaped = self.context.measure(measured, &entry.setting.text)?;
-        let spaced = entry.setting.spacing.place(measured, &shaped);
+        let spaced = Rc::new(entry.setting.spacing.place(measured, &shaped));
         let mut slice = spaced.slice(0..measured.len());
         let trailing = Trailing::of(entry.white_space);
         let kind = if is_tab {
@@ -458,6 +486,12 @@ impl<'run, M: TextMeasurer> Segmenter<'run, '_, M> {
             .reaching(entry.setting.reach(shaped.metrics()))
             .drawing(white, slice, shaped.metrics())
             .joined(join);
+        // A tab draws nothing and is as wide as the line made it.
+        let piece = if is_tab {
+            piece
+        } else {
+            piece.sourced(&spaced, 0..white.len())
+        };
         self.pieces.push(piece);
         Ok(())
     }

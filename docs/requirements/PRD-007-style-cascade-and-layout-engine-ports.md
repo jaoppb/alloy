@@ -504,3 +504,13 @@ Additive to the types, **not additive** in behaviour.
   `UaCascade::with_system_fonts` injects it; the default, `DefaultSystemFonts`, is `sans-serif` at 16px. The adapter
   that asks the operating system is the second part of #67.
 - A `font-family` list with an empty entry, as in `serif,`, is now refused.
+
+### `36 → 37` — Issue #57: `text-overflow: ellipsis`
+
+**Behaviour only; no type changes.**
+
+- A block container with `text-overflow: ellipsis` and a used `overflow-x` other than `visible` loses grapheme clusters
+  and atomic inlines from the end of each line that passes its content edge. A consumer may now find a text fragment
+  (`…`, or `...`) owned by that container, beside its box fragment.
+- Every element in the removed part, and every text node in it outside a removed atomic inline, keeps a fragment of zero
+  size where it was; a removed text node's holds empty text. A consumer must not read a zero-size box as content.

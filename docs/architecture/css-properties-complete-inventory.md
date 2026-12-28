@@ -413,7 +413,7 @@ Calisthenics):
 | [scrollbar-color](https://developer.mozilla.org/docs/Web/CSS/scrollbar-color)                       | ⏳ Pendente | Longhand |   Sim    | `auto`                                                                                        | CSS Scrollbars Styling  |
 | [scrollbar-gutter](https://developer.mozilla.org/docs/Web/CSS/scrollbar-gutter)                     | ⏳ Pendente | Longhand |   Não    | `auto`                                                                                        | CSS Overflow            |
 | [scrollbar-width](https://developer.mozilla.org/docs/Web/CSS/scrollbar-width)                       | ⏳ Pendente | Longhand |   Não    | `auto`                                                                                        | CSS Scrollbars Styling  |
-| [text-overflow](https://developer.mozilla.org/docs/Web/CSS/text-overflow)                           |   ✅ Sim    | Longhand |   Não    | `clip`                                                                                        | CSS Overflow            |
+| [text-overflow](https://developer.mozilla.org/docs/Web/CSS/text-overflow)                           |   ✅ Sim    | Longhand |   Sim    | `clip`                                                                                        | CSS Overflow            |
 
 ### 11. Propriedades Lógicas (CSS Logical Properties) (61 propriedades)
 
