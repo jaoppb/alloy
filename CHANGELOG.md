@@ -10,6 +10,28 @@ and that section becomes the release notes.
 
 ## [Unreleased]
 
+### Added
+
+- Back, forward and reload buttons left of the address bar. While a page loads, reload becomes stop, and Escape on the
+  page stops it too (#499, #529).
+- Draggable scrollbars beside pages wider or taller than the window, with arrow buttons and click-to-jump on the track
+  (#468, #528).
+- Underlines, overlines and line-throughs in all five styles, so links are now underlined (#57, #520).
+- List bullets and numbers, the `<details>` triangle, and the `list-style` properties (#71, #519).
+
+### Changed
+
+- Text wraps at Unicode line-break points, and `text-transform`, `pre-wrap`, `pre-line`, `overflow-wrap`, `word-break`,
+  `<wbr>` and soft hyphens now take effect (#56, #243, #526).
+- The address bar selects with mouse or keyboard, moves and deletes by word, undoes and redoes, and scrolls long
+  addresses to keep the caret in view (#516, #527).
+
+### Fixed
+
+- Cutting from the address bar keeps the text if the clipboard refuses it; pages with many style sheets or characters no
+  font has load faster; invisible characters no longer take up space; a redirected return through back or forward no
+  longer jumps to the old page's scroll position (#521, #522).
+
 ## [0.6.0] - 2026-12-26
 
 The first tagged release. It summarizes everything delivered from v0.1 to v0.6; the commit history has the detail. The
