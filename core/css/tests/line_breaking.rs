@@ -233,3 +233,36 @@ fn units_of_no_width_ending_in_soft_hyphens_are_laid_out_in_linear_time() {
 
     assert!(started.elapsed() < Duration::from_secs(5));
 }
+
+#[test]
+fn a_soft_hyphen_before_or_after_a_tag_still_shows_its_hyphen() {
+    for text in [
+        "aaaa\u{ad}<b>bbbb</b>",
+        "<b>aaaa\u{ad}</b>bbbb",
+        "aaaa<b>\u{ad}</b>bbbb",
+    ] {
+        assert_eq!(line_widths(text), [5 * ADVANCE, 4 * ADVANCE], "{text:?}");
+    }
+}
+
+#[test]
+fn a_line_that_wraps_at_the_space_after_a_soft_hyphen_shows_no_hyphen() {
+    for text in [
+        "aaaa\u{ad} bbbb",
+        "aaaa\u{ad}<b> bbbb</b>",
+        "<b>aaaa\u{ad}</b> bbbb",
+    ] {
+        assert_eq!(line_widths(text), [4 * ADVANCE, 4 * ADVANCE], "{text:?}");
+    }
+}
+
+/// The width of each line of `text` in a 60px box, its fragments summed.
+fn line_widths(text: &str) -> Vec<i32> {
+    let laid = Laid::new(&format!("<div style='width:60px'>{text}</div>"));
+    let mut lines = std::collections::BTreeMap::new();
+    for found in laid.fragments() {
+        let width = found.content().size().width().raw();
+        *lines.entry(found.content().min_y().raw()).or_insert(0) += width;
+    }
+    lines.into_values().collect()
+}
