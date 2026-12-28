@@ -34,9 +34,11 @@ and that section becomes the release notes.
 
 - A word split at a soft hyphen right before a tag shows the hyphen, a line that starts with a styled element wraps
   correctly, and pages with very many soft hyphens no longer stall (#531, #538).
-- Cutting from the address bar keeps the text if the clipboard refuses it; pages with many style sheets or characters no
-  font has load faster; invisible characters no longer take up space; a redirected return through back or forward no
-  longer jumps to the old page's scroll position (#521, #522).
+- Jumping to a section while another page loads cancels that page's download if it has not started, and the address
+  bar's undo history keeps to its memory limit past 100 steps (#551, #552).
+- Cutting from the address bar keeps the text if the clipboard refuses it (not on Wayland yet); pages with many style
+  sheets or characters no font has load faster; invisible characters no longer take up space; a redirected return
+  through back or forward no longer jumps to the old page's scroll position (#521, #522).
 - Text typed while the address bar is still being clicked is kept, Escape ends a drag there, Stop also cancels downloads
   not yet started, and the bar's undo history no longer grows without bound (#532, #539).
 
