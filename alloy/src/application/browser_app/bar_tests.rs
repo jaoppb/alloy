@@ -318,7 +318,10 @@ fn moving_the_caret_ends_a_run_of_typing() {
 #[test]
 fn there_is_nothing_to_undo_once_editing_ended() {
     let mut bar = Bar::focused();
-    bar.text_of("abc");
+    // Two steps: undoing only the last would not give the address back.
+    bar.text_of("ab");
+    bar.key(LogicalKey::ArrowLeft, Modifiers::NONE);
+    bar.text_of("c");
     bar.key(LogicalKey::Escape, Modifiers::NONE);
     bar.typed("l", KeyCode::KEY_L, CTRL);
 
@@ -377,4 +380,59 @@ fn macos_works_by_word_with_option_and_goes_to_the_ends_and_undoes_with_command(
     assert_eq!(bar.text(), ADDRESS);
     bar.typed("z", KeyCode::KEY_Z, command.with_shift());
     assert_eq!(bar.text(), "http://example.");
+}
+
+#[test]
+fn typing_while_the_focusing_click_is_held_is_not_selected_by_the_release() {
+    let mut bar = Bar::new();
+    bar.move_to(x_of(3), BAR_Y);
+    bar.button(ButtonState::Pressed, Modifiers::NONE);
+    bar.text_of("abc");
+
+    bar.button(ButtonState::Released, Modifiers::NONE);
+    bar.text_of("d");
+
+    assert_eq!(bar.text(), "httabcdp://example.com/");
+}
+
+#[test]
+fn a_caret_key_ends_the_focusing_click_even_where_it_moves_nothing() {
+    let mut bar = Bar::new();
+    bar.move_to(x_of(19), BAR_Y);
+    bar.button(ButtonState::Pressed, Modifiers::NONE);
+    bar.key(LogicalKey::End, Modifiers::NONE);
+
+    bar.button(ButtonState::Released, Modifiers::NONE);
+
+    assert_eq!(bar.selected(), None);
+}
+
+#[test]
+fn a_drag_stops_selecting_once_escape_took_the_focus() {
+    let mut bar = Bar::focused();
+    bar.move_to(x_of(3), BAR_Y);
+    bar.button(ButtonState::Pressed, Modifiers::NONE);
+    bar.key(LogicalKey::Escape, Modifiers::NONE);
+
+    bar.move_to(x_of(9), BAR_Y);
+
+    assert_eq!(bar.selected(), None);
+}
+
+#[test]
+fn a_drag_stops_selecting_once_a_key_edited_the_bar() {
+    let mut bar = Bar::focused();
+    bar.key(LogicalKey::End, Modifiers::NONE);
+    bar.move_to(x_of(3), BAR_Y);
+    bar.wait(Duration::from_secs(1));
+    bar.button(ButtonState::Pressed, Modifiers::NONE);
+    bar.move_to(x_of(7), BAR_Y);
+    bar.text_of("x");
+
+    bar.move_to(x_of(12), BAR_Y);
+
+    assert_eq!(
+        (bar.text().as_str(), bar.selected()),
+        ("httxexample.com/", None)
+    );
 }
