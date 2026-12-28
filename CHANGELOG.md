@@ -25,6 +25,8 @@ and that section becomes the release notes.
   `<wbr>` and soft hyphens now take effect (#56, #243, #526).
 - The address bar selects with mouse or keyboard, moves and deletes by word, undoes and redoes, and scrolls long
   addresses to keep the caret in view (#516, #527).
+- The third-party notices of the Linux archives state that KDE's blur protocol, compiled into the binary, is under the
+  LGPL, and where its public source is (#523, #541).
 
 ### Fixed
 
