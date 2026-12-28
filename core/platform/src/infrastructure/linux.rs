@@ -1,10 +1,17 @@
 //! Linux font install locations (Debian/Ubuntu, Arch, Fedora/GNOME layouts).
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use crate::domain::font::{FontDirectories, GenericFamily};
 use crate::domain::host_os::HostOs;
+use crate::domain::ui_font::UiFonts;
 use crate::infrastructure::environment::home_directory;
+use crate::infrastructure::portal;
+
+pub(super) fn ui_fonts(deadline: Instant) -> UiFonts {
+    portal::ui_fonts(deadline)
+}
 
 pub(super) fn font_directories() -> FontDirectories {
     let mut directories: FontDirectories = [

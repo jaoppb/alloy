@@ -17,6 +17,7 @@ members = [
 	"core/runtime/*",
 	"core/ui",
 	"core/wayland-clipboard",
+	"core/windows-fonts",
 	"core/window",
 	"devtools",
 	"extension",
@@ -89,6 +90,23 @@ arboard = { version = "=3.7.0", default-features = false }
 smithay-clipboard = "=0.7.2"
 # The display handle `winit` hands out and the clipboard adopts.
 raw-window-handle = "=0.6.2"
+
+# --- the interface font of macOS and Windows for `core/platform` (#67, ADR-0037) ------------
+# The `objc2` generation `arboard` already brings in; `NSFont`'s calls are safe in it.
+objc2 = "=0.6.5"
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+    "std",
+    "NSFont",
+    "objc2-core-foundation",
+] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSString"] }
+# `core/windows-fonts` only: the calls are `unsafe`, so they sit in that crate.
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Graphics_Gdi",
+    "Win32_System_Registry",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 # --- font parsing for `core/graphics` (v0.5 B3) ---------------------------------------------
 # core/graphics B3 — reads font-file bytes (an attacker-controlled surface, ADR-0018 row 1), so it

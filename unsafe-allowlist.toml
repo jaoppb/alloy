@@ -126,6 +126,40 @@ reason = """
 `winit` to the clipboard; its `unsafe` is the borrowing of that pointer.
 """
 
+# --- system fonts (#67, ADR-0037) ---------------------------------------------
+[[allow]]
+crate = "windows-sys"
+row = 3
+reason = """
+`windows-sys =0.61.2` is the raw Win32 binding `core/windows-fonts` calls
+(`SystemParametersInfoForDpi`, `RegGetValueW`): every function is `unsafe`.
+Platform FFI; what comes back is this user's own font settings.
+"""
+
+[[allow]]
+crate = "objc2"
+row = 3
+reason = """
+`objc2 =0.6.5` is the Objective-C runtime binding under `NSFont` on macOS; its
+message sends are `unsafe` by construction. Platform FFI, no hostile bytes.
+"""
+
+[[allow]]
+crate = "objc2-app-kit"
+row = 3
+reason = """
+`objc2-app-kit =0.3.2` declares `NSFont` (#67), whose calls `core/platform`
+makes through its safe methods. Platform FFI, no hostile bytes.
+"""
+
+[[allow]]
+crate = "objc2-foundation"
+row = 3
+reason = """
+`objc2-foundation =0.3.2` carries the `NSString` `NSFont` names a family with.
+Platform FFI, no hostile bytes.
+"""
+
 # --- ADR-0014 diagnostics stack (found by the Phase P direct-dependency scan) -
 # NOTE for whoever next revises ADR-0018: neither entry below is platform FFI —
 # "row 3" is a stretch, recorded honestly as one here rather than silently

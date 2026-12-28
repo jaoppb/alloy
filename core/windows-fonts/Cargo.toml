@@ -1,0 +1,16 @@
+[package]
+name = "windows-fonts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "A safe wrapper over the Win32 calls that name the interface fonts: unsafe code of our own, and nothing else (ADR-0037, ADR-0018)."
+
+# Keep this crate as small as its `unsafe` calls need: nothing else belongs here.
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { workspace = true }
+
+[lints]
+workspace = true

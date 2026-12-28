@@ -8,9 +8,17 @@ publish.workspace = true
 license.workspace = true
 description = "Host operating-system knowledge (install paths, environment lookups) behind a port, so no other crate branches on target_os (ADR-0022)."
 
-# Deliberately dependency-free: this crate only answers "what does the host OS
-# look like", and every answer is a path or a closed vocabulary.
+# Nothing portable: the only dependencies are the ones one OS needs to answer
+# what its interface font is (ADR-0037).
 [dependencies]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { workspace = true }
+objc2-app-kit = { workspace = true }
+objc2-foundation = { workspace = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-fonts = { path = "../windows-fonts" }
 
 [lints]
 workspace = true

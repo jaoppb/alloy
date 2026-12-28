@@ -1,8 +1,11 @@
 //! [`HostPlatform`] — the [`FontLocator`] for the OS this binary was built for.
 
-use crate::application::FontLocator;
+use std::time::Instant;
+
+use crate::application::{FontLocator, UiFontQuery};
 use crate::domain::font::{FontCandidates, FontDirectories, GenericFamily};
 use crate::domain::host_os::HostOs;
+use crate::domain::ui_font::UiFonts;
 use crate::infrastructure::os;
 
 /// The operating system this binary was built for.
@@ -30,5 +33,11 @@ impl FontLocator for HostPlatform {
 
     fn generic_family_candidates(&self, family: GenericFamily) -> FontCandidates {
         FontCandidates::new(os::generic_family_names(family))
+    }
+}
+
+impl UiFontQuery for HostPlatform {
+    fn ui_fonts(&self, deadline: Instant) -> UiFonts {
+        os::ui_fonts(deadline)
     }
 }

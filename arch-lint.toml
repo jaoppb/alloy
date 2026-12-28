@@ -227,10 +227,15 @@ paths = [
     "core/clipboard/src/infrastructure/memory.rs",
 ]
 
-# The one crate with `unsafe` of its own (ADR-0033).
+# One of the two crates with `unsafe` of their own (ADR-0033).
 [[scopes]]
 name = "wayland-clipboard"
 paths = ["core/wayland-clipboard/**"]
+
+# The other crate with `unsafe` of its own (ADR-0037).
+[[scopes]]
+name = "windows-fonts"
+paths = ["core/windows-fonts/**"]
 
 [[scopes]]
 name = "platform-domain"
@@ -586,6 +591,12 @@ name = "wayland-clipboard-isolated"
 scope = "wayland-clipboard"
 deny = ["alloy::**", "clipboard::**", "ui::**", "window::**", "winit::**", "std::thread::**"]
 message = "core/wayland-clipboard holds the one unsafe call and its safety argument, nothing else (ADR-0033, ADR-0018)."
+
+[[restrict-use]]
+name = "windows-fonts-isolated"
+scope = "windows-fonts"
+deny = ["alloy::**", "platform::**", "css::**", "ui::**", "window::**", "winit::**", "std::thread::**"]
+message = "core/windows-fonts holds the Win32 font calls and their safety arguments, nothing else (ADR-0037, ADR-0018)."
 
 # core/region is a leaf: the one vocabulary `ui` and `browser` share. It carries a `Rect` and nothing else (ADR-0026).
 [[restrict-use]]
