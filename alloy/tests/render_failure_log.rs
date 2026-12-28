@@ -7,7 +7,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use alloy::infrastructure::{SleepPause, ThreadFetchExecutor};
+use alloy::infrastructure::{SessionClock, SleepPause, ThreadFetchExecutor};
 use alloy::{BrowserApp, BrowserServices, Compositor};
 use graphics::{
     BackendTier, DisplayList, Framebuffer, GraphicsError, ImageProvider, RenderBackend,
@@ -94,7 +94,13 @@ fn every_survived_failure_is_logged() {
     // The mock answers nothing: the error page is still a document to lay out.
     let (executor, inbox) =
         ThreadFetchExecutor::connected(MockTransport::new(), AllowAllPolicy::new());
-    let services = BrowserServices::new(fonts, executor, inbox, SleepPause);
+    let services = BrowserServices::new(
+        fonts,
+        executor,
+        inbox,
+        SleepPause,
+        Box::new(SessionClock::default()),
+    );
     let size = SurfaceSize::new(320, 240).unwrap();
     let mut system = HeadlessWindowSystem::new();
     system

@@ -52,6 +52,8 @@ pub enum UiEffect {
     /// Put the text on the clipboard.
     Copy(ClipboardText),
     /// Put the text on the clipboard; once it was taken, hand the request back
-    /// to `UiController::finish_cut`.
+    /// to `UiController::finish_cut`. On Wayland the library cannot say that
+    /// the text was not taken, so there the removal is not guaranteed to be
+    /// safe (`ADR-0033`, #514).
     Cut(CutRequest),
 }

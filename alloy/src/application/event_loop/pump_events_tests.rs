@@ -132,6 +132,13 @@ fn a_press_still_held_from_the_cycle_before_is_dragged() {
 }
 
 #[test]
+fn a_held_pointer_that_left_the_window_is_still_released_where_it_was() {
+    let batch = [moved_to(1.0), click(), WindowEvent::PointerLeft, release()];
+
+    assert_eq!(folded(&batch), ["click 1", "release 1"]);
+}
+
+#[test]
 fn losing_the_window_ends_the_press_and_only_a_press() {
     let batch = [
         moved_to(1.0),

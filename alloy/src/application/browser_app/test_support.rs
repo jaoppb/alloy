@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use browser::{
     FetchFailure, FetchPayload, FetchRequest, FetchResult, LoadedDocument, NavigationId,
@@ -83,6 +84,18 @@ impl FetchExecutor for InlineFetchExecutor {
             }
         };
         self.outbox.send(FetchResult::new(navigation, payload));
+    }
+
+    // Everything is answered at once, so nothing is ever queued.
+    fn discard_superseded(&self, _current: NavigationId) {}
+}
+
+/// Real time, for the tests that do not set it.
+struct RunningClock(Instant);
+
+impl Clock for RunningClock {
+    fn elapsed(&self) -> Duration {
+        self.0.elapsed()
     }
 }
 
@@ -175,7 +188,13 @@ pub fn app_with_backends<B: RenderBackend>(
         web,
         outbox: outbox.clone(),
     };
-    let services = BrowserServices::new(font_provider, fetch_executor, inbox, NoPause);
+    let services = BrowserServices::new(
+        font_provider,
+        fetch_executor,
+        inbox,
+        NoPause,
+        Box::new(RunningClock(Instant::now())),
+    );
     let app = BrowserApp::new(
         viewport,
         services,

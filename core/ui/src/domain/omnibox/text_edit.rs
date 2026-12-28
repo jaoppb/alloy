@@ -41,6 +41,11 @@ impl Reversible for TextEdit {
         }
         absorbed
     }
+
+    fn bytes(&self) -> usize {
+        let before = self.before.text.len();
+        before.saturating_add(self.after.text.len())
+    }
 }
 
 /// What the bar has for the undo history since it was last asked.

@@ -23,11 +23,16 @@ use crate::application::ports::FetchExecutor;
 #[derive(Default)]
 struct RecordingFetcher {
     started: RefCell<Vec<(FetchRequest, NavigationId)>>,
+    discarded: RefCell<Vec<NavigationId>>,
 }
 
 impl FetchExecutor for RecordingFetcher {
     fn execute(&self, request: FetchRequest, navigation: NavigationId) {
         self.started.borrow_mut().push((request, navigation));
+    }
+
+    fn discard_superseded(&self, current: NavigationId) {
+        self.discarded.borrow_mut().push(current);
     }
 }
 
@@ -189,4 +194,17 @@ fn the_address_bar_follows_the_url_the_document_came_from() {
     ));
 
     assert_eq!(fixture.ui.omnibox().text(), "http://example.com/docs/page");
+}
+
+#[test]
+fn a_stop_has_the_executor_drop_what_is_still_queued() {
+    let mut fixture = Fixture::new();
+    fixture.executor().navigate(url("http://example.com/a"));
+
+    fixture
+        .executor()
+        .execute_ui(UiEffects::from(UiEffect::Stop));
+
+    let current = fixture.browsing.current_navigation();
+    assert_eq!(*fixture.fetcher.discarded.borrow(), [current]);
 }

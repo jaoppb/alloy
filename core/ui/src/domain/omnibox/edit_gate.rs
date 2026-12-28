@@ -14,6 +14,7 @@ pub struct EditTicket(u64);
 pub struct EditGate {
     issued: u64,
     closed_below: u64,
+    revision: u64,
 }
 
 impl EditGate {
@@ -27,6 +28,19 @@ impl EditGate {
     /// Refuses every ticket issued so far.
     pub const fn close(&mut self) {
         self.closed_below = self.issued;
+        self.touch();
+    }
+
+    /// Notes a change that leaves the gate open, such as a paste landing.
+    pub const fn touch(&mut self) {
+        self.revision = self.revision.saturating_add(1);
+    }
+
+    /// Changes with every close and touch: whoever holds an offset into the
+    /// bar across events compares it to know the offset may be stale.
+    #[must_use]
+    pub const fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Whether the answer to `ticket` may still be applied.

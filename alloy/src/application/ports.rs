@@ -22,6 +22,11 @@ use crate::error::AlloyError;
 pub trait FetchExecutor {
     /// Starts fetching `request` on behalf of `navigation`.
     fn execute(&self, request: FetchRequest, navigation: NavigationId);
+
+    /// Drops the fetches not yet started of the other navigations of
+    /// `current`'s context (`BrowserEffect::FetchesSuperseded`). Running ones
+    /// finish.
+    fn discard_superseded(&self, current: NavigationId);
 }
 
 /// What the loop does when a pump cycle found nothing to do.

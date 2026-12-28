@@ -34,6 +34,9 @@ elsewhere.
 - `alloy` calls the port from two threads of its own (`ADR-0019`), one to read and one to write.
 - A cut removes the address only when the write has been answered, and only if the user has not touched the bar since
   (#521).
+- That guarantee does not hold on Wayland. `smithay-clipboard` 0.7.2 only queues the store and drops it when no seat was
+  seen or the window has no keyboard focus, and nothing says so: the write answers `Ok` and the cut removes the text. It
+  takes the focus leaving between the key press and the write. Closing it belongs to the backends of our own (#514).
 - `core/window`'s `winit` adapter hands out its display handle (schema 9).
 
 ### Consequences

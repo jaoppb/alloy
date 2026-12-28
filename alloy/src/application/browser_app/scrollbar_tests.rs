@@ -6,14 +6,15 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use graphics::Au;
+use graphics::golden::assert_matches_golden;
+use graphics::{Au, Framebuffer, SurfaceSize};
 use network::Url;
 use region::ScrollAxis::{Horizontal, Vertical};
 use ui::UiHitTarget;
 use window::{
     ButtonState, HeadlessWindowSystem, KeyCode, KeyEvent, KeyState, LogicalKey, Modifiers,
-    PhysicalPosition, PointerButton, RecordingPresenter, ScrollDelta, ScrollMovement, WindowEvent,
-    WindowSystem as _,
+    PhysicalPosition, PointerButton, RecordingPresenter, ScrollDelta, ScrollMovement,
+    WindowAttributes, WindowEvent, WindowSystem as _, WindowTitle,
 };
 
 use super::test_support::{FakeWeb, TestApp, app_over, load, pump};
@@ -43,7 +44,11 @@ struct Window {
 impl Window {
     fn showing(markup: &str) -> Self {
         let attributes = initial_window_attributes().unwrap();
-        let size = attributes.initial_size();
+        Self::sized(markup, attributes.initial_size())
+    }
+
+    fn sized(markup: &str, size: window::SurfaceSize) -> Self {
+        let attributes = WindowAttributes::new(WindowTitle::from("alloy"), size);
         let mut system = HeadlessWindowSystem::new();
         system.create_window(&attributes).unwrap();
         let time = Rc::new(Cell::new(Duration::ZERO));
@@ -94,6 +99,28 @@ impl Window {
         let frame = self.presenter.last_frame().unwrap();
         let index = usize::try_from(y * self.width + x).unwrap();
         frame.pixels()[index]
+    }
+
+    fn frame(&self) -> Framebuffer {
+        let view = self.presenter.last_frame().unwrap();
+        let bytes = view
+            .pixels()
+            .iter()
+            .flat_map(|pixel| {
+                let [alpha, red, green, blue] = pixel.to_be_bytes();
+                [red, green, blue, alpha]
+            })
+            .collect();
+        let size = SurfaceSize::new(view.width(), view.height()).unwrap();
+        Framebuffer::from_rgba8(size, bytes).unwrap()
+    }
+
+    fn scroll_key(&mut self, key: LogicalKey) {
+        self.send(WindowEvent::Key(KeyEvent::new(
+            key,
+            KeyCode::UNIDENTIFIED,
+            KeyState::Pressed,
+        )));
     }
 
     fn offset(&self) -> Au {
@@ -271,4 +298,47 @@ fn a_drag_goes_on_across_a_resize() {
 
     assert_eq!(window.offset(), window.end());
     assert_eq!(window.shown_offset(), window.end());
+}
+
+/// The vertical bar scrolls and the horizontal one has nothing to, so that the
+/// frame has enabled and disabled arrows, both directions of each and the
+/// corner between the strips.
+#[test]
+fn both_bars_of_a_small_window_match_the_golden() {
+    let size = window::SurfaceSize::new(320, 120).unwrap();
+
+    let window = Window::sized(
+        "<body style='margin:0;overflow:scroll'><div style='height:300px;background:#0a0'></div>",
+        size,
+    );
+
+    let golden = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/scrollbars.png");
+    assert_matches_golden(&window.frame(), golden.as_ref());
+}
+
+#[test]
+fn a_page_step_leaves_out_the_rows_under_the_bottom_strip() {
+    let mut window =
+        Window::showing("<body style='margin:0'><div style='width:3000px;height:3000px'></div>");
+    let shown = window.app.ui_tree.content_scroll();
+    assert!(shown.axis(Horizontal).is_some());
+    let visible = shown.axis(Vertical).unwrap().visible();
+    assert!(visible < au(window.height - 42));
+
+    window.scroll_key(LogicalKey::PageDown);
+
+    assert_eq!(window.offset(), visible.saturating_sub(au(40)));
+}
+
+#[test]
+fn the_wheel_over_a_navigation_button_scrolls_nothing() {
+    let mut window = Window::showing(TALL);
+    window.move_to(22, 20);
+
+    window.send(WindowEvent::Scroll {
+        delta: ScrollDelta::Pixels(ScrollMovement::new(0.0, 100.0).unwrap()),
+        modifiers: Modifiers::NONE,
+    });
+
+    assert_eq!(window.offset(), Au::ZERO);
 }
