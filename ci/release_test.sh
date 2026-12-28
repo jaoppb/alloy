@@ -104,6 +104,10 @@ done
 linux="$work/notices/x86_64-unknown-linux-gnu/THIRD-PARTY-NOTICES.txt"
 expect "states the LGPL library" 0 "covered by the GNU Lesser General Public License" cat "$linux"
 expect "says where its source is" 0 "crates/wayland-protocols-plasma/" cat "$linux"
+locked_version=$(grep -A1 '^name = "wayland-protocols-plasma"$' "$root/Cargo.lock" | sed -n 's/^version = "\(.*\)"/\1/p')
+expect "names the file attached to the release" 0 \
+    "attached to this release, as wayland-protocols-plasma-$locked_version.crate" cat "$linux"
+expect "says which release" 0 "https://github.com/jaoppb/alloy/releases/tag/v0.6.0" cat "$linux"
 expect "holds the LGPL text" 0 "GNU LESSER GENERAL PUBLIC LICENSE" cat "$linux"
 expect "no LGPL statement without the library" 1 "" \
     grep -q "covered by the GNU Lesser" "$work/notices/aarch64-apple-darwin/THIRD-PARTY-NOTICES.txt"
@@ -203,7 +207,14 @@ STUB
 [[ \$2 != view ]] || exit 1
 echo "gh \$*" >>"$work/calls"
 STUB
-    chmod +x "$work/stubs/tools" "$work/stubs/gh"
+    # Stands for the download: the file is named after the address it was asked from.
+    cat >"$work/stubs/curl" <<STUB
+#!/usr/bin/env bash
+[[ -z \${REFUSE_DOWNLOAD:-} ]] || exit 22
+while [[ \$1 != --output ]]; do shift; done
+echo "\${3##*/}" >"\$2"
+STUB
+    chmod +x "$work/stubs/tools" "$work/stubs/gh" "$work/stubs/curl"
     for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc; do
         mkdir -p "$work/binaries/bin-$target"
         echo "$target" >"$work/binaries/bin-$target/alloy"
@@ -214,7 +225,20 @@ STUB
     echo "$text" >"$work/dependency/LICENSE"
     cp -r "$work/fixture/ci" .
     cp "$work/cargo/cargo" "$work/stubs/cargo"
+    # lockfile <version> [<checksum>]
+    lockfile() {
+        printf '[[package]]\nname = "wayland-protocols-plasma"\nversion = "%s"\n' "$1" >Cargo.lock
+        [[ -z ${2:-} ]] || printf 'checksum = "%s"\n' "$2" >>Cargo.lock
+        printf '\n[[package]]\nname = "other"\nversion = "9.9.9"\nchecksum = "0"\n' >>Cargo.lock
+    }
+    # What `sha256sum` answers for the stubbed download of version $1.
+    checksum_of() {
+        echo "wayland-protocols-plasma-$1.crate" | sha256sum | cut -d ' ' -f 1
+    }
+    lockfile 1.2.3 "$(checksum_of 1.2.3)"
     release=$(commit 0.6.0)
+    # The release commit's lockfile counts, not the one of the checkout.
+    lockfile 7.7.7 "$(checksum_of 7.7.7)"
 
     publish() {
         PATH="$work/stubs:$PATH" EVENT=push BEFORE="$bumped" TAG=v0.6.0 COMMIT="$release" \
@@ -229,6 +253,14 @@ STUB
         done
     done
     expect "tags before releasing" 0 "tools release tag push $bumped $release" sed -n 1p "$work/calls"
+    source_file=wayland-protocols-plasma-1.2.3.crate
+    for asset in "$source_file" "$source_file.sha256"; do
+        [[ $calls == *"/dist/$asset "* ]] || expect "asset $asset" 0 "missing" true
+    done
+    checksum_file=$(grep -o "[^ ]*$source_file.sha256" "$work/calls")
+    # shellcheck disable=SC2016 # expanded by the inner shell
+    expect "the source checksum verifies" 0 "$source_file: OK" \
+        sh -c 'cd "$(dirname "$1")" && sha256sum --check "$(basename "$1")"' sh "$checksum_file"
     archive=$(grep -o "[^ ]*windows-msvc.tar.gz " "$work/calls" | head -n 1)
     expect "the Windows binary keeps its suffix" 0 "/alloy.exe" tar -tzf "${archive% }"
     for file in THIRD-PARTY-NOTICES.txt RUST-STD-COPYRIGHT.html; do
@@ -239,6 +271,35 @@ STUB
     expect "a missing licence text fails the release" 1 "ships no licence text" publish
     expect "before anything is tagged" 1 "" grep -q . "$work/calls"
     echo "$text" >"$work/dependency/LICENSE"
+    : >"$work/calls"
+    export REFUSE_DOWNLOAD=1
+    expect "a source that cannot be downloaded fails the release" 1 "cannot download $source_file" publish
+    expect "before anything is tagged or released" 1 "" grep -q . "$work/calls"
+    unset REFUSE_DOWNLOAD
+    # release_of <lockfile arguments...>: commits that lockfile as the release.
+    release_of() {
+        lockfile "$@"
+        release=$(commit 0.6.0)
+        : >"$work/calls"
+    }
+    release_of 1.2.3 "$(checksum_of 4.5.6)"
+    expect "another content than the locked one fails the release" 1 "does not have the checksum" publish
+    expect "nothing tagged with a wrong checksum" 1 "" grep -q . "$work/calls"
+    release_of 1.2.3
+    expect "a lockfile without a checksum fails the release" 1 "holds no checksum" publish
+    expect "nothing tagged without a checksum" 1 "" grep -q . "$work/calls"
+    printf '[[package]]\nname = "other"\nversion = "9.9.9"\n' >Cargo.lock
+    release=$(commit 0.6.0)
+    expect "a release without the LGPL crate publishes" 0 "" publish
+    expect "and attaches no source" 1 "" grep -q '\.crate' "$work/calls"
+
+    # The same download on its own, for a release published before it was attached (v0.6.0).
+    release_of 1.2.3 "$(checksum_of 1.2.3)"
+    lockfile 7.7.7 "$(checksum_of 7.7.7)"
+    expect "source of a commit" 0 "" env PATH="$work/stubs:$PATH" "$script" source "$release" "$work/source"
+    # shellcheck disable=SC2016 # expanded by the inner shell
+    expect "holds that commit's version and its checksum" 0 "$source_file $source_file.sha256" \
+        sh -c 'cd "$1" && echo *' sh "$work/source"
     : >"$work/calls"
     export REFUSE_TAG=1
     expect "no release without this run's tag" 1 "was not tagged" publish

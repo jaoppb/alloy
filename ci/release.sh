@@ -6,11 +6,15 @@
 #   ci/release.sh check     the workspace version has a changelog section and matches the closed milestones
 #   ci/release.sh decide    CI: whether this run releases, and which commit (writes release, tag, commit)
 #   ci/release.sh publish   CI: archive the built binaries, tag and publish the GitHub Release
+#   ci/release.sh source <commit> <out-dir>
+#                           download the LGPL source a release of that commit attaches (ADR-0038)
 set -euo pipefail
 
 script=$(realpath "$0")
 TAG_PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$'
 TARGETS=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc)
+# Its blur protocol is LGPL and compiled into the Linux binaries, so each release offers its source (ADR-0038).
+LGPL_CRATE=wayland-protocols-plasma
 
 die() {
     echo "release: $*" >&2
@@ -136,6 +140,49 @@ package() {
     done
 }
 
+# "<version> <checksum>" of each version of the crate $1 in the Cargo.lock on stdin.
+locked_crate() {
+    awk -v crate="$1" '
+        function emit() { if (name == crate) print version, checksum; name = version = checksum = "" }
+        /^\[/ { emit() }
+        /^(name|version|checksum) = / {
+            split($0, parts, "\"")
+            if ($1 == "name") name = parts[2]
+            if ($1 == "version") version = parts[2]
+            if ($1 == "checksum") checksum = parts[2]
+        }
+        END { emit() }
+    '
+}
+
+# Downloads into $2, each with its `.sha256`, the .crate files of the LGPL crate that the Cargo.lock $1 locks, and
+# fails unless each one is exactly what that file locked. A lockfile without the crate has nothing to attach.
+lgpl_source() {
+    local lock=$1 out=$2 locked version checksum file
+    [[ -s $lock ]] || die "no Cargo.lock to take the version of $LGPL_CRATE from"
+    locked=$(locked_crate "$LGPL_CRATE" <"$lock")
+    [[ -n $locked ]] || return 0
+    mkdir -p "$out"
+    while read -r version checksum; do
+        [[ -n $checksum ]] || die "Cargo.lock holds no checksum for $LGPL_CRATE $version"
+        file="$LGPL_CRATE-$version.crate"
+        curl --fail --silent --show-error --location --retry 3 --output "$out/$file" \
+            "https://static.crates.io/crates/$LGPL_CRATE/$file" || die "cannot download $file"
+        (cd "$out" && sha256sum "$file" >"$file.sha256")
+        [[ $(cut -d ' ' -f 1 "$out/$file.sha256") == "$checksum" ]] ||
+            die "$file does not have the checksum in Cargo.lock"
+    done <<<"$locked"
+}
+
+source_of() {
+    local commit out=$2 work
+    commit=$(resolve_commit "$1")
+    work=$(mktemp -d)
+    git show "$commit:Cargo.lock" >"$work/Cargo.lock"
+    lgpl_source "$work/Cargo.lock" "$out"
+    rm -rf "$work"
+}
+
 # Creates the tag through `tools release tag`, which refuses to move one.
 create_tag() {
     local tag=$1 commit=$2 outputs
@@ -155,6 +202,7 @@ publish() {
     git worktree add --quiet --detach "$work/tree" "$commit"
     # Everything that can fail runs before the tag exists.
     package "$tag" "$work/dist" "${BINARIES:?}" "$work/tree"
+    lgpl_source "$work/tree/Cargo.lock" "$work/dist"
     tools release notes "$tag" --changelog "$work/tree/CHANGELOG.md" --output "$work/notes.md"
     create_tag "$tag" "$commit"
     [[ $tag != *-rc.* ]] || flags=(--prerelease)
@@ -169,5 +217,9 @@ case ${1:-} in
     check) check ;;
     decide) decide ;;
     publish) publish ;;
-    *) die "usage: ci/release.sh check|decide|publish" ;;
+    source)
+        [[ $# -eq 3 ]] || die "usage: ci/release.sh source <commit> <out-dir>"
+        source_of "$2" "$3"
+        ;;
+    *) die "usage: ci/release.sh check|decide|publish|source" ;;
 esac
