@@ -7,6 +7,16 @@ use super::window_input::{OrderedInput, WindowInput};
 use crate::application::button_press::ButtonPress;
 use crate::application::wheel::Wheel;
 
+/// Where the primary button is, up until an event says otherwise.
+#[derive(Clone, Copy)]
+struct PrimaryButton(ButtonState);
+
+impl Default for PrimaryButton {
+    fn default() -> Self {
+        Self(ButtonState::Released)
+    }
+}
+
 /// Back-to-back resizes count as the last one and any number of redraw requests
 /// cost one repaint. Clicks, keys and commits are never coalesced: they keep
 /// their arrival order, and a click lands wherever the pointer was at that moment in
@@ -20,17 +30,20 @@ pub(super) struct PumpEvents {
     pointer_position: Option<PhysicalPosition>,
     /// While the primary button is down, movement is input. Without it, it
     /// only changes where the pointer is, and leaves resizes back to back.
-    primary: Option<ButtonState>,
+    primary: PrimaryButton,
     input: WindowInput,
 }
 
 impl PumpEvents {
     pub(super) fn starting_at(pointer_position: Option<PhysicalPosition>, held: bool) -> Self {
-        Self {
+        let mut events = Self {
             pointer_position,
-            primary: held.then_some(ButtonState::Pressed),
             ..Self::default()
+        };
+        if held {
+            events.primary = PrimaryButton(ButtonState::Pressed);
         }
+        events
     }
 
     pub(super) fn observe(&mut self, event: &WindowEvent) {
@@ -73,7 +86,7 @@ impl PumpEvents {
         }
         if let Some(position) = self.pointer_position {
             self.input.push(OrderedInput::Press(position, press));
-            self.primary = Some(ButtonState::Pressed);
+            self.primary = PrimaryButton(ButtonState::Pressed);
         }
     }
 
@@ -94,20 +107,21 @@ impl PumpEvents {
 
     fn release(&mut self) {
         let position = self.pointer_position.filter(|_| self.is_held());
-        self.primary = None;
+        self.primary = PrimaryButton::default();
         if let Some(position) = position {
             self.input.push(OrderedInput::Release(position));
         }
     }
 
     fn lose_pointer(&mut self) {
-        if self.primary.take().is_some() {
+        if self.is_held() {
+            self.primary = PrimaryButton::default();
             self.input.push(OrderedInput::PointerLost);
         }
     }
 
     const fn is_held(&self) -> bool {
-        self.primary.is_some()
+        matches!(self.primary.0, ButtonState::Pressed)
     }
 
     pub(super) fn status(&self, window_status: PumpStatus) -> PumpStatus {
