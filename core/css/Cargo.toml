@@ -32,7 +32,7 @@ thiserror = { workspace = true }
 # UAX #14 break opportunities and UAX #29 clusters and words (ADR-0031), used
 # only under `infrastructure/`.
 unicode-linebreak = "0.1.5"
-unicode-segmentation = "1.13"
+unicode-segmentation = { workspace = true }
 # Structured logging (`ADR-0014`) for value-parser refusals that would
 # otherwise drop a declaration silently (grid / box-shadow storage caps).
 tracing = { workspace = true }

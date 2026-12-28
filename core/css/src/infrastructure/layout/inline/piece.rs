@@ -264,6 +264,21 @@ impl Piece {
         step.saturating_sub(Au::from_raw(past))
     }
 
+    /// The furthest pen position from which this piece ends at or before
+    /// `end`: [`Self::width_from`] the other way round.
+    pub(super) const fn furthest_pen(&self, end: Au) -> Au {
+        let PieceKind::Tab { step, .. } = self.kind else {
+            return end.saturating_sub(self.metrics.width());
+        };
+        let apart = step.raw().saturating_abs();
+        let Some(stops) = end.raw().checked_div_euclid(apart) else {
+            return end;
+        };
+        // A negative spacing may outweigh the space and turn the step round.
+        let stops = stops.saturating_sub(step.raw().signum()).saturating_add(1);
+        Au::from_raw(stops.saturating_mul(apart).saturating_sub(1))
+    }
+
     /// This piece ending a line at its soft hyphen, the hyphen shown.
     pub(super) fn hyphenated(&self) -> Self {
         let Some(hyphen) = &self.hyphen else {
@@ -276,6 +291,31 @@ impl Piece {
             glyphs: self.glyphs.iter().copied().chain(added).collect(),
             hyphen: None,
             ..self.clone()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_furthest_pen_is_the_last_one_from_which_a_piece_still_ends_in_time() {
+        let node = SnapshotId::from_index(0);
+        let tab = |step| PieceKind::Tab {
+            step: Au::from_raw(step),
+            trailing: Trailing::Stands,
+        };
+        let word = Metrics::new(Au::from_raw(7), Au::ZERO, Au::ZERO);
+        for kind in [tab(10), tab(-10), tab(0), PieceKind::Word] {
+            let piece = Piece::blank(node, kind, word);
+            for end in 20..45 {
+                let furthest = piece.furthest_pen(Au::from_raw(end)).raw();
+                for pen in 0..80 {
+                    let after = pen + piece.width_from(Au::from_raw(pen)).raw();
+                    assert_eq!(after <= end, pen <= furthest, "{end} from {pen}");
+                }
+            }
         }
     }
 }

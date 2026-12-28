@@ -92,8 +92,12 @@ impl InlineFlow {
         }
     }
 
-    /// Records that the walk reached `pending`.
-    fn reach(&mut self, pending: Pending) {
+    /// Records that the walk reached `pending`, a child of `parent`.
+    fn reach(&mut self, pending: Pending, parent: Option<SnapshotId>) {
+        // Every item is a child of the run's container.
+        if self.path.is_empty() {
+            self.path.extend(parent);
+        }
         self.path.truncate(pending.depth);
         self.shared_depth = self.shared_depth.min(pending.depth);
         self.path.push(pending.node);
@@ -354,7 +358,7 @@ fn collect<M: TextMeasurer>(
         flow.run.walk.cross(node_id);
         return Ok(None);
     }
-    flow.reach(pending);
+    flow.reach(pending, styled.parent());
     if let Some(MarkerKind::Shape(shape)) = styled.marker() {
         if flow.run.walk.takes_content() {
             let font_size = input.parent_font_size();
@@ -561,6 +565,7 @@ mod fill;
 mod justify;
 mod piece;
 mod place;
+mod reach;
 mod segment;
 mod spacing;
 mod split;

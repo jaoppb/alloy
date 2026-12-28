@@ -103,6 +103,8 @@ fn greek_uppercase_drops_accents_and_keeps_the_dialytika() {
             ("προϊόν ΐ", "ΠΡΟΪΟΝ Ϊ"),
             ("ᾳ ἄ", "ΑΙ Α"),
             ("α\u{301} η\u{301}", "Α Ή"),
+            // The accent kept these vowels apart from the one before them.
+            ("α\u{301}ι α\u{301}υ", "ΑΪ ΑΫ"),
         ],
     );
     check(TextTransform::Uppercase, "", &[("άλφα", "ΆΛΦΑ")]);
@@ -126,6 +128,17 @@ fn case_rules_see_across_element_boundaries() {
 
     assert_eq!(lines, ["Alloy Browser"]);
     assert_eq!(sigma, ["οδος σα"]);
+}
+
+#[test]
+fn an_inline_block_separates_words() {
+    let lines = wrapped(
+        "800px",
+        "text-transform:capitalize",
+        "al<span style='display:inline-block;width:5px'></span>loy",
+    );
+
+    assert_eq!(lines, ["AlLoy"]);
 }
 
 #[test]
