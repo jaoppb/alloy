@@ -13,7 +13,8 @@ and that section becomes the release notes.
 ### Added
 
 - The `font` shorthand, so pages that set type with it no longer lose weight, size, line height and family, and size
-  keywords such as `large` in `font-size` (#67, #540).
+  keywords such as `large` in `font-size`. In the window, `font: caption`, `menu` and the other system keywords take the
+  operating system's own interface font (#67, #540, #547).
 - Back, forward and reload buttons left of the address bar. While a page loads, reload becomes stop, and Escape on the
   page stops it too (#499, #529).
 - Draggable scrollbars beside pages wider or taller than the window, with arrow buttons and click-to-jump on the track
