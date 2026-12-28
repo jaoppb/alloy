@@ -1,0 +1,8 @@
+alloy-history 1
+active 1
+history 0
+entry 1 - -	http://a.test/	
+history 1
+entry 1 0 -64	http://b.test/p?q=1#x	Title \\ \t
+entry 2 5 6400	https://c.test:8443/	C
+end
