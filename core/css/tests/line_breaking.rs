@@ -6,6 +6,8 @@
 
 mod support;
 
+use std::time::{Duration, Instant};
+
 use support::{ADVANCE, Laid, wrapped};
 
 /// Narrower than any letter, so a line breaks wherever it may.
@@ -217,4 +219,17 @@ fn a_run_that_starts_with_an_element_breaks_by_the_common_ancestors_rules() {
     // One level down: `aa` and `cc` meet in the `span`, which may not break.
     let nested = "<span><b style='word-break:break-all'>aa</b>cc</span>";
     assert_eq!(wrapped(NARROW, "", nested), ["a", "acc"]);
+}
+
+#[test]
+fn units_of_no_width_ending_in_soft_hyphens_are_laid_out_in_linear_time() {
+    // The word spacing cancels each no-break space, so every unit stays on the
+    // line and each could look through all the ones after it.
+    let text = "\u{a0}\u{ad}".repeat(16_000);
+    let body = format!("<div style='width:1px;word-spacing:-9.59375px'>{text}</div>");
+
+    let started = Instant::now();
+    Laid::new(&body);
+
+    assert!(started.elapsed() < Duration::from_secs(5));
 }

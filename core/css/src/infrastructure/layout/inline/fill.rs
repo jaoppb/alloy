@@ -12,6 +12,7 @@ use graphics::Au;
 use super::breaking::Join;
 use super::extent::Extent;
 use super::piece::{Piece, PieceKind};
+use super::reach::{ANYWHERE, furthest_starts};
 
 /// How a line box ended: where the filler wrapped, or at a mandatory break.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -124,7 +125,7 @@ impl Line {
 }
 
 /// How many of `pieces` come before the white space and marks that trail them.
-fn standing(pieces: &[Piece]) -> usize {
+pub(super) fn standing(pieces: &[Piece]) -> usize {
     let trailing = pieces
         .iter()
         .rev()
@@ -146,7 +147,7 @@ fn advance_standing(pen: Au, unit: &[Piece]) -> Au {
 }
 
 /// The width of the hyphen `unit` shows if a line breaks after it.
-fn hyphen_of(unit: &[Piece]) -> Option<Au> {
+pub(super) fn hyphen_of(unit: &[Piece]) -> Option<Au> {
     let last = unit
         .iter()
         .rev()
@@ -157,7 +158,7 @@ fn hyphen_of(unit: &[Piece]) -> Option<Au> {
 
 /// What a line takes or leaves as one: a unit of pieces, or a forced break
 /// with the marks before it.
-enum Block {
+pub(super) enum Block {
     Unit(Vec<Piece>),
     Break(Piece, Vec<Piece>),
 }
@@ -203,16 +204,14 @@ pub(super) fn fill_lines(pieces: &[Piece], limit: Au) -> Vec<Line> {
         current: Line::new(),
         limit,
     };
-    let (mut blocks, marks) = blocks_of(pieces);
-    let mut rest = blocks.as_mut_slice();
-    while let Some((block, after)) = rest.split_first_mut() {
+    let (blocks, marks) = blocks_of(pieces);
+    let starts = furthest_starts(&blocks, limit);
+    let after = starts.into_iter().skip(1).chain([ANYWHERE]);
+    for (block, rest_start) in blocks.into_iter().zip(after) {
         match block {
-            Block::Unit(unit) => filler.place(core::mem::take(unit), after),
-            Block::Break(piece, marks) => {
-                filler.force_break(piece.clone(), core::mem::take(marks));
-            }
+            Block::Unit(unit) => filler.place(unit, rest_start),
+            Block::Break(piece, marks) => filler.force_break(piece, marks),
         }
-        rest = after;
     }
     filler.finish(marks)
 }
@@ -224,10 +223,10 @@ struct LineFiller {
 }
 
 impl LineFiller {
-    /// Whether the current line takes `unit`, which `after` follows. A unit
-    /// ending in a soft hyphen leaves room for the hyphen, unless all the
-    /// word's further stretches fit too.
-    fn has_room_for(&self, unit: &[Piece], after: &[Block]) -> bool {
+    /// Whether the current line takes `unit`. A unit ending in a soft hyphen
+    /// leaves room for the hyphen, unless all the word's further stretches fit
+    /// too: they do when they start no further than `rest_start`.
+    fn has_room_for(&self, unit: &[Piece], rest_start: Au) -> bool {
         let pen = self.current.full_width;
         let end = advance_standing(pen, unit);
         if end > self.limit {
@@ -236,33 +235,15 @@ impl LineFiller {
         let Some(hyphen) = hyphen_of(unit) else {
             return true;
         };
-        end.saturating_add(hyphen) <= self.limit || self.takes_rest(advance(pen, unit), after)
-    }
-
-    /// Whether the units up to the first that ends in no soft hyphen all fit
-    /// from `pen`.
-    fn takes_rest(&self, mut pen: Au, after: &[Block]) -> bool {
-        for block in after {
-            let Block::Unit(unit) = block else {
-                return true;
-            };
-            if advance_standing(pen, unit) > self.limit {
-                return false;
-            }
-            if hyphen_of(unit).is_none() {
-                return true;
-            }
-            pen = advance(pen, unit);
-        }
-        true
+        end.saturating_add(hyphen) <= self.limit || advance(pen, unit) <= rest_start
     }
 
     /// Puts `unit` on the line that takes it.
-    fn place(&mut self, unit: Vec<Piece>, after: &[Block]) {
-        if self.current.has_content() && !self.has_room_for(&unit, after) {
+    fn place(&mut self, unit: Vec<Piece>, rest_start: Au) {
+        if self.current.has_content() && !self.has_room_for(&unit, rest_start) {
             self.wrap();
         }
-        if self.has_room_for(&unit, after) {
+        if self.has_room_for(&unit, rest_start) {
             return self.push_all(unit);
         }
         let mut part = Vec::new();
@@ -277,7 +258,7 @@ impl LineFiller {
 
     /// One stretch between two emergency breaks: each line takes at least one.
     fn place_part(&mut self, part: Vec<Piece>) {
-        if self.current.has_content() && !self.has_room_for(&part, &[]) {
+        if self.current.has_content() && !self.has_room_for(&part, ANYWHERE) {
             self.wrap();
         }
         self.push_all(part);
