@@ -94,12 +94,7 @@ where
 
     trace_span!(target: PHASE, "input").in_scope(|| app.apply_input(events.take_input()));
     app.tick_pointer();
-    trace_span!(target: PHASE, "fetch").in_scope(|| {
-        while let Some(result) = app.next_ready_fetch() {
-            events.observe_reply();
-            app.complete_fetch(result);
-        }
-    });
+    trace_span!(target: PHASE, "fetch").in_scope(|| complete_ready_fetches(app, &mut events));
     while let Some(reply) = app.next_ready_clipboard_reply() {
         events.observe_reply();
         app.complete_clipboard_reply(reply);
@@ -131,4 +126,18 @@ where
         status: events.status(window_status),
         did_work: events.did_work(),
     })
+}
+
+/// Hands `app` every fetch result waiting right now.
+fn complete_ready_fetches<F, X, W, B>(app: &mut BrowserApp<F, X, W, B>, events: &mut PumpEvents)
+where
+    F: FontProvider + 'static,
+    X: FetchExecutor,
+    W: IdlePause,
+    B: RenderBackend,
+{
+    while let Some(result) = app.next_ready_fetch() {
+        events.observe_reply();
+        app.complete_fetch(result);
+    }
 }
