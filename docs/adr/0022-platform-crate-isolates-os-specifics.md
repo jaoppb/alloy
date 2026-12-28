@@ -67,3 +67,9 @@ Chosen option: **Option 2.**
 generic come from the same family (`ADR-0032`). `FontCandidates` holds names, `FontCatalog::candidate_paths` became
 `candidate_names`, and the directories are unchanged. `alloy`'s `RuntimeFontProvider` now wraps the indexed
 `SystemFontProvider`.
+
+## Amendment (2026-12-28, issue #67)
+
+`platform` answers a second port, `UiFontQuery` (`ADR-0037`). It is no longer dependency-free: on macOS it depends on
+`objc2-app-kit`, and on Windows on `core/windows-fonts`, which holds the `unsafe` calls. It still imports no other layer
+of the workspace.
