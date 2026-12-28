@@ -8,6 +8,7 @@ members = [
 	"core/dom",
 	"core/engine",
 	"core/graphics",
+	"core/history",
 	"core/html",
 	"core/js",
 	"core/network",
@@ -45,6 +46,8 @@ bitflags = "=2.13.1"
 rhai = { version = "=1.26.0", default-features = false, features = ["std", "sync"] }
 # `alloy` CLI arg parser (F2).
 clap = { version = "=4.5.51", features = ["derive"] }
+# Grapheme boundaries in text a person edits (#516).
+unicode-segmentation = "=1.13.3"
 # Structured logging (ADR-0014). `alloy` inits the subscriber; libraries only emit.
 tracing = "=0.1.44"
 # Test-only: the html5lib entity cases of `core/html/tests/html5lib_entities.rs` (#31).

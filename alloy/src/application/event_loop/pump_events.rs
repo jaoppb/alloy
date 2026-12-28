@@ -71,7 +71,7 @@ impl PumpEvents {
             return;
         }
         if let Some(position) = self.pointer_position {
-            self.input.push(OrderedInput::Press(position));
+            self.input.push(OrderedInput::Press(position, press));
             self.primary = Some(ButtonState::Pressed);
         }
     }

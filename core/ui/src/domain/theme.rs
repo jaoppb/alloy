@@ -93,6 +93,9 @@ pub const TEXT_COLOR: Color = Color::rgb(17, 24, 39);
 /// Color of the vertical insertion caret.
 pub const CARET_COLOR: Color = Color::rgb(17, 24, 39);
 
+/// Background of the selected part of the address (#BFDBFE).
+pub const SELECTION_COLOR: Color = Color::rgb(191, 219, 254);
+
 /// Visual styling configuration for the browser omnibox navigation chrome.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OmniboxTheme {
@@ -110,6 +113,7 @@ pub struct OmniboxTheme {
     invalid_border_color: Color,
     text_color: Color,
     caret_color: Color,
+    selection_color: Color,
 }
 
 impl OmniboxTheme {
@@ -129,6 +133,7 @@ impl OmniboxTheme {
         invalid_border_color: INVALID_BORDER_COLOR,
         text_color: TEXT_COLOR,
         caret_color: CARET_COLOR,
+        selection_color: SELECTION_COLOR,
     };
 
     /// Creates a new omnibox theme with default styling.
@@ -233,6 +238,19 @@ impl OmniboxTheme {
     pub const fn with_caret_color(mut self, color: Color) -> Self {
         self.caret_color = color;
         self
+    }
+
+    /// Set a custom selection background color.
+    #[must_use]
+    pub const fn with_selection_color(mut self, color: Color) -> Self {
+        self.selection_color = color;
+        self
+    }
+
+    /// Returns the background color of selected text.
+    #[must_use]
+    pub const fn selection_color(&self) -> Color {
+        self.selection_color
     }
 
     /// Returns the chrome navigation bar height.

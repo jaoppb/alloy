@@ -2,6 +2,8 @@
 
 use window::LogicalKey;
 
+use super::Motion;
+
 /// A key the omnibox acts on by itself: caret movement, deletion, submit and
 /// cancel.
 ///
@@ -18,6 +20,12 @@ pub enum EditKey {
     ArrowRight,
     Home,
     End,
+    /// Move further than one character, dropping the selection.
+    Move(Motion),
+    /// Move and extend the selection.
+    Select(Motion),
+    /// Delete from the caret to there.
+    DeleteTo(Motion),
 }
 
 impl EditKey {

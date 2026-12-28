@@ -199,7 +199,6 @@ fn an_editing_key_under_a_command_modifier_is_dropped() {
         )
     };
 
-    system.schedule(backspace_with(Modifiers::NONE.with_control()));
     system.schedule(backspace_with(Modifiers::NONE.with_alt()));
     system.schedule(backspace_with(Modifiers::NONE.with_super_key()));
     pump(&mut system, &mut presenter, &mut app);
@@ -207,7 +206,7 @@ fn an_editing_key_under_a_command_modifier_is_dropped() {
     assert_eq!(
         app.ui.omnibox().text(),
         "abc",
-        "Ctrl/Alt/Super+Backspace are chords for the keymap, not edits"
+        "Backspace under another command modifier is a chord, not an edit"
     );
 }
 

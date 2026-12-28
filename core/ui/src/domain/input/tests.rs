@@ -253,9 +253,18 @@ fn the_default_keymap_is_built_from_valid_binding_text() {
         ("ctrl+a", "select_all"),
         ("ctrl+code:a", "select_all"),
     ];
+    let undo = [
+        ("ctrl+z", "undo"),
+        ("ctrl+code:z", "undo"),
+        ("ctrl+shift+z", "redo"),
+        ("ctrl+shift+code:z", "redo"),
+        ("ctrl+y", "redo"),
+        ("ctrl+code:y", "redo"),
+    ];
     let defaults = focus
         .into_iter()
         .chain(clipboard)
+        .chain(undo)
         .chain(scroll)
         .chain(history)
         .chain(reload)

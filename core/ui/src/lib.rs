@@ -19,7 +19,7 @@ pub mod domain;
 
 pub use application::input::{InputRouter, UiController};
 pub use application::omnibox::{
-    OmniboxController, OmniboxPainter, compute_cursor_offset, paint_omnibox,
+    BarLayout, OmniboxController, OmniboxPainter, compute_cursor_offset, paint_omnibox,
     paint_omnibox_with_theme,
 };
 pub use domain::error::UiError;
@@ -29,8 +29,9 @@ pub use domain::input::{
     UiEffects, UiInput,
 };
 pub use domain::omnibox::{
-    CursorPosition, CutRequest, EditGate, EditKey, EditTicket, GapBuffer, OmniboxBuffer,
-    OmniboxClassifier, OmniboxDestination, OmniboxState, PastedText, SearchTemplate,
+    CursorPosition, CutRequest, EditGate, EditJournal, EditKey, EditTicket, GapBuffer, Motion,
+    OmniboxBuffer, OmniboxClassifier, OmniboxDestination, OmniboxState, PastedText, SearchTemplate,
+    TextEdit,
 };
 pub use domain::render_tree::{UiHitTarget, UiNode, UiNodeChildren, UiNodeKind, UiRenderTree};
 pub use domain::theme::{self, ChromeHeight, OmniboxTheme, Theme};

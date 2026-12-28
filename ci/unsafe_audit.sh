@@ -75,7 +75,7 @@ while IFS= read -r dep; do
 	# in the geiger report under this name if they are not on crates.io, and
 	# they are `#![forbid(unsafe_code)]` by construction (arch-lint / CI).
 	is_workspace_member=false
-	for member in browser clipboard css dom engine graphics html js network platform region ui wayland-clipboard window rhai-runtime rhai-bindings devtools extension alloy; do
+	for member in browser clipboard css dom engine graphics history html js network platform region ui wayland-clipboard window rhai-runtime rhai-bindings devtools extension alloy; do
 		[ "$dep" = "$member" ] && is_workspace_member=true && break
 	done
 	$is_workspace_member && continue

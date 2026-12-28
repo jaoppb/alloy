@@ -220,3 +220,6 @@ what they did unbound. Defaults: Ctrl with V, C, X, A (Cmd on macOS), and Shift+
 - The window port reports `ButtonState` and `FocusLost`; the latter ends a press whose release will not come.
 - The loop forwards movement only while the button is down, so that hovering never keeps two resizes apart.
 - The pure crates have no clock: the time is an argument, supplied by `alloy`'s `Clock` port.
+- In the address bar the host's word key (Ctrl, or Option on macOS) moves and deletes by word, Shift selects, and
+  Command goes to the ends on macOS. These are editing keys of the field, not keymap bindings; undo and redo are
+  bindings (`undo`, `redo`).

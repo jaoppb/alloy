@@ -1,22 +1,31 @@
 //! [`UiController`] — the chrome's input entry point.
 
+use core::ops::Range;
 use core::time::Duration;
 
 use clipboard::ClipboardText;
-use graphics::Au;
+use graphics::{Au, FontProvider};
 use network::Url;
 use platform::HostOs;
-use window::{InputText, KeyEvent, Modifiers, PhysicalPosition, PointerButton, ScrollDelta};
+use window::{
+    CursorIcon, InputText, KeyEvent, Modifiers, PhysicalPosition, PointerButton, ScrollDelta,
+};
 
+use super::bar_pointer::BarPointer;
 use super::input_router::InputRouter;
 use super::scroll_steps::{command_scroll, wheel_scroll};
-use crate::application::omnibox::OmniboxController;
+use crate::application::omnibox::{BarLayout, BarView, OmniboxController};
 use crate::domain::input::{
-    BrowserCommand, FocusTarget, Keymap, PointerCapture, PointerGesture, UiEffect, UiEffects,
-    UiInput,
+    BrowserCommand, FocusTarget, Keymap, PointerCapture, PointerGesture, PointerPhase, UiEffect,
+    UiEffects, UiInput,
 };
-use crate::domain::omnibox::{CutRequest, EditTicket};
-use crate::domain::render_tree::{UiHitTarget, UiRenderTree};
+use crate::domain::omnibox::{
+    CursorPosition, CutRequest, EditJournal, EditTicket, OmniboxState, TextEdit,
+};
+use crate::domain::render_tree::{UiHitTarget, UiRenderTree, snapped_raw_au};
+
+/// What of the address bar's state the eye sees change.
+type Shown = (bool, Option<Range<usize>>, CursorPosition, Au);
 
 /// Owns the chrome's focus and controllers and turns window input into
 /// [`UiEffect`]s. Nothing here touches browser state: `alloy` executes the
@@ -29,6 +38,7 @@ pub struct UiController {
     router: InputRouter,
     omnibox: OmniboxController,
     pointer: PointerCapture,
+    bar: BarPointer,
 }
 
 impl UiController {
@@ -38,6 +48,7 @@ impl UiController {
             router: InputRouter::new(keymap, host),
             omnibox: OmniboxController::new(),
             pointer: PointerCapture::default(),
+            bar: BarPointer::default(),
         }
     }
 
@@ -74,6 +85,11 @@ impl UiController {
     /// Finishes a [`UiEffect::Cut`] the clipboard accepted.
     pub fn finish_cut(&mut self, cut: &CutRequest) -> UiEffects {
         self.omnibox.finish_cut(cut).into()
+    }
+
+    /// Reads keys by the rules of `host`.
+    pub const fn set_host(&mut self, host: HostOs) {
+        self.router.set_host(host);
     }
 
     /// Replaces the key bindings (init or reload).
@@ -136,25 +152,92 @@ impl UiController {
 
     /// Resolves a primary-button press at `position` through `tree`, at `at`
     /// on the caller's clock. What was pressed holds the pointer until the
-    /// release. A press on the chrome focuses the address bar, a click on the page moves focus
-    /// to it (cancelling address editing, which damages the chrome), a click on
-    /// a link also asks the browser to follow it.
-    pub fn handle_press(
+    /// release. A press on the address bar places the caret or selects, one on
+    /// the rest of the chrome focuses it, one on the page moves focus there
+    /// (cancelling address editing, which damages the chrome), and one on a
+    /// link also asks the browser to follow it.
+    pub fn handle_press<F: FontProvider>(
         &mut self,
         tree: &UiRenderTree,
         position: PhysicalPosition,
+        modifiers: Modifiers,
         at: Duration,
+        layout: &BarLayout<'_, F>,
     ) -> UiEffects {
         let target = tree.hit_test(position);
         self.pointer.press(target, position, at);
+        if target != Some(UiHitTarget::Omnibox) {
+            self.bar.forget();
+        }
         match target {
-            Some(UiHitTarget::Omnibox | UiHitTarget::Chrome) => self.omnibox.focus().into(),
+            Some(UiHitTarget::Omnibox) => {
+                let extend = modifiers.shift();
+                self.point_in_bar(position, layout, |bar, state, view, x| {
+                    bar.press(state, view.offset_at(x), position, at, extend);
+                })
+            }
+            Some(UiHitTarget::Chrome) => self.omnibox.focus().into(),
             Some(UiHitTarget::PageLink(region)) => {
                 UiEffects::from(self.omnibox.handle_escape()).then(UiEffect::FollowLink(region))
             }
             Some(UiHitTarget::PageContent) => self.omnibox.handle_escape().into(),
             None => UiEffects::none(),
         }
+    }
+
+    /// Runs what the pointer at `position` does to the address bar, and answers
+    /// with chrome damage if that changed what is shown.
+    fn point_in_bar<F: FontProvider>(
+        &mut self,
+        position: PhysicalPosition,
+        layout: &BarLayout<'_, F>,
+        act: impl FnOnce(&mut BarPointer, &mut OmniboxState, &BarView, f64),
+    ) -> UiEffects {
+        let Some(x) = snapped_raw_au(position.x()) else {
+            return UiEffects::none();
+        };
+        let Some(view) = self.bar_view(layout) else {
+            return UiEffects::none();
+        };
+        let before = self.shown();
+        act(&mut self.bar, self.omnibox.state_mut(), &view, x);
+        self.reveal_caret(layout);
+        self.damage_since(&before)
+    }
+
+    fn bar_view<F: FontProvider>(&self, layout: &BarLayout<'_, F>) -> Option<BarView> {
+        match BarView::new(self.omnibox.state(), layout) {
+            Ok(view) => view,
+            Err(error) => {
+                tracing::warn!(%error, "the address bar could not be measured");
+                None
+            }
+        }
+    }
+
+    /// Scrolls the address so that the caret is in the box; called before the
+    /// chrome is painted.
+    pub fn reveal_caret<F: FontProvider>(&mut self, layout: &BarLayout<'_, F>) {
+        if let Some(view) = self.bar_view(layout) {
+            self.omnibox.state_mut().set_scroll(view.scroll());
+        }
+    }
+
+    fn shown(&self) -> Shown {
+        let state = self.omnibox.state();
+        (
+            state.is_focused(),
+            state.selection(),
+            state.cursor_position(),
+            state.scroll(),
+        )
+    }
+
+    fn damage_since(&self, before: &Shown) -> UiEffects {
+        if self.shown() == *before {
+            return UiEffects::none();
+        }
+        UiEffect::ChromeDamaged.into()
     }
 
     /// What the primary button was pressed on, while it is still down.
@@ -164,23 +247,85 @@ impl UiController {
     }
 
     /// The pointer moved with the button down, inside the window or not.
-    pub fn pointer_dragged(&mut self, position: PhysicalPosition) -> Option<PointerGesture> {
-        self.pointer.drag(position)
+    pub fn pointer_dragged<F: FontProvider>(
+        &mut self,
+        position: PhysicalPosition,
+        layout: &BarLayout<'_, F>,
+    ) -> UiEffects {
+        let gesture = self.pointer.drag(position);
+        self.on_gesture(gesture, layout)
     }
 
     /// The primary button came up.
-    pub fn pointer_released(&mut self, position: PhysicalPosition) -> Option<PointerGesture> {
-        self.pointer.release(position)
+    pub fn pointer_released<F: FontProvider>(
+        &mut self,
+        position: PhysicalPosition,
+        layout: &BarLayout<'_, F>,
+    ) -> UiEffects {
+        let gesture = self.pointer.release(position);
+        self.on_gesture(gesture, layout)
     }
 
     /// The window lost the pointer: the release will not come.
-    pub fn pointer_lost(&mut self) -> Option<PointerGesture> {
-        self.pointer.cancel()
+    pub fn pointer_lost<F: FontProvider>(&mut self, layout: &BarLayout<'_, F>) -> UiEffects {
+        let gesture = self.pointer.cancel();
+        self.on_gesture(gesture, layout)
     }
 
     /// Time passed, for what repeats while the button is held still.
-    pub fn pointer_ticked(&mut self, at: Duration) -> Option<PointerGesture> {
-        self.pointer.tick(at)
+    pub fn pointer_ticked<F: FontProvider>(
+        &mut self,
+        at: Duration,
+        layout: &BarLayout<'_, F>,
+    ) -> UiEffects {
+        let gesture = self.pointer.tick(at);
+        self.on_gesture(gesture, layout)
+    }
+
+    /// Gives a held press's movement to what was pressed. Only the address bar
+    /// follows it so far.
+    fn on_gesture<F: FontProvider>(
+        &mut self,
+        gesture: Option<PointerGesture>,
+        layout: &BarLayout<'_, F>,
+    ) -> UiEffects {
+        let Some(gesture) = gesture.filter(|held| held.target() == UiHitTarget::Omnibox) else {
+            return UiEffects::none();
+        };
+        let position = gesture.position();
+        let phase = gesture.phase();
+        self.point_in_bar(position, layout, |bar, state, view, x| match phase {
+            PointerPhase::Dragged => bar.drag(state, view.offset_at(x), position.x()),
+            PointerPhase::Held => bar.hold(state, view, x, position.x()),
+            PointerPhase::Released | PointerPhase::Cancelled => bar.end(state),
+        })
+    }
+
+    /// The pointer image for where it is, or for what it is dragging.
+    #[must_use]
+    pub fn cursor(&self, tree: &UiRenderTree, pointer: Option<PhysicalPosition>) -> CursorIcon {
+        let under = || pointer.and_then(|position| tree.hit_test(position));
+        match self.pointer_held_on().or_else(under) {
+            Some(UiHitTarget::Omnibox) => CursorIcon::Text,
+            _ => CursorIcon::Default,
+        }
+    }
+
+    /// Takes what the address bar has for the undo history.
+    pub fn take_journal(&mut self) -> EditJournal {
+        self.omnibox.state_mut().take_journal()
+    }
+
+    /// Undoes `edit`.
+    pub fn revert(&mut self, edit: &TextEdit) -> UiEffects {
+        self.omnibox.state_mut().revert(edit);
+        UiEffect::ChromeDamaged.into()
+    }
+
+    /// Makes an undone `edit` again.
+    pub fn reapply(&mut self, edit: &TextEdit) -> UiEffects {
+        self.omnibox.state_mut().apply(edit);
+        UiEffect::ChromeDamaged.into()
     }
 
     /// Hands typing and editing to the omnibox, which ignores them unless it

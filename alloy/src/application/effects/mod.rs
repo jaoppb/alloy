@@ -7,8 +7,9 @@
 
 use browser::{BrowserEffect, BrowsingContext, Effects, FetchResult, MarkupDiscoverer};
 use clipboard::ClipboardText;
+use history::UndoManager;
 use network::Url;
-use ui::{CutRequest, UiController, UiEffect, UiEffects};
+use ui::{CutRequest, TextEdit, UiController, UiEffect, UiEffects};
 
 use crate::application::clipboard_access::{ClipboardAccess, ClipboardReply, NoClipboard};
 use crate::application::compositor::{Damage, PendingDamage};
@@ -25,6 +26,9 @@ pub struct EffectExecutor<'a, X> {
     damage: &'a mut PendingDamage,
     title: &'a mut PendingTitle,
     fetcher: &'a X,
+    /// The application's undo history: edits are recorded here and handed
+    /// back to whoever made them.
+    edits: &'a mut UndoManager<TextEdit>,
     clipboard: &'a dyn ClipboardAccess,
 }
 
@@ -35,6 +39,7 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
         damage: &'a mut PendingDamage,
         title: &'a mut PendingTitle,
         fetcher: &'a X,
+        edits: &'a mut UndoManager<TextEdit>,
     ) -> Self {
         Self {
             browsing,
@@ -42,6 +47,7 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
             damage,
             title,
             fetcher,
+            edits,
             clipboard: &NoClipboard,
         }
     }
@@ -112,8 +118,34 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
     /// Carries out what the chrome asked for: a redraw is chrome damage, never
     /// a relayout of the document.
     pub fn execute_ui(&mut self, effects: UiEffects) {
+        self.keep_history();
         for effect in effects {
             self.execute_ui_effect(effect);
+        }
+    }
+
+    /// Moves what the chrome edited into the undo history.
+    fn keep_history(&mut self) {
+        let journal = self.ui.take_journal();
+        if journal.ended() {
+            self.edits.clear();
+        }
+        if let Some(edit) = journal.into_edit() {
+            self.edits.record(edit);
+        }
+    }
+
+    fn undo(&mut self) {
+        if let Some(edit) = self.edits.undo() {
+            let effects = self.ui.revert(&edit);
+            self.execute_ui(effects);
+        }
+    }
+
+    fn redo(&mut self) {
+        if let Some(edit) = self.edits.redo() {
+            let effects = self.ui.reapply(&edit);
+            self.execute_ui(effects);
         }
     }
 
@@ -129,6 +161,8 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
             UiEffect::RequestPaste(ticket) => self.clipboard.request_paste(ticket),
             UiEffect::Copy(text) => self.copy(text),
             UiEffect::Cut(cut) => self.request_cut(cut),
+            UiEffect::Undo => self.undo(),
+            UiEffect::Redo => self.redo(),
             UiEffect::ScrollBy { x, y } => {
                 let effects = self.browsing.scroll_by(x, y);
                 self.execute_browser(effects);
@@ -183,5 +217,6 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
                 BrowserEffect::TitleChanged(_, title) => self.title.record(title),
             }
         }
+        self.keep_history();
     }
 }

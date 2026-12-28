@@ -591,3 +591,16 @@ fn a_load_resets_an_unfocused_address() {
     assert_eq!(state.text(), "http://example.com/new");
     assert!(!state.is_focused() && !state.is_all_selected());
 }
+
+#[test]
+fn a_selection_kept_from_a_longer_text_stays_inside_the_new_one() {
+    let mut state = OmniboxState::new();
+    state.focus();
+    state.insert_text("é");
+
+    state.select(40, 1);
+
+    assert_eq!(state.selection(), Some(0..2));
+    state.backspace();
+    assert_eq!(state.text(), "");
+}

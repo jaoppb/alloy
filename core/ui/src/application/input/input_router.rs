@@ -28,6 +28,11 @@ impl InputRouter {
         }
     }
 
+    /// Takes the modifier and word rules of `host`; the bindings do not change.
+    pub const fn set_host(&mut self, host: HostOs) {
+        self.policy = ModifierPolicy::for_host(host);
+    }
+
     /// Replaces the bindings; the router's other rules do not change.
     pub fn set_keymap(&mut self, keymap: Keymap) {
         self.keymap = keymap;
@@ -94,6 +99,9 @@ impl InputRouter {
     fn edit_or_typed(&self, event: &KeyEvent) -> Option<UiInput> {
         let modifiers = event.modifiers();
         if let Some(edit) = EditKey::from_logical(event.logical()) {
+            if let Some(caret) = self.policy.caret_key(edit, modifiers) {
+                return Some(UiInput::Edit(caret));
+            }
             // A submit is an action, not an edit: an auto-repeat does not repeat it.
             let repeated_submit = edit == EditKey::Enter && !event.state().is_pressed();
             return (!repeated_submit && self.permits(modifiers, AltMeaning::Command))

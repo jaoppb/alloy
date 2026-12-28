@@ -107,6 +107,9 @@ where
     if let Some(title) = app.take_title() {
         system.set_title(title);
     }
+    if let Some(icon) = app.take_cursor() {
+        system.set_cursor(icon);
+    }
 
     let shown = app.render(presenter);
     let outcome = match shown {

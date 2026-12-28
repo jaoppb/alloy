@@ -18,6 +18,8 @@ dom = { path = "../dom" }
 html = { path = "../html" }
 # Domain types only (`Framebuffer`, `ImageId`, `Rect`, `Au`); the rasterizer stays off.
 graphics = { path = "../graphics", default-features = false }
+# The timeline the session history is kept on (ADR-0035).
+history = { path = "../history" }
 # `Url`, `HttpRequest`-side vocabulary; the sockets and TLS stay off.
 network = { path = "../network", default-features = false }
 # `RegionId`/`ContextId`, the ids it mints and `core/ui` hands back (ADR-0026).

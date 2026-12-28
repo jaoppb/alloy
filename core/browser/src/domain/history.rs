@@ -3,8 +3,7 @@
 //! Pure data. When an entry is added, replaced or returned to is the browsing
 //! context's decision.
 
-use std::collections::VecDeque;
-
+use history::Timeline;
 use network::Url;
 
 use crate::domain::{DocumentTitle, ScrollOffset};
@@ -84,8 +83,7 @@ impl HistoryEntry {
 /// The entries in the order visited, and the one shown.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SessionHistory {
-    entries: VecDeque<HistoryEntry>,
-    current: usize,
+    entries: Timeline<HistoryEntry, HISTORY_LIMIT>,
     documents: u64,
 }
 
@@ -93,32 +91,32 @@ impl SessionHistory {
     /// The entries, oldest first.
     #[must_use]
     pub fn entries(&self) -> impl ExactSizeIterator<Item = &HistoryEntry> {
-        self.entries.iter()
+        self.entries.entries()
     }
 
     /// The place of the entry shown; `None` before any page landed.
     #[must_use]
     pub fn current_index(&self) -> Option<usize> {
-        (!self.entries.is_empty()).then_some(self.current)
+        self.entries.current_index()
     }
 
     #[must_use]
     pub fn current(&self) -> Option<&HistoryEntry> {
-        self.entries.get(self.current)
+        self.entries.current()
     }
 
     #[must_use]
     pub fn entry(&self, index: usize) -> Option<&HistoryEntry> {
-        self.entries.get(index)
+        self.entries.entry(index)
     }
 
     /// The documents some entry still belongs to.
     pub(crate) fn documents(&self) -> Vec<DocumentKey> {
-        self.entries.iter().map(HistoryEntry::document).collect()
+        self.entries().map(HistoryEntry::document).collect()
     }
 
     pub(crate) fn current_mut(&mut self) -> Option<&mut HistoryEntry> {
-        self.entries.get_mut(self.current)
+        self.entries.current_mut()
     }
 
     /// A key no document has had.
@@ -129,27 +127,17 @@ impl SessionHistory {
 
     /// Adds `entry` after the one shown, dropping every entry ahead of it.
     pub(crate) fn push(&mut self, entry: HistoryEntry) {
-        self.entries.truncate(self.current.saturating_add(1));
-        self.entries.push_back(entry);
-        if self.entries.len() > HISTORY_LIMIT {
-            self.entries.pop_front();
-        }
-        self.current = self.entries.len().saturating_sub(1);
+        self.entries.push(entry);
     }
 
     /// Puts `entry` in the place of the one shown; entries ahead stay.
     pub(crate) fn replace(&mut self, entry: HistoryEntry) {
-        let Some(shown) = self.current_mut() else {
-            return self.push(entry);
-        };
-        *shown = entry;
+        self.entries.replace(entry);
     }
 
     /// Shows the entry at `index`; an index past the end changes nothing.
     pub(crate) fn move_to(&mut self, index: usize) {
-        if index < self.entries.len() {
-            self.current = index;
-        }
+        self.entries.move_to(index);
     }
 }
 

@@ -34,6 +34,9 @@ where
     /// by [`Self::repaint`].
     pub fn render<R: Presenter>(&mut self, presenter: &mut R) -> Presented {
         let damage = self.damage.take();
+        if damage.needs_chrome() {
+            self.reveal_caret();
+        }
         let rendered = match self.render_damage(damage, presenter) {
             Ok(rendered) => rendered,
             Err(error) => {

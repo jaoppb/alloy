@@ -5,16 +5,16 @@
 //! (ADR-0010) without third-party GUI dependencies.
 
 use graphics::{
-    AU_PER_PX, Au, Color, DisplayListBuilder, FaceMetrics, FontId, FontProvider, FontRequest,
-    FontSize, GenericFamily, GlyphId, GlyphInstance, GlyphRun, GraphicsError, Point, Px, PxRect,
-    Rect, Size,
+    AU_PER_PX, Au, Color, DisplayListBuilder, FaceMetrics, FontId, FontProvider, FontSize, GlyphId,
+    GlyphInstance, GlyphRun, GraphicsError, Point, Px, PxRect, Rect, Size,
 };
 
+use super::view::{BarLayout, BarView, chrome_face};
 use crate::domain::omnibox::OmniboxState;
 use crate::domain::theme::{ChromeHeight, OmniboxTheme};
 
 /// The size the chrome text is set at: 16px.
-const CHROME_SIZE: FontSize = FontSize::new(Au::from_raw(16 * AU_PER_PX));
+pub(super) const CHROME_SIZE: FontSize = FontSize::new(Au::from_raw(16 * AU_PER_PX));
 
 /// What marks a rejected address besides the colour of its ring.
 const REJECTED_MARK: &str = "!";
@@ -75,12 +75,6 @@ impl<'a, F: FontProvider> OmniboxPainter<'a, F> {
     #[must_use]
     pub const fn chrome_height(&self) -> ChromeHeight {
         self.theme.chrome_height()
-    }
-
-    /// The face the chrome text is drawn in: the host's sans-serif.
-    fn face(&self) -> Result<FontId, GraphicsError> {
-        self.font_provider
-            .face(&FontRequest::generic(GenericFamily::SansSerif))
     }
 
     /// Returns the bounding rectangle of the omnibox input box in pixels.
@@ -147,12 +141,69 @@ impl<'a, F: FontProvider> OmniboxPainter<'a, F> {
         bounds: Rect,
         builder: &mut DisplayListBuilder,
     ) -> Result<(), GraphicsError> {
-        let metrics = self.font_provider.metrics(self.face()?, CHROME_SIZE)?;
+        let metrics = self
+            .font_provider
+            .metrics(chrome_face(self.font_provider)?, CHROME_SIZE)?;
         let baseline_y = calculate_baseline_y(bounds, metrics);
-        let start_x = bounds.min_x().saturating_add(self.theme.text_padding_x());
-        self.paint_text(state, start_x, baseline_y, builder)?;
-        self.paint_caret_if_focused(state, start_x, baseline_y, metrics, builder)?;
+        let layout = BarLayout::new(&self.theme, self.width_of(bounds), self.font_provider);
+        if let Some(view) = BarView::new(state, &layout)? {
+            self.paint_line(state, &view, baseline_y, metrics, builder)?;
+        }
         self.paint_rejected_mark(state, bounds, baseline_y, builder)
+    }
+
+    /// The chrome's width, from the box it centres.
+    const fn width_of(&self, bounds: Rect) -> Au {
+        let margin = self.theme.input_box_margin_x();
+        bounds
+            .size()
+            .width()
+            .saturating_add(margin)
+            .saturating_add(margin)
+    }
+
+    /// The selection, the text and the caret, clipped to the text's area.
+    fn paint_line(
+        &self,
+        state: &OmniboxState,
+        view: &BarView,
+        baseline_y: Au,
+        metrics: FaceMetrics,
+        builder: &mut DisplayListBuilder,
+    ) -> Result<(), GraphicsError> {
+        let nothing = state.text().is_empty() && !state.is_focused();
+        if nothing || view.area().size().width() == Au::ZERO {
+            return Ok(());
+        }
+        builder.push_clip(rect_to_px_rect(view.area()))?;
+        self.paint_selection(state, view, baseline_y, metrics, builder)?;
+        self.paint_text(view, baseline_y, builder)?;
+        self.paint_caret_if_focused(state, view, baseline_y, metrics, builder)?;
+        builder.pop_clip()
+    }
+
+    fn paint_selection(
+        &self,
+        state: &OmniboxState,
+        view: &BarView,
+        baseline_y: Au,
+        metrics: FaceMetrics,
+        builder: &mut DisplayListBuilder,
+    ) -> Result<(), GraphicsError> {
+        let selected = state.selection().filter(|range| !range.is_empty());
+        let Some(selected) = selected.filter(|_| state.is_focused()) else {
+            return Ok(());
+        };
+        let left = view.screen_x(selected.start);
+        let width = view.screen_x(selected.end).saturating_sub(left);
+        fill_line(
+            left,
+            width,
+            baseline_y,
+            metrics,
+            self.theme.selection_color(),
+            builder,
+        )
     }
 
     /// The cue of a rejected address that does not rely on colour (WCAG 1.4.1):
@@ -167,7 +218,7 @@ impl<'a, F: FontProvider> OmniboxPainter<'a, F> {
         if !state.is_invalid() {
             return Ok(());
         }
-        let Some(patch) = self.rejected_patch(bounds)? else {
+        let Some(patch) = rejected_patch(bounds, &self.theme, self.font_provider)? else {
             return Ok(());
         };
         // Rounded like the inside of the box, so it leaves the ring's corners.
@@ -184,43 +235,26 @@ impl<'a, F: FontProvider> OmniboxPainter<'a, F> {
         builder.draw_text(
             run,
             self.theme.invalid_border_color(),
-            self.face()?,
+            chrome_face(self.font_provider)?,
             CHROME_SIZE,
         )
     }
 
-    /// The part of the box, inside its ring, that the mark takes; `None` when
-    /// the box is too narrow for it.
-    fn rejected_patch(&self, bounds: Rect) -> Result<Option<Rect>, GraphicsError> {
-        let Some(inner) = inset_rect(bounds, self.theme.focus_border_width()) else {
-            return Ok(None);
-        };
-        let advance = accumulate_text_advance(REJECTED_MARK, self.face()?, self.font_provider)?;
-        let padding = self.theme.text_padding_x();
-        let width = advance.saturating_add(padding).saturating_add(padding);
-        if width > inner.size().width() {
-            return Ok(None);
-        }
-        let origin = Point::new(inner.max_x().saturating_sub(width), inner.min_y());
-        Ok(Size::new(width, inner.size().height()).map(|size| Rect::new(origin, size)))
-    }
-
     fn paint_text(
         &self,
-        state: &OmniboxState,
-        start_x: Au,
+        view: &BarView,
         baseline_y: Au,
         builder: &mut DisplayListBuilder,
     ) -> Result<(), GraphicsError> {
-        let text = state.text();
-        if text.is_empty() {
-            return Ok(());
+        let mut run = GlyphRun::new();
+        for (glyph, x) in view.glyphs() {
+            run.push(GlyphInstance::new(glyph, Point::new(x, baseline_y)));
         }
-        let run = self.build_glyph_run(&text, start_x, baseline_y)?;
         if run.is_empty() {
             return Ok(());
         }
-        builder.draw_text(run, self.theme.text_color(), self.face()?, CHROME_SIZE)
+        let face = chrome_face(self.font_provider)?;
+        builder.draw_text(run, self.theme.text_color(), face, CHROME_SIZE)
     }
 
     fn build_glyph_run(
@@ -244,7 +278,7 @@ impl<'a, F: FontProvider> OmniboxPainter<'a, F> {
         pen_x: Au,
         baseline_y: Au,
     ) -> Result<Au, GraphicsError> {
-        let font = self.face()?;
+        let font = chrome_face(self.font_provider)?;
         let glyph = self.font_provider.glyph_for_char(font, character)?;
         if glyph != GlyphId::NOTDEF {
             run.push(GlyphInstance::new(glyph, Point::new(pen_x, baseline_y)));
@@ -256,7 +290,7 @@ impl<'a, F: FontProvider> OmniboxPainter<'a, F> {
     fn paint_caret_if_focused(
         &self,
         state: &OmniboxState,
-        start_x: Au,
+        view: &BarView,
         baseline_y: Au,
         metrics: FaceMetrics,
         builder: &mut DisplayListBuilder,
@@ -264,16 +298,53 @@ impl<'a, F: FontProvider> OmniboxPainter<'a, F> {
         if !state.is_focused() {
             return Ok(());
         }
-        let cursor_offset = compute_cursor_offset(state, self.face()?, self.font_provider)?;
-        let caret_x = start_x.saturating_add(cursor_offset);
-        let caret_y = baseline_y.saturating_sub(metrics.ascent());
-        let caret_height = metrics.ascent().saturating_add(metrics.descent());
-        let Some(caret_size) = Size::new(self.theme.caret_width(), caret_height) else {
-            return Ok(());
-        };
-        let caret_rect = Rect::new(Point::new(caret_x, caret_y), caret_size);
-        builder.draw_rect(rect_to_px_rect(caret_rect), self.theme.caret_color())
+        fill_line(
+            view.screen_x(state.cursor_position().byte_offset()),
+            self.theme.caret_width(),
+            baseline_y,
+            metrics,
+            self.theme.caret_color(),
+            builder,
+        )
     }
+}
+
+/// A rectangle the height of the text, from `left`.
+fn fill_line(
+    left: Au,
+    width: Au,
+    baseline_y: Au,
+    metrics: FaceMetrics,
+    color: Color,
+    builder: &mut DisplayListBuilder,
+) -> Result<(), GraphicsError> {
+    let top = baseline_y.saturating_sub(metrics.ascent());
+    let height = metrics.ascent().saturating_add(metrics.descent());
+    let Some(size) = Size::new(width, height) else {
+        return Ok(());
+    };
+    let rect = Rect::new(Point::new(left, top), size);
+    builder.draw_rect(rect_to_px_rect(rect), color)
+}
+
+/// The part of the box, inside its ring, that the rejected mark takes; `None`
+/// when the box is too narrow for it.
+pub(super) fn rejected_patch<F: FontProvider>(
+    bounds: Rect,
+    theme: &OmniboxTheme,
+    font: &F,
+) -> Result<Option<Rect>, GraphicsError> {
+    let Some(inner) = inset_rect(bounds, theme.focus_border_width()) else {
+        return Ok(None);
+    };
+    let advance = accumulate_text_advance(REJECTED_MARK, chrome_face(font)?, font)?;
+    let padding = theme.text_padding_x();
+    let width = advance.saturating_add(padding).saturating_add(padding);
+    if width > inner.size().width() {
+        return Ok(None);
+    }
+    let origin = Point::new(inner.max_x().saturating_sub(width), inner.min_y());
+    Ok(Size::new(width, inner.size().height()).map(|size| Rect::new(origin, size)))
 }
 
 fn paint_input_chrome(

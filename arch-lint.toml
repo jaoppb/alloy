@@ -202,6 +202,11 @@ paths = ["core/ui/src/application/**"]
 name = "ui"
 paths = ["core/ui/**"]
 
+# Generic timelines and undo (#516). A leaf with no dependencies.
+[[scopes]]
+name = "history"
+paths = ["core/history/**"]
+
 # The ids `ui` and `browser` share so neither depends on the other (ADR-0026). A leaf.
 [[scopes]]
 name = "region"
@@ -606,6 +611,28 @@ deny = [
     "extension::**",
 ]
 message = "core/region is the leaf ui and browser share; it imports graphics and nothing else (ADR-0026)."
+
+# core/history is generic: it names no crate of the workspace (ADR-0035).
+[[restrict-use]]
+name = "history-isolated"
+scope = "history"
+deny = [
+    "alloy::**",
+    "browser::**",
+    "clipboard::**",
+    "css::**",
+    "dom::**",
+    "engine::**",
+    "graphics::**",
+    "html::**",
+    "network::**",
+    "platform::**",
+    "region::**",
+    "ui::**",
+    "window::**",
+    "std::thread::**",
+]
+message = "core/history is a generic leaf: what it keeps, and what undoing means, belong to its users (ADR-0035)."
 
 # #114: `alloy`'s only threads, transport calls and byte decoding live in `alloy/src/infrastructure/` behind the
 # `FetchExecutor` / `ImageDecoder` / `IdlePause` ports. `HttpTransport` / `RequestPolicy` and the transports are

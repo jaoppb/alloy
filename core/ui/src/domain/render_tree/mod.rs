@@ -18,3 +18,5 @@ pub use node::UiNode;
 pub use node_children::UiNodeChildren;
 pub use node_kind::UiNodeKind;
 pub use tree::UiRenderTree;
+
+pub(crate) use hit_geometry::snapped_raw_au;

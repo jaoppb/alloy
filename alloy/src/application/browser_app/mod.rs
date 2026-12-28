@@ -9,9 +9,12 @@
 //! describing the content layer last rastered, are invariants only this type's
 //! methods may move.
 
+mod bar;
 mod dispatch;
 mod render;
 
+#[cfg(test)]
+mod bar_tests;
 #[cfg(test)]
 mod click_tests;
 #[cfg(test)]
@@ -37,10 +40,13 @@ mod tests;
 
 use browser::{BrowsingContext, FetchResult, MarkupDiscoverer};
 use graphics::{FontProvider, RenderBackend};
+use history::UndoManager;
 use network::Url;
-use platform::HostPlatform;
-use ui::{Keymap, Theme, UiController, UiRenderTree};
-use window::{InputText, KeyEvent, PhysicalPosition, Presenter, SurfaceSize, WindowTitle};
+use platform::{HostOs, HostPlatform};
+use ui::{Keymap, TextEdit, Theme, UiController, UiRenderTree};
+use window::{
+    CursorIcon, InputText, KeyEvent, PhysicalPosition, Presenter, SurfaceSize, WindowTitle,
+};
 
 use self::render::ui_tree_for;
 use crate::application::browser_services::BrowserServices;
@@ -73,9 +79,15 @@ pub struct BrowserApp<F, X, W, B> {
     unshown_layout: Option<Layout>,
     /// Focus, key routing and the omnibox.
     ui: UiController,
+    /// Whose key rules and default bindings apply.
+    host: HostOs,
     /// The one source of chrome geometry: the chrome is painted with it and
     /// `ui_tree` is laid out from it, so clicks land where pixels are drawn.
     theme: Theme,
+    /// What can be undone, across the application.
+    edits: UndoManager<TextEdit>,
+    /// The pointer image the window was last asked for.
+    cursor: CursorIcon,
     ui_tree: UiRenderTree,
     /// Boxed, unlike the other collaborators: it is used on a key press, never
     /// per frame, and most sessions in tests have none.
@@ -100,6 +112,7 @@ where
         keymap: Keymap,
     ) -> Self {
         let theme = Theme::DEFAULT;
+        let host = HostPlatform::new().os();
         let ui_tree = ui_tree_for(viewport, &theme, []);
         let mut damage = PendingDamage::default();
         // The chrome has never been rastered: the first frame needs it.
@@ -114,8 +127,11 @@ where
             compositor,
             stats: LoopStats::default(),
             unshown_layout: None,
-            ui: UiController::new(keymap, HostPlatform::new().os()),
+            ui: UiController::new(keymap, host),
+            host,
             theme,
+            edits: UndoManager::default(),
+            cursor: CursorIcon::Default,
             ui_tree,
             clipboard: Box::new(NoClipboard),
             clock: Box::new(SessionClock::default()),
@@ -126,6 +142,15 @@ where
     #[must_use]
     pub fn with_clipboard(mut self, clipboard: Box<dyn ClipboardAccess>) -> Self {
         self.clipboard = clipboard;
+        self
+    }
+
+    /// Reads keys by the rules of `host` instead of the machine's; the
+    /// bindings stay the ones given to [`Self::new`].
+    #[must_use]
+    pub const fn with_host(mut self, host: HostOs) -> Self {
+        self.host = host;
+        self.ui.set_host(host);
         self
     }
 
@@ -206,8 +231,7 @@ where
 
     /// Replaces the key bindings with what `source` supplies now (init or reload).
     pub fn reload_keymap(&mut self, source: &impl KeymapSource) {
-        self.ui
-            .set_keymap(resolve_keymap(source, HostPlatform::new().os()));
+        self.ui.set_keymap(resolve_keymap(source, self.host));
     }
 
     /// Starts navigating to `url`.
@@ -225,36 +249,6 @@ where
     pub fn handle_text_committed(&mut self, text: InputText) {
         let effects = self.ui.handle_text_committed(text);
         self.executor().execute_ui(effects);
-    }
-
-    /// Dispatches a primary-button press at `position` through the chrome.
-    pub fn handle_press(&mut self, position: PhysicalPosition) {
-        let at = self.clock.elapsed();
-        let effects = self.ui.handle_press(&self.ui_tree, position, at);
-        self.executor().execute_ui(effects);
-    }
-
-    /// Whether the primary button is down on something.
-    pub(crate) const fn pointer_is_held(&self) -> bool {
-        self.ui.pointer_held_on().is_some()
-    }
-
-    pub(crate) fn drag_pointer(&mut self, position: PhysicalPosition) {
-        self.ui.pointer_dragged(position);
-    }
-
-    pub(crate) fn release_pointer(&mut self, position: PhysicalPosition) {
-        self.ui.pointer_released(position);
-    }
-
-    pub(crate) fn lose_pointer(&mut self) {
-        self.ui.pointer_lost();
-    }
-
-    /// Lets a held press repeat; called once a cycle.
-    pub(crate) fn tick_pointer(&mut self) {
-        let at = self.clock.elapsed();
-        self.ui.pointer_ticked(at);
     }
 
     /// Runs what the keymap binds to a press of a mouse button.
@@ -335,6 +329,7 @@ where
             &mut self.damage,
             &mut self.title,
             self.services.fetch_executor(),
+            &mut self.edits,
         )
         .with_clipboard(&*self.clipboard)
     }

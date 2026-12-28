@@ -37,6 +37,11 @@ pub enum UiEffect {
     /// Read the clipboard; the answer comes back through `UiController::paste`
     /// with this ticket.
     RequestPaste(EditTicket),
+    /// Undo the last edit: the application's history hands it back through
+    /// `UiController::revert`.
+    Undo,
+    /// Make the last undone edit again, through `UiController::reapply`.
+    Redo,
     /// Put the text on the clipboard.
     Copy(ClipboardText),
     /// Put the text on the clipboard; once it was taken, hand the request back
