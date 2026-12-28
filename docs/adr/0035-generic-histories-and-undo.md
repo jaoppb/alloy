@@ -49,5 +49,7 @@ Option 3, asked for by the person in the design session of #516.
 ## Consequences
 
 - A second editable field needs its edits tagged with their field before they share the manager.
-- An edit keeps the text before and after it. The address bar holds at most 32 KiB pasted, and 100 steps are kept.
+- An edit keeps the text before and after it, so the history is bounded twice: 100 steps, and 8 MiB of kept text between
+  them. The oldest steps are dropped first. The newest is kept even when it alone is larger.
+- The text of the address bar has no limit of its own: `PastedText::MAX_BYTES` (32 KiB) limits one paste.
 - Undo history ends with the editing: submit, Escape or a new address.
