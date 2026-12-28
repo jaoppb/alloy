@@ -17,6 +17,7 @@ and that section becomes the release notes.
 - Draggable scrollbars beside pages wider or taller than the window, with arrow buttons and click-to-jump on the track
   (#468, #528).
 - Underlines, overlines and line-throughs in all five styles, so links are now underlined (#57, #520).
+- `text-overflow: ellipsis` ends every line too wide for its clipping box with `…` (#57, #543).
 - List bullets and numbers, the `<details>` triangle, and the `list-style` properties (#71, #519).
 
 ### Changed
