@@ -9,7 +9,9 @@
 
 use std::sync::Arc;
 
-use browser::{ImageStore, LayoutReport, LinkTarget, LinkTargets, PageLayout};
+use browser::{
+    ImageStore, LayoutReport, LinkTarget, LinkTargets, PageLayout, ScrollBars, ScrollLocks,
+};
 use css::{
     BlockLayout, CascadeResolver, DomSnapshot, FontBackedMeasurer, LayoutBoxTree, LayoutEngine,
     MonospaceMetrics, SnapshotId, StyleSheetSet, StyledTree, TextMeasurer, UaCascade,
@@ -231,10 +233,8 @@ fn render_document(
         measurer,
         fonts,
     )?;
-    let framebuffer = trace_span!(target: PHASE, "raster").in_scope(|| {
-        backend.bind_images(Arc::new(images.snapshot()));
-        raster_frame(backend, surface_size, &drawing.display_list)
-    })?;
+    let framebuffer = trace_span!(target: PHASE, "raster")
+        .in_scope(|| raster(backend, images, surface_size, &drawing.display_list))?;
     let (links, _) = drawing.report.into_parts();
     Ok((framebuffer, links))
 }
@@ -275,52 +275,125 @@ fn draw_document(
 ) -> Result<PageDrawing, AlloyError> {
     let room = surface_size.into();
     let surface_size = room.surface();
-    let (snapshot, styled_tree) = trace_span!(target: PHASE, "cascade").in_scope(|| {
-        let snapshot = css::snapshot(dom_tree, dom_tree.document());
-        let mut sheets = css::collect_style_sheets(&snapshot);
-        sheets.absorb(extra_sheets);
-        let constraints = make_constraints(surface_size)?;
-        // Discharge `@media` conditions against the real viewport before the
-        // cascade: a `CascadeResolver` is handed no viewport by contract
-        // (`PRD-007:56-60`) and silently skips any rule still carrying a
-        // condition, so without this every `@media` block — supported or not —
-        // never applied.
-        let sheets = sheets.matching_viewport(&constraints);
-        log_cascade_input(&sheets);
-        let styled_tree = UaCascade::new().resolve(&snapshot, &sheets)?;
-        Ok::<_, AlloyError>((snapshot, styled_tree))
-    })?;
-    let (box_tree, report, size) = trace_span!(target: PHASE, "layout").in_scope(|| {
-        let layout = BlockLayout::new(measurer).with_natural_sizes(ImageSizes::new(images));
-        let locks = scroll_locks(&styled_tree);
-        let ((box_tree, page, size), bars) = bar_passes::settle(|bars| {
-            let size = room.beside(bars);
-            let box_tree = layout.layout(&styled_tree, &make_constraints(size)?)?;
-            let page = page_size(&box_tree, &styled_tree);
-            let needed = room.bars_for(page, viewport_of(size)?, locks);
-            Ok::<_, AlloyError>(((box_tree, page, size), needed))
-        })?;
-        let layout = PageLayout::new(
-            page,
-            viewport_of(size)?,
-            locks,
-            section_targets(&box_tree, &snapshot),
-        )
-        .with_bars(bars);
-        let links = collect_link_targets(&box_tree, &styled_tree, &snapshot);
-        Ok::<_, AlloyError>((box_tree, LayoutReport::new(links, layout), size))
-    })?;
-
-    let display_list = trace_span!(target: PHASE, "paint").in_scope(|| {
-        let mut builder = DisplayListBuilder::new();
-        paint_box_tree(&box_tree, &styled_tree, fonts, &mut builder)?;
-        Ok::<_, AlloyError>(builder.build()?)
-    })?;
+    let (snapshot, styled_tree) = trace_span!(target: PHASE, "cascade")
+        .in_scope(|| cascade(dom_tree, extra_sheets, surface_size))?;
+    let LaidOutPage {
+        box_tree,
+        report,
+        size,
+    } = trace_span!(target: PHASE, "layout")
+        .in_scope(|| lay_out(&snapshot, &styled_tree, images, room, measurer))?;
+    let display_list =
+        trace_span!(target: PHASE, "paint").in_scope(|| paint(&box_tree, &styled_tree, fonts))?;
     Ok(PageDrawing {
         display_list,
         report,
         size,
     })
+}
+
+/// The document's snapshot and the styles its sheets and `extra_sheets` give it
+/// in a `surface_size` viewport.
+fn cascade(
+    dom_tree: &dom::DomTree,
+    extra_sheets: StyleSheetSet,
+    surface_size: SurfaceSize,
+) -> Result<(DomSnapshot, StyledTree), AlloyError> {
+    let snapshot = css::snapshot(dom_tree, dom_tree.document());
+    let mut sheets = css::collect_style_sheets(&snapshot);
+    sheets.absorb(extra_sheets);
+    let constraints = make_constraints(surface_size)?;
+    // Discharge `@media` conditions against the real viewport before the
+    // cascade: a `CascadeResolver` is handed no viewport by contract
+    // (`PRD-007:56-60`) and silently skips any rule still carrying a
+    // condition, so without this every `@media` block — supported or not —
+    // never applied.
+    let sheets = sheets.matching_viewport(&constraints);
+    log_cascade_input(&sheets);
+    let styled_tree = UaCascade::new().resolve(&snapshot, &sheets)?;
+    Ok((snapshot, styled_tree))
+}
+
+/// The layout of a page, with the scrollbars it turned out to need.
+struct LaidOutPage {
+    box_tree: LayoutBoxTree,
+    report: LayoutReport,
+    /// The page's viewport, beside those bars.
+    size: SurfaceSize,
+}
+
+fn lay_out(
+    snapshot: &DomSnapshot,
+    styled_tree: &StyledTree,
+    images: &ImageStore,
+    room: Gutter,
+    measurer: impl TextMeasurer,
+) -> Result<LaidOutPage, AlloyError> {
+    let engine = BlockLayout::new(measurer).with_natural_sizes(ImageSizes::new(images));
+    let locks = scroll_locks(styled_tree);
+    let (pass, bars) =
+        bar_passes::settle(|bars| lay_out_pass(&engine, styled_tree, room, locks, bars))?;
+    let layout = PageLayout::new(
+        pass.page,
+        viewport_of(pass.size)?,
+        locks,
+        section_targets(&pass.box_tree, snapshot),
+    )
+    .with_bars(bars);
+    let links = collect_link_targets(&pass.box_tree, styled_tree, snapshot);
+    Ok(LaidOutPage {
+        box_tree: pass.box_tree,
+        report: LayoutReport::new(links, layout),
+        size: pass.size,
+    })
+}
+
+/// One layout of a page beside a given set of scrollbars.
+struct LayoutPass {
+    box_tree: LayoutBoxTree,
+    page: Size,
+    size: SurfaceSize,
+}
+
+/// Lays the page out beside `bars`, and answers the bars that layout calls for.
+fn lay_out_pass(
+    engine: &impl LayoutEngine,
+    styled_tree: &StyledTree,
+    room: Gutter,
+    locks: ScrollLocks,
+    bars: ScrollBars,
+) -> Result<(LayoutPass, ScrollBars), AlloyError> {
+    let size = room.beside(bars);
+    let box_tree = engine.layout(styled_tree, &make_constraints(size)?)?;
+    let page = page_size(&box_tree, styled_tree);
+    let needed = room.bars_for(page, viewport_of(size)?, locks);
+    let pass = LayoutPass {
+        box_tree,
+        page,
+        size,
+    };
+    Ok((pass, needed))
+}
+
+fn paint(
+    box_tree: &LayoutBoxTree,
+    styled_tree: &StyledTree,
+    fonts: &impl FontProvider,
+) -> Result<DisplayList, AlloyError> {
+    let mut builder = DisplayListBuilder::new();
+    paint_box_tree(box_tree, styled_tree, fonts, &mut builder)?;
+    Ok(builder.build()?)
+}
+
+/// The frame of `display_list`, with `images` as what it may draw.
+fn raster(
+    backend: &mut impl RenderBackend,
+    images: &ImageStore,
+    surface_size: SurfaceSize,
+    display_list: &DisplayList,
+) -> Result<Framebuffer, GraphicsError> {
+    backend.bind_images(Arc::new(images.snapshot()));
+    raster_frame(backend, surface_size, display_list)
 }
 
 fn viewport_of(size: SurfaceSize) -> Result<Size, AlloyError> {
