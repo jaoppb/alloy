@@ -285,7 +285,7 @@ fn a_press_lands_where_an_earlier_batch_left_the_pointer() {
     pump(&mut system, &mut presenter, &mut app);
 
     system.schedule(WindowEvent::PointerMoved {
-        position: window::PhysicalPosition::new(20.0, 20.0),
+        position: window::PhysicalPosition::new(200.0, 20.0),
     });
     pump(&mut system, &mut presenter, &mut app);
     system.schedule(WindowEvent::PointerButton {

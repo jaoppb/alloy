@@ -39,6 +39,8 @@ pub enum UiEffect {
     GoForward,
     /// Fetch the page shown again.
     Reload,
+    /// Stop loading the page.
+    Stop,
     /// Read the clipboard; the answer comes back through `UiController::paste`
     /// with this ticket.
     RequestPaste(EditTicket),

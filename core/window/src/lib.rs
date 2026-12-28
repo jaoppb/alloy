@@ -112,7 +112,9 @@ pub mod infrastructure;
 ///
 /// `10 -> 11`: `WindowEvent::PointerLeft`, so that what is drawn for a hovering
 /// pointer can be dropped (issue #468).
-pub const PORT_SCHEMA_VERSION: u32 = 11;
+///
+/// `11 -> 12`: `WindowAttributes` can ask for a minimum width (issue #499).
+pub const PORT_SCHEMA_VERSION: u32 = 12;
 
 pub use application::conformance;
 pub use application::{Presenter, PumpStatus, WindowSystem};

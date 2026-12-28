@@ -158,6 +158,7 @@ golden e2e test run against instead of a real display.
 | **9**   | The `winit` adapter hands out its display handle (#498). | Migration note below. |
 | **10**  | `PointerButton` reports a `ButtonState`; `FocusLost` added (#280, #516). | Migration note below. |
 | **11**  | `WindowEvent::PointerLeft` added (#468). | Migration note below. |
+| **12**  | `WindowAttributes` can ask for a minimum width (#499). | Migration note below. |
 
 **`3 → 4` migration note** (no `ControlKey` alias; full detail in `docs/architecture/window-system-port-contract.md`
 §4):
@@ -209,3 +210,9 @@ golden e2e test run against instead of a real display.
 
 - `WindowEvent::PointerLeft` is new. A backend reports it when the pointer leaves the window, so that nothing stays
   drawn as hovered. A backend that cannot tell may leave it out.
+
+**`11 -> 12` migration note.**
+
+- `WindowAttributes::with_minimum_width` is new; `minimum_width()` answers `None` unless it was called. A backend asks
+  its platform to keep it, and ignores it where it cannot.
+- A consumer must still draw any width it is given: a tiling compositor does not honour the minimum.

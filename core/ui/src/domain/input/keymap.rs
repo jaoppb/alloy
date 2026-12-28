@@ -10,7 +10,7 @@ use super::{BrowserCommand, KeyChord, KeymapBinding, KeymapError};
 /// What Alloy binds out of the box on every host, in the same text a script
 /// supplies: by logical key, and by position for layouts whose logical key is
 /// not Latin. No Ctrl+Alt chord, so Windows' left Ctrl+Alt (`AltGr`) still types.
-const SHARED_BINDINGS: [(&str, &str); 23] = [
+const SHARED_BINDINGS: [(&str, &str); 24] = [
     ("ctrl+l", "focus_omnibox"),
     ("super+l", "focus_omnibox"),
     ("alt+d", "focus_omnibox"),
@@ -36,6 +36,8 @@ const SHARED_BINDINGS: [(&str, &str); 23] = [
     // A browser's "reload ignoring the cache". There is no cache to ignore, so
     // it is a plain reload until #510 adds one and a hard reload with it.
     ("ctrl+f5", "reload"),
+    // With the address bar focused Escape cancels editing instead.
+    ("escape", "stop"),
 ];
 
 const MACOS_BINDINGS: [(&str, &str); 20] = [

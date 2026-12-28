@@ -48,7 +48,7 @@ fn a_press_on_the_bar_is_held_until_the_release_wherever_it_happens() {
         .with_clock(Box::new(ManualClock(Rc::clone(&time))));
     pump(&mut system, &mut presenter, &mut app);
 
-    system.schedule(moved(100.0, 20.0));
+    system.schedule(moved(200.0, 20.0));
     system.schedule(left(ButtonState::Pressed));
     pump(&mut system, &mut presenter, &mut app);
     assert_eq!(app.ui.pointer_held_on(), Some(UiHitTarget::Omnibox));
@@ -72,7 +72,7 @@ fn losing_the_window_lets_go_of_the_press() {
     let mut app = app_over(FakeWeb::new(), attributes.initial_size());
     pump(&mut system, &mut presenter, &mut app);
 
-    system.schedule(moved(100.0, 20.0));
+    system.schedule(moved(200.0, 20.0));
     system.schedule(left(ButtonState::Pressed));
     system.schedule(WindowEvent::FocusLost);
     pump(&mut system, &mut presenter, &mut app);

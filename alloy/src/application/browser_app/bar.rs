@@ -72,8 +72,16 @@ where
         });
     }
 
-    /// Damages the scrollbars when what is hovered or held on them changed.
+    /// Damages the scrollbars, or the chrome, when what is hovered or held on
+    /// their buttons changed.
     pub(crate) fn refresh_bar_highlight(&mut self) {
+        let buttons = self
+            .ui
+            .button_highlight(&self.ui_tree, self.pointer_position);
+        if buttons != self.button_highlight {
+            self.button_highlight = buttons;
+            self.damage.record(Damage::Chrome);
+        }
         let highlight = self.ui.bar_highlight(&self.ui_tree, self.pointer_position);
         if highlight != self.highlight {
             self.highlight = highlight;

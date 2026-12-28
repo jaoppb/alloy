@@ -79,7 +79,7 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `NetworkError::PolicyDenied` names the denied `url`; `4→5` #371: `Url` keeps its fragment;
   `docs/architecture/http-transport-port-contract.md` §4).
 - **C2 — `core/window`**: `winit`+`softbuffer` adapter, `WindowSystem`/`Presenter` ports (`PRD-010`), headless reference
-  (`HeadlessWindowSystem`/`RecordingPresenter`). `window::PORT_SCHEMA_VERSION = 11` (`1→2`:
+  (`HeadlessWindowSystem`/`RecordingPresenter`). `window::PORT_SCHEMA_VERSION = 12` (`1→2`:
   `WindowSystem::request_redraw` added during I4; `2→3`: `TextInput`/`ControlKey` for Omnibox #44; `3→4` (#112,
   ADR-0027): one `WindowEvent::Key(KeyEvent)` per press carrying logical/physical key, `text`, `Modifiers` (incl.
   `alt_graph()`) and `Pressed | Repeated | Released`, `TextCommitted(InputText)` for IME commits only, `set_title` and
@@ -87,11 +87,11 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `Lines | Pixels`, positive further down and right; `5→6` (#371): `Scroll { delta, modifiers }`, `ScrollOffset` renamed
   `ScrollMovement`; `6→7` (#372): `PointerButton` carries `modifiers` and `LogicalKey` names the browser media keys;
   `7→8` (#373): the refresh media key; `8→9` (#498): the adapter's display handle; `9→10` (#280): `ButtonState` and
-  `FocusLost`; `10→11` (#468): `PointerLeft`). Frozen at `I4`: a bump needs a `PRD-010` §6 note. The adapter never
-  decides shortcut versus typing — `KeyEvent::text` ignores Ctrl on Linux (Ctrl+L carries `"l"`), so a consumer reads
-  `modifiers` first; `core/ui`'s `InputRouter` + data-driven `Keymap` (#113, ADR-0027) now decide shortcut versus
-  typing; `alloy` forwards `KeyEvent`s whole (`arch-lint` `event-loop-no-key-policy`: no key type named under
-  `event_loop/`; accessor calls are left to review).
+  `FocusLost`; `10→11` (#468): `PointerLeft`; `11→12` (#499): a minimum window width). Frozen at `I4`: a bump needs a
+  `PRD-010` §6 note. The adapter never decides shortcut versus typing — `KeyEvent::text` ignores Ctrl on Linux (Ctrl+L
+  carries `"l"`), so a consumer reads `modifiers` first; `core/ui`'s `InputRouter` + data-driven `Keymap` (#113,
+  ADR-0027) now decide shortcut versus typing; `alloy` forwards `KeyEvent`s whole (`arch-lint`
+  `event-loop-no-key-policy`: no key type named under `event_loop/`; accessor calls are left to review).
 - **EE — `core/engine`**: `EngineError::Subsystem { subsystem: SubsystemName, .. }` generalizes the v0.2 `Dom` variant
   to cover Css/Graphics/Network/Window uniformly (`PRD-002` §4.5).
 - **P (docs/CI only)**: ADR-0018 (`unsafe` by threat surface) and ADR-0019 (single event loop) → `Accepted`; N-02
@@ -127,6 +127,10 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `hidden`/`clip` never). The pipeline lays the page out again per bar (three passes at most); `core/browser` hands out
   `region::ContentScroll`, `core/ui` owns geometry, presses and painting, and the compositor lays the strips over the
   frame. No relayout on scroll or hover; `alloy render` draws none.
+- **#499 — navigation buttons**: back, forward and reload left of the address bar, rect-drawn, acting on release;
+  `alloy`'s executor hands `core/ui` their `NavigationFacts`. Reload is stop (`BrowsingContext::stop`, Escape on the
+  page) while the document, a sheet or an image is unanswered; stopped subresources are asked for again. Below about 120
+  px of address bar the buttons are left out; the window asks for 320 px at least.
 - **#109 — `core/ui`** (epic #110, ADR-0026): the render tree, hit testing, theme, omnibox and `OmniboxClassifier` moved
   out of `alloy` (and `network`) into `core/ui`, with no re-export left behind. `core/region` holds the ids `ui` and
   `browser` share; `arch-lint.toml` (`ui-isolated`, `region-isolated`) keeps the two siblings apart.
@@ -159,7 +163,7 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
 - **#372 — session history** (ADR-0019 and ADR-0027 amendments): `core/browser`'s `SessionHistory` (50 entries of
   address, title and offset) changes only when a page lands; section entries of one document are traversed without a
   fetch; a returned page is held at its saved offset until the user scrolls. Keys are per host (`Keymap::for_host`),
-  mouse buttons are chords (`mouse:back`). No buttons (#499) or saved history (#501) yet.
+  mouse buttons are chords (`mouse:back`). No saved history (#501) yet.
 - **#373 — reload**: `BrowsingContext::reload` is a traversal to the entry shown (no new entry, offset restored, a load
   in flight superseded; nothing without an entry). F5, Ctrl+R (Cmd+R) and the refresh media key; Ctrl+F5 and
   Ctrl/Cmd+Shift+R are the same reload until the HTTP cache (#510).

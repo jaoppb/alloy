@@ -116,7 +116,7 @@ impl<'a, F: FontProvider> OmniboxPainter<'a, F> {
             return Ok(());
         };
         paint_input_chrome(state, bounds, &self.theme, builder)?;
-        self.paint_content(state, bounds, builder)
+        self.paint_content(state, width, bounds, builder)
     }
 
     fn paint_background(
@@ -138,6 +138,7 @@ impl<'a, F: FontProvider> OmniboxPainter<'a, F> {
     fn paint_content(
         &self,
         state: &OmniboxState,
+        width: Au,
         bounds: Rect,
         builder: &mut DisplayListBuilder,
     ) -> Result<(), GraphicsError> {
@@ -145,21 +146,11 @@ impl<'a, F: FontProvider> OmniboxPainter<'a, F> {
             .font_provider
             .metrics(chrome_face(self.font_provider)?, CHROME_SIZE)?;
         let baseline_y = calculate_baseline_y(bounds, metrics);
-        let layout = BarLayout::new(&self.theme, self.width_of(bounds), self.font_provider);
+        let layout = BarLayout::new(&self.theme, width, self.font_provider);
         if let Some(view) = BarView::new(state, &layout)? {
             self.paint_line(state, &view, baseline_y, metrics, builder)?;
         }
         self.paint_rejected_mark(state, bounds, baseline_y, builder)
-    }
-
-    /// The chrome's width, from the box it centres.
-    const fn width_of(&self, bounds: Rect) -> Au {
-        let margin = self.theme.input_box_margin_x();
-        bounds
-            .size()
-            .width()
-            .saturating_add(margin)
-            .saturating_add(margin)
     }
 
     /// The selection, the text and the caret, clipped to the text's area.

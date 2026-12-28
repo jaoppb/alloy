@@ -78,6 +78,7 @@ impl UiNode {
     const fn as_target(&self) -> Option<UiHitTarget> {
         match &self.kind {
             UiNodeKind::Omnibox => Some(UiHitTarget::Omnibox),
+            UiNodeKind::Button(button) => Some(UiHitTarget::Button(*button)),
             UiNodeKind::Chrome => Some(UiHitTarget::Chrome),
             UiNodeKind::Link(region) => Some(UiHitTarget::PageLink(*region)),
             UiNodeKind::Content => Some(UiHitTarget::PageContent),

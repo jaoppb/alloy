@@ -16,8 +16,9 @@ use crate::domain::{
 impl<D: SubresourceDiscoverer> BrowsingContext<D> {
     /// Applies a finished fetch — but only if it belongs to the latest
     /// navigation. A fetch cannot be cancelled, so a result from a page the
-    /// user left is dropped here instead; that includes an `ImageId`, a DOM node
-    /// index every document reuses, naming an `<img>` of the new page.
+    /// user left or stopped is dropped here instead; that includes an
+    /// `ImageId`, a DOM node index every document reuses, naming an `<img>` of
+    /// the new page.
     pub fn complete(&mut self, result: FetchResult) -> Effects {
         let navigation = result.navigation();
         if !self.accepts(navigation) {
@@ -33,7 +34,9 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
             FetchPayload::Stylesheet(request, Ok(text)) => {
                 self.absorb_stylesheet(&request, &text, &headers)
             }
-            FetchPayload::Stylesheet(_, Err(failure)) => log_failed("stylesheet", &failure),
+            FetchPayload::Stylesheet(request, Err(failure)) => {
+                self.reject_stylesheet(&request, &failure)
+            }
             FetchPayload::Image(id, Ok(picture)) => self.accept_image(id, picture, &headers),
             FetchPayload::Image(id, Err(failure)) => self.reject_image(id, &failure),
         }
@@ -41,6 +44,17 @@ impl<D: SubresourceDiscoverer> BrowsingContext<D> {
 
     fn accepts(&self, navigation: NavigationId) -> bool {
         self.navigations.is_latest(navigation)
+    }
+
+    fn reject_stylesheet(
+        &mut self,
+        request: &StylesheetRequest,
+        failure: &FetchFailure,
+    ) -> Effects {
+        if let Some(document) = self.document_to_update("stylesheet") {
+            document.record_sheet_failure(request);
+        }
+        log_failed("stylesheet", failure)
     }
 
     /// Installs a freshly navigated document under its effective base URL

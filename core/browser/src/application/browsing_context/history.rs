@@ -7,8 +7,9 @@
 use network::Url;
 
 use super::BrowsingContext;
+use super::completion::fetches_for;
 use crate::domain::{
-    BrowserEffect, DocumentRequest, DocumentTitle, Effects, FetchRequest, HistoryEntry,
+    BrowserEffect, Document, DocumentRequest, DocumentTitle, Effects, FetchRequest, HistoryEntry,
     ScrollPosition, SessionHistory,
 };
 
@@ -84,10 +85,22 @@ impl<D> BrowsingContext<D> {
     }
 
     /// Gives up the navigation in flight; the document shown is current again.
-    pub(super) fn abandon_pending(&mut self) {
-        self.pending = None;
+    ///
+    /// What that page still awaited is asked for again: the answers that came
+    /// meanwhile were dropped, and the queued fetches discarded.
+    pub(super) fn abandon_pending(&mut self) -> Effects {
         self.requested = None;
+        let outstanding = self
+            .pending
+            .take()
+            .and_then(|_| self.document.as_ref().map(Document::outstanding));
         self.navigations.resume(self.installed);
+        let Some(outstanding) = outstanding.filter(|found| found.iter().next().is_some()) else {
+            return Effects::none();
+        };
+        self.navigations.supersede();
+        self.installed = self.navigations.latest();
+        fetches_for(outstanding, self.installed)
     }
 
     /// Writes down where the page being left is scrolled to. A generated page
@@ -169,6 +182,24 @@ impl<D> BrowsingContext<D> {
         self.fetch_document(address, Commit::Traverse(target))
     }
 
+    /// Whether [`Self::go_back`] would do anything.
+    #[must_use]
+    pub fn can_go_back(&self) -> bool {
+        self.neighbour(Direction::Back).is_some()
+    }
+
+    /// Whether [`Self::go_forward`] would do anything.
+    #[must_use]
+    pub fn can_go_forward(&self) -> bool {
+        self.neighbour(Direction::Forward).is_some()
+    }
+
+    /// Whether [`Self::reload`] would do anything.
+    #[must_use]
+    pub fn can_reload(&self) -> bool {
+        self.history.current_index().is_some()
+    }
+
     /// The index one step from where the context is heading.
     fn neighbour(&self, direction: Direction) -> Option<usize> {
         let current = self.history.current_index()?;
@@ -194,8 +225,9 @@ impl<D> BrowsingContext<D> {
 
     /// Cancels the load: the entry asked for is the one still shown.
     fn stay(&mut self, address: Url) -> Effects {
-        self.abandon_pending();
-        Effects::from_iter([BrowserEffect::AddressChanged(self.id, address)])
+        let mut effects = self.abandon_pending();
+        effects.push(BrowserEffect::AddressChanged(self.id, address));
+        effects
     }
 
     /// Whether the entry at `index` is a place in the document on screen.
@@ -206,7 +238,7 @@ impl<D> BrowsingContext<D> {
     }
 
     fn traverse_within(&mut self, index: usize, address: Url) -> Effects {
-        self.abandon_pending();
+        let mut effects = self.abandon_pending();
         self.remember_scroll();
         self.history.move_to(index);
         let offset = self.history.current().and_then(HistoryEntry::offset);
@@ -214,7 +246,7 @@ impl<D> BrowsingContext<D> {
             document.move_to(address.clone());
         }
         let position = ScrollPosition::returning_to(offset, address.fragment().cloned());
-        let mut effects = self.reposition(position);
+        effects.extend(self.reposition(position));
         effects.push(BrowserEffect::AddressChanged(self.id, address));
         effects
     }

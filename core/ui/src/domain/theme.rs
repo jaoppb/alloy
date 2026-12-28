@@ -7,6 +7,8 @@
 use crate::domain::scrollbar::ScrollbarTheme;
 use graphics::{Au, Color, Point, Px, Rect, Size};
 
+use super::navigation::{NavigationButton, NavigationTheme};
+
 /// Strongly-typed height of the browser chrome bar at the top of the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ChromeHeight(Au);
@@ -115,6 +117,7 @@ pub struct OmniboxTheme {
     text_color: Color,
     caret_color: Color,
     selection_color: Color,
+    navigation: NavigationTheme,
 }
 
 impl OmniboxTheme {
@@ -135,6 +138,7 @@ impl OmniboxTheme {
         text_color: TEXT_COLOR,
         caret_color: CARET_COLOR,
         selection_color: SELECTION_COLOR,
+        navigation: NavigationTheme::DEFAULT,
     };
 
     /// Creates a new omnibox theme with default styling.
@@ -338,14 +342,30 @@ impl OmniboxTheme {
         self.caret_color
     }
 
+    /// The styling of the buttons left of the input box.
+    #[must_use]
+    pub const fn navigation(&self) -> &NavigationTheme {
+        &self.navigation
+    }
+
+    /// Where `button` sits in a chrome bar `chrome_width` wide, or `None` when
+    /// the buttons are left out.
+    #[must_use]
+    pub fn button_bounds(&self, button: NavigationButton, chrome_width: Au) -> Option<Rect> {
+        let height = self.chrome_height.to_au();
+        self.navigation
+            .bounds(button, chrome_width, height, self.input_box_margin_x)
+    }
+
     /// Where the input box sits inside a chrome bar `chrome_width` wide, or
     /// `None` when the margins leave no room for it. The painter draws the box
     /// here and the UI render tree hit-tests it here, so the two cannot drift.
     #[must_use]
     pub fn input_box_bounds(&self, chrome_width: Au) -> Option<Rect> {
         let margin_x = self.input_box_margin_x;
-        let double_margin = margin_x.saturating_add(margin_x);
-        let input_width = chrome_width.saturating_sub(double_margin);
+        let beside = self.navigation.bar_start(chrome_width, margin_x);
+        let left = beside.unwrap_or(margin_x);
+        let input_width = chrome_width.saturating_sub(left).saturating_sub(margin_x);
         if input_width.is_zero() {
             return None;
         }
@@ -354,7 +374,7 @@ impl OmniboxTheme {
         let vertical_space = chrome_height_au.saturating_sub(self.input_box_height);
         let half_vertical_space = vertical_space.raw().checked_div(2).unwrap_or(0);
         let vertical_offset = Au::from_raw(half_vertical_space);
-        let origin = Point::new(margin_x, vertical_offset);
+        let origin = Point::new(left, vertical_offset);
         Some(Rect::new(origin, input_size))
     }
 }

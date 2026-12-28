@@ -3,6 +3,7 @@ use region::{ContentRegion, ContextId, LayoutEpoch, RegionId};
 use window::{PhysicalPosition, SurfaceSize};
 
 use super::{UiHitTarget, UiNode, UiNodeChildren, UiNodeKind, UiRenderTree};
+use crate::domain::navigation::NavigationButton;
 use crate::domain::theme::{ChromeHeight, OmniboxTheme};
 
 /// A link area in document space.
@@ -47,10 +48,16 @@ fn tree_construction_sets_correct_bounds_for_all_elements() {
 
     let chrome = &tree.root().children().iter().next().unwrap();
     assert_eq!(chrome.kind(), &UiNodeKind::Chrome);
-    assert_eq!(chrome.children().len(), 1);
-
-    let omnibox = &chrome.children().iter().next().unwrap();
-    assert_eq!(omnibox.kind(), &UiNodeKind::Omnibox);
+    let kinds: Vec<&UiNodeKind> = chrome.children().iter().map(UiNode::kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            &UiNodeKind::Button(NavigationButton::Back),
+            &UiNodeKind::Button(NavigationButton::Forward),
+            &UiNodeKind::Button(NavigationButton::Reload),
+            &UiNodeKind::Omnibox,
+        ]
+    );
 
     let content = &tree.root().children().iter().nth(1).unwrap();
     assert_eq!(content.kind(), &UiNodeKind::Content);
@@ -63,7 +70,7 @@ fn tree_construction_sets_correct_bounds_for_all_elements() {
 #[test]
 fn click_in_omnibox_returns_omnibox_target() {
     let tree = sample_tree(&[]);
-    let hit = tree.hit_test(PhysicalPosition::new(20.0, 20.0));
+    let hit = tree.hit_test(PhysicalPosition::new(200.0, 20.0));
     assert_eq!(hit, Some(UiHitTarget::Omnibox));
 }
 
@@ -99,11 +106,11 @@ fn click_in_chrome_does_not_hit_link_positioned_at_document_y_zero() {
     let regions = minted(vec![link(0, 0, 100, 50)]);
     let tree = sample_tree(&regions);
 
-    // Click at window y = 20.0 (in chrome)
-    let hit = tree.hit_test(PhysicalPosition::new(20.0, 20.0));
+    // Click at window y = 4.0 (in chrome, clear of the buttons and the box)
+    let hit = tree.hit_test(PhysicalPosition::new(20.0, 4.0));
     assert_eq!(
         hit,
-        Some(UiHitTarget::Omnibox),
+        Some(UiHitTarget::Chrome),
         "chrome must shield document links positioned at top"
     );
 }
@@ -152,7 +159,11 @@ fn chrome_geometry_follows_the_theme_it_is_built_with() {
         .children()
         .iter()
         .next()
-        .and_then(|chrome| chrome.children().iter().next().map(UiNode::bounds));
+        .and_then(|chrome| {
+            let mut children = chrome.children().iter();
+            children.find(|child| child.kind() == &UiNodeKind::Omnibox)
+        })
+        .map(UiNode::bounds);
     assert_eq!(
         omnibox_node, omnibox_bounds,
         "the hit-tested omnibox must be the box the painter draws"

@@ -319,7 +319,7 @@ fn tree_with(region: ContentRegion) -> UiRenderTree {
 }
 
 fn chrome_position() -> PhysicalPosition {
-    PhysicalPosition::new(20.0, 20.0)
+    PhysicalPosition::new(200.0, 20.0)
 }
 
 fn content_position(document_y: f64) -> PhysicalPosition {
@@ -592,6 +592,24 @@ fn reload_works_with_the_address_bar_focused_and_a_held_key_reloads_once() {
     let f5 = LogicalKey::Function(FunctionKey::new(5).unwrap());
     let held = named(f5, Modifiers::NONE, KeyState::Repeated);
     assert!(effects_of(controller.handle_key(&tree, &held)).is_empty());
+}
+
+#[test]
+fn escape_stops_from_the_page_and_cancels_editing_in_the_address_bar() {
+    let tree = window_tree();
+    let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
+    let escape = named(LogicalKey::Escape, Modifiers::NONE, KeyState::Pressed);
+
+    assert_eq!(
+        effects_of(controller.handle_key(&tree, &escape)),
+        [UiEffect::Stop]
+    );
+    controller.handle_key(&tree, &typed("l", KeyCode::KEY_L, CTRL));
+    assert_eq!(
+        effects_of(controller.handle_key(&tree, &escape)),
+        [UiEffect::ChromeDamaged]
+    );
+    assert_eq!(controller.focus(), FocusTarget::Content);
 }
 
 #[test]

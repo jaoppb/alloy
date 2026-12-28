@@ -28,6 +28,9 @@ mod history_tests;
 mod kept_pages;
 #[cfg(test)]
 mod kept_pages_tests;
+mod loading;
+#[cfg(test)]
+mod loading_tests;
 mod scrolling;
 #[cfg(test)]
 mod scrolling_tests;

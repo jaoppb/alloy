@@ -3,6 +3,7 @@
 //! for — and [`WindowId`], the handle it hands back.
 
 use core::fmt;
+use core::num::NonZeroU32;
 
 use crate::domain::surface::SurfaceSize;
 
@@ -41,11 +42,13 @@ impl fmt::Display for WindowTitle {
 }
 
 /// What a caller asks a [`WindowSystem`](crate::application::ports::WindowSystem)
-/// to create: a title and an initial surface size.
+/// to create: a title, an initial surface size and, if any, the narrowest the
+/// window may be.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WindowAttributes {
     title: WindowTitle,
     initial_size: SurfaceSize,
+    minimum_width: Option<NonZeroU32>,
 }
 
 impl WindowAttributes {
@@ -54,7 +57,22 @@ impl WindowAttributes {
         Self {
             title: title.into(),
             initial_size,
+            minimum_width: None,
         }
+    }
+
+    /// Asks that the window not be resized narrower than `width` physical
+    /// pixels. The platform may not keep it (a tiling compositor), so a caller
+    /// still draws whatever width it is given.
+    #[must_use]
+    pub const fn with_minimum_width(mut self, width: NonZeroU32) -> Self {
+        self.minimum_width = Some(width);
+        self
+    }
+
+    #[must_use]
+    pub const fn minimum_width(&self) -> Option<NonZeroU32> {
+        self.minimum_width
     }
 
     #[must_use]

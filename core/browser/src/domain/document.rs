@@ -154,6 +154,39 @@ impl Document {
         self.images.mark_failed(id);
     }
 
+    /// Records that the sheet `request` asked for is not coming.
+    pub fn record_sheet_failure(&mut self, request: &StylesheetRequest) {
+        self.stylesheets.fail(request);
+    }
+
+    /// Whether some sheet or image is still on its way.
+    #[must_use]
+    pub fn is_loading(&self) -> bool {
+        self.stylesheets.awaited().next().is_some() || self.images.is_loading()
+    }
+
+    /// The sheets and images still on their way.
+    #[must_use]
+    pub fn outstanding(&self) -> Subresources {
+        let mut outstanding = Subresources::default();
+        for sheet in self.stylesheets.awaited() {
+            outstanding.push(SubresourceRequest::Stylesheet(sheet.clone()));
+        }
+        for image in &self.requested_images {
+            if self.images.state(image.id()) == Some(ImageState::Loading) {
+                outstanding.push(SubresourceRequest::Image(image.clone()));
+            }
+        }
+        outstanding
+    }
+
+    /// Gives up what is still on its way: its images may show their `alt`
+    /// text, and all of it is asked for again if the page is returned to.
+    pub fn stop_loading(&mut self) {
+        self.stylesheets.stop();
+        self.images.fail_loading();
+    }
+
     /// Adds the parsed author `sheet`, `bytes` of source, that answered
     /// `request`.
     pub fn add_sheet(
@@ -198,6 +231,7 @@ impl Document {
             self.images.mark_loading(image.id());
             missing.push(SubresourceRequest::Image(image.clone()));
         }
+        self.stylesheets.ask_again();
         missing
     }
 }
