@@ -232,3 +232,38 @@ fn a_stopped_page_lacking_only_a_sheet_asks_for_it_on_return() {
     assert_eq!(asked(&back), ["/two.css"]);
     assert!(context.is_loading(), "the stopped sheet is awaited again");
 }
+
+#[test]
+fn a_section_jump_during_a_load_drops_the_queued_document() {
+    let mut context = context();
+    let first = visit(&mut context, "a", "<title>a</title>");
+    answer_all(&mut context, &first);
+    let pending = context.navigate(page("b"));
+    let (_, abandoned) = requests(&pending).remove(0);
+
+    let jumped = context.navigate(page("a#x"));
+
+    assert!(dropped_before_asking(&jumped), "{jumped:?}");
+    assert!(
+        !jumped
+            .as_slice()
+            .contains(&BrowserEffect::FetchesSuperseded(abandoned))
+    );
+    assert_eq!(asked(&jumped), Vec::<String>::new());
+}
+
+#[test]
+fn a_section_jump_during_a_load_asks_again_for_what_the_page_awaits() {
+    let mut context = context();
+    let found = visit(&mut context, "a", STYLED);
+    let sent = requests(&found);
+    answer(&mut context, &sent[0], ResponseHeaders::default());
+    context.navigate(page("b"));
+
+    let jumped = context.navigate(page("a#x"));
+
+    assert!(dropped_before_asking(&jumped), "{jumped:?}");
+    assert_eq!(asked(&jumped), asked(&found)[1..]);
+    answer_all(&mut context, &jumped);
+    assert!(!context.is_loading());
+}
