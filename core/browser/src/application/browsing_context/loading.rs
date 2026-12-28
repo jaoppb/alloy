@@ -25,7 +25,8 @@ impl<D> BrowsingContext<D> {
         self.requested = None;
         self.navigations.supersede();
         self.installed = self.navigations.latest();
-        let mut effects = self.stop_the_page();
+        let mut effects = Effects::from_iter([BrowserEffect::FetchesSuperseded(self.installed)]);
+        self.stop_the_page(&mut effects);
         let shown = self.history.current().map(HistoryEntry::address);
         if let Some(address) = shown.filter(|_| cancelled) {
             effects.push(BrowserEffect::AddressChanged(self.id, address.clone()));
@@ -33,11 +34,11 @@ impl<D> BrowsingContext<D> {
         effects
     }
 
-    fn stop_the_page(&mut self) -> Effects {
+    fn stop_the_page(&mut self, effects: &mut Effects) {
         let Some(document) = self.document.as_mut().filter(|page| page.is_loading()) else {
-            return Effects::none();
+            return;
         };
         document.stop_loading();
-        Effects::from_iter([BrowserEffect::ContentDamaged(self.id)])
+        effects.push(BrowserEffect::ContentDamaged(self.id));
     }
 }

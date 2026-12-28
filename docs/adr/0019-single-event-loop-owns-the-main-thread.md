@@ -48,8 +48,9 @@ Chosen option: **Option 2.**
   reads never run on the main thread. Results return over `std::sync::mpsc` as an event the same loop drains. The pool
   is fixed (#204): six workers take any fetch, a seventh takes only stylesheets and an eighth only documents, so a page
   cannot start more threads whatever it references. Waiting stylesheets are taken before images. A new document discards
-  the superseded jobs still queued; running ones are not cancelled, so a new page's images can wait behind the old ones.
-  This replaces the thread-per-fetch wording of the #111 and #114 amendments below.
+  the superseded jobs still queued, and so do a stop and a page shown from the cache, which tell the executor with
+  `BrowserEffect::FetchesSuperseded` (#532); running ones are not cancelled, so a new page's images can wait behind the
+  old ones. This replaces the thread-per-fetch wording of the #111 and #114 amendments below.
 - **No async runtime, no `tokio`.** The `RuntimeEngine` trait stays synchronous.
 - `Presenter` is `Send` (it may live on a render worker); `WindowSystem` is deliberately **not** `Send + Sync` (it owns
   the main thread).

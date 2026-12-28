@@ -15,6 +15,9 @@ pub enum BrowserEffect {
     /// Fetch `FetchRequest` and report the result stamped with the
     /// [`NavigationId`].
     Fetch(FetchRequest, NavigationId),
+    /// Fetches of the context's navigations other than this one, not yet
+    /// started, are no longer wanted. Comes before the effects asking anew.
+    FetchesSuperseded(NavigationId),
     /// The document at `Url` replaced the previous one.
     DocumentLoaded(ContextId, Url),
     /// What the content area shows changed: it needs a relayout.
@@ -38,7 +41,9 @@ impl BrowserEffect {
             | Self::TitleChanged(context, _)
             | Self::PageScrolled(context)
             | Self::AddressChanged(context, _) => *context,
-            Self::Fetch(_, navigation) => navigation.context(),
+            Self::Fetch(_, navigation) | Self::FetchesSuperseded(navigation) => {
+                navigation.context()
+            }
         }
     }
 }

@@ -336,6 +336,10 @@ impl FetchExecutor for RecordingExecutor {
             .push(request.url().to_string());
         self.inner.execute(request, navigation);
     }
+
+    fn discard_superseded(&self, current: NavigationId) {
+        self.inner.discard_superseded(current);
+    }
 }
 
 /// Issue #472: an unquoted address keeps its slashes into the requests the browser makes.

@@ -104,6 +104,10 @@ impl SharedQueue {
         self.ready.notify_all();
     }
 
+    pub(super) fn discard_superseded(&self, current: NavigationId) {
+        self.lock().queue.drop_superseded(current);
+    }
+
     /// The next job for `role`, waiting for one; `None` once the queue closed.
     // The guard lives across the loop: `Condvar::wait` takes it and hands it back.
     #[allow(clippy::significant_drop_tightening)]

@@ -84,6 +84,9 @@ impl FetchExecutor for InlineFetchExecutor {
         };
         self.outbox.send(FetchResult::new(navigation, payload));
     }
+
+    // Everything is answered at once, so nothing is ever queued.
+    fn discard_superseded(&self, _current: NavigationId) {}
 }
 
 /// Never waits: a pump test has nothing to idle for.
