@@ -256,7 +256,12 @@ pub mod infrastructure;
 /// `overflow-wrap`, `word-break`, `text-transform` and soft hyphens take
 /// effect, and a fragment holds its text as transformed. `PRD-007` §6 carries
 /// the migration note.
-pub const PORT_SCHEMA_VERSION: u32 = 35;
+///
+/// `37` changes behaviour only (issue #57, ellipsis): under `text-overflow:
+/// ellipsis` a block container may own a text fragment, and what was removed
+/// from its lines has empty boxes. `36` is PR #540's. `PRD-007` §6 carries the
+/// migration note.
+pub const PORT_SCHEMA_VERSION: u32 = 37;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
 ///

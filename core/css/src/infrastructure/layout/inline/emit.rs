@@ -151,23 +151,24 @@ impl<'run, 'tree, M: TextMeasurer> Emitter<'run, 'tree, M> {
     /// fragment's `origin`; `None` for an element.
     fn text_on(&self, styled: &StyledNode, line: usize, origin: Point) -> Option<FragmentText> {
         styled.text()?;
-        let mut text = String::new();
-        let mut runs = PlacedRuns::from_origin(origin);
-        let mut baseline = Au::ZERO;
-        for placed in self
-            .pieces
-            .on(styled.node())
-            .filter(|placed| placed.line == line)
-        {
-            text.extend(placed.text.as_deref());
-            baseline = placed.baseline.saturating_sub(origin.vertical());
-            runs.add(placed);
+        let on_line = self.pieces.on(styled.node());
+        let on_line = on_line.filter(|placed| placed.line == line);
+        Some(fragment_text(on_line, origin))
+    }
+
+    /// The ellipsis of each line cut short, as a text fragment of `container`.
+    pub(super) fn emit_ellipses(&mut self, container: &StyledNode, ellipses: &[Placed]) {
+        for placed in ellipses {
+            let fragment = Fragment::new(
+                container.node(),
+                placed.rect,
+                BoxEdges::ZERO,
+                IntrinsicSize::Resolved,
+                ChildIds::from_ids(container.children().iter()),
+            );
+            let text = fragment_text([placed], placed.rect.origin());
+            self.fragments.push(fragment.with_text(text));
         }
-        Some(
-            FragmentText::new(text)
-                .with_baseline(baseline)
-                .with_runs(runs.finish()),
-        )
     }
 
     /// The atom's piece occupies its margin box; its fragments are relative to
@@ -176,9 +177,15 @@ impl<'run, 'tree, M: TextMeasurer> Emitter<'run, 'tree, M> {
         let Some(result) = self.atoms.take(node_id) else {
             return;
         };
-        let Some(slot) = self.pieces.atom_slot(node_id) else {
+        let Some(placed) = self.pieces.atom(node_id) else {
             return;
         };
+        let slot = placed.rect;
+        if placed.is_removed {
+            let fragments = result.into_fragments().collapsed(slot.origin());
+            self.fragments.absorb(fragments);
+            return;
+        }
         let margin = result.edges().margin();
         let horizontal = slot.min_x().saturating_add(margin.left());
         let vertical = slot.min_y().saturating_add(margin.top());
@@ -189,6 +196,24 @@ impl<'run, 'tree, M: TextMeasurer> Emitter<'run, 'tree, M> {
     pub(super) fn finish(self) -> Fragments {
         self.fragments
     }
+}
+
+/// The text `placed` put on one line, its glyphs placed from `origin`.
+fn fragment_text<'run>(
+    placed: impl IntoIterator<Item = &'run Placed>,
+    origin: Point,
+) -> FragmentText {
+    let mut text = String::new();
+    let mut runs = PlacedRuns::from_origin(origin);
+    let mut baseline = Au::ZERO;
+    for placed in placed {
+        text.extend(placed.text.as_deref());
+        baseline = placed.baseline.saturating_sub(origin.vertical());
+        runs.add(placed);
+    }
+    FragmentText::new(text)
+        .with_baseline(baseline)
+        .with_runs(runs.finish())
 }
 
 /// The glyphs of one fragment, gathered into one run per stretch of a face.
@@ -285,8 +310,8 @@ impl<'run> PiecesByNode<'run> {
     }
 
     /// The one piece an atomic inline is on its line.
-    fn atom_slot(&self, node_id: SnapshotId) -> Option<Rect> {
-        self.on(node_id).next().map(|placed| placed.rect)
+    fn atom(&self, node_id: SnapshotId) -> Option<&'run Placed> {
+        self.on(node_id).next()
     }
 
     /// What `node_id`'s own pieces cover on each line.

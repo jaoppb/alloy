@@ -35,6 +35,8 @@ pub(super) struct Line {
     /// What its pieces ask of its height; `None` while it holds only marks.
     pub(super) extent: Option<Extent>,
     end: LineEnd,
+    /// Where the ellipsis of a line cut short starts.
+    pub(super) ellipsis: Option<Au>,
 }
 
 impl Line {
@@ -45,6 +47,7 @@ impl Line {
             full_width: Au::ZERO,
             extent: None,
             end: LineEnd::Wrapped,
+            ellipsis: None,
         }
     }
 

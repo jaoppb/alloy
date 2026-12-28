@@ -142,6 +142,25 @@ impl Spaced {
         self.clusters.get(index).copied().unwrap_or(self.end)
     }
 
+    /// Where each cluster starting in `bytes` ends, the last at `bytes.end`.
+    pub(super) fn cluster_ends(&self, bytes: Range<usize>) -> impl Iterator<Item = usize> + '_ {
+        let inner = self
+            .clusters
+            .partition_point(|edge| edge.byte <= bytes.start);
+        self.clusters
+            .iter()
+            .skip(inner)
+            .map(|edge| edge.byte)
+            .take_while(move |byte| *byte < bytes.end)
+            .chain([bytes.end])
+    }
+
+    /// How far the pen goes over the clusters starting in `bytes`.
+    pub(super) fn width(&self, bytes: Range<usize>) -> Au {
+        let start = self.edge_at(bytes.start);
+        self.edge_at(bytes.end).pen.saturating_sub(start.pen)
+    }
+
     /// What the clusters starting in `bytes` draw.
     pub(super) fn slice(&self, bytes: Range<usize>) -> Slice {
         let start = self.edge_at(bytes.start);
