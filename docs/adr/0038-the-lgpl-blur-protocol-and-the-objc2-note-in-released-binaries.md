@@ -76,11 +76,17 @@ binary. `winit` is not patched and the native Wayland window stays.
   no longer matches is ignored in silence and the declared `MIT` is used again, so CI and `just deny` pass
   `-D license-exception-not-encountered`: the then unused exception fails the check.
 
-### Still unmet
+### The source with each release
 
-- **The source is not yet offered from the same place as the binary** (section 6d). The notices point at the crate on
-  crates.io and at KDE's repository, and do not claim that a release carries it. #536 attaches it to the releases.
-- v0.6.0 was published with the copyright block and the licence text but without the statement or the source.
+- Every release made from #536 on attaches the locked crate as published on crates.io,
+  `wayland-protocols-plasma-<version>.crate`, with its `.sha256`. `ci/release.sh publish` takes the version and checksum
+  from the release commit's `Cargo.lock` and fails, before the tag exists, when it cannot download that exact file. The
+  notices name it. For these releases the source is offered from the same place as the binary (section 6d).
+- **v0.6.0** was published with the copyright block and the licence text but without the statement or the source. It
+  gets the same two files, which the maintainer uploads; until then 6(d) is not met for it. Its notes and notices stay
+  as published.
+- Relying on section 5 alone and attaching nothing was considered again (#536) and rejected: no maintainer or copyright
+  holder has settled the question, and attaching costs little.
 
 ## The `objc2` crates (macOS binary)
 
