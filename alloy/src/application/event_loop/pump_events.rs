@@ -1,7 +1,7 @@
 //! What one `pump_events` drain observed, folded so the loop decides once per
 //! cycle.
 
-use window::{PhysicalPosition, PointerButton, PumpStatus, WindowEvent};
+use window::{ButtonState, PhysicalPosition, PointerButton, PumpStatus, WindowEvent};
 
 use super::window_input::{OrderedInput, WindowInput};
 use crate::application::button_press::ButtonPress;
@@ -18,13 +18,17 @@ pub(super) struct PumpEvents {
     close_requested: bool,
     needs_repaint: bool,
     pointer_position: Option<PhysicalPosition>,
+    /// While the primary button is down, movement is input. Without it, it
+    /// only changes where the pointer is, and leaves resizes back to back.
+    primary: Option<ButtonState>,
     input: WindowInput,
 }
 
 impl PumpEvents {
-    pub(super) fn starting_at(pointer_position: Option<PhysicalPosition>) -> Self {
+    pub(super) fn starting_at(pointer_position: Option<PhysicalPosition>, held: bool) -> Self {
         Self {
             pointer_position,
+            primary: held.then_some(ButtonState::Pressed),
             ..Self::default()
         }
     }
@@ -35,12 +39,18 @@ impl PumpEvents {
             WindowEvent::CloseRequested => self.close_requested = true,
             WindowEvent::Resized(viewport) => self.input.resize(*viewport),
             WindowEvent::RedrawRequested => self.needs_repaint = true,
-            WindowEvent::PointerMoved { position } => self.pointer_position = Some(*position),
+            WindowEvent::PointerMoved { position } => self.move_to(*position),
             WindowEvent::PointerButton {
                 button,
-                pressed: true,
+                state: ButtonState::Pressed,
                 modifiers,
             } => self.press(ButtonPress::new(*button, *modifiers)),
+            WindowEvent::PointerButton {
+                button: PointerButton::Left,
+                state: ButtonState::Released,
+                ..
+            } => self.release(),
+            WindowEvent::FocusLost => self.lose_pointer(),
             WindowEvent::Key(key) => self.input.push(OrderedInput::Key(key.clone())),
             WindowEvent::Scroll { delta, modifiers } => {
                 let wheel = Wheel::new(*delta, *modifiers, self.pointer_position);
@@ -61,8 +71,34 @@ impl PumpEvents {
             return;
         }
         if let Some(position) = self.pointer_position {
-            self.input.push(OrderedInput::Click(position));
+            self.input.push(OrderedInput::Press(position));
+            self.primary = Some(ButtonState::Pressed);
         }
+    }
+
+    fn move_to(&mut self, position: PhysicalPosition) {
+        self.pointer_position = Some(position);
+        if self.is_held() {
+            self.input.drag(position);
+        }
+    }
+
+    fn release(&mut self) {
+        let position = self.pointer_position.filter(|_| self.is_held());
+        self.primary = None;
+        if let Some(position) = position {
+            self.input.push(OrderedInput::Release(position));
+        }
+    }
+
+    fn lose_pointer(&mut self) {
+        if self.primary.take().is_some() {
+            self.input.push(OrderedInput::PointerLost);
+        }
+    }
+
+    const fn is_held(&self) -> bool {
+        self.primary.is_some()
     }
 
     pub(super) fn status(&self, window_status: PumpStatus) -> PumpStatus {

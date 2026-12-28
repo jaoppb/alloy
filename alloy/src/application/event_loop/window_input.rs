@@ -12,7 +12,13 @@ use crate::application::wheel::Wheel;
 pub enum OrderedInput {
     Resized(SurfaceSize),
     /// A primary-button press, where the pointer was at that moment.
-    Click(PhysicalPosition),
+    Press(PhysicalPosition),
+    /// The pointer moved with the primary button down.
+    Drag(PhysicalPosition),
+    /// The primary button came up.
+    Release(PhysicalPosition),
+    /// The window lost the pointer while the primary button was down.
+    PointerLost,
     /// A press of any other button.
     Button(ButtonPress),
     Key(KeyEvent),
@@ -20,8 +26,8 @@ pub enum OrderedInput {
     Scroll(Wheel),
 }
 
-/// The inputs of one cycle in arrival order. Only resizes with nothing between
-/// them coalesce, so that every other input meets the viewport it happened in
+/// The inputs of one cycle in arrival order. Only resizes, and only drags, with
+/// nothing between them coalesce, so that every other input meets the viewport it happened in
 /// (#480).
 #[derive(Default)]
 pub struct WindowInput {
@@ -31,6 +37,12 @@ pub struct WindowInput {
 impl WindowInput {
     pub(super) fn push(&mut self, input: OrderedInput) {
         self.ordered.push(input);
+    }
+
+    pub(super) fn drag(&mut self, position: PhysicalPosition) {
+        self.ordered
+            .pop_if(|input| matches!(input, OrderedInput::Drag(_)));
+        self.push(OrderedInput::Drag(position));
     }
 
     pub(super) fn resize(&mut self, viewport: SurfaceSize) {

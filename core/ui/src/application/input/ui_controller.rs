@@ -1,5 +1,7 @@
 //! [`UiController`] — the chrome's input entry point.
 
+use core::time::Duration;
+
 use clipboard::ClipboardText;
 use graphics::Au;
 use network::Url;
@@ -9,7 +11,10 @@ use window::{InputText, KeyEvent, Modifiers, PhysicalPosition, PointerButton, Sc
 use super::input_router::InputRouter;
 use super::scroll_steps::{command_scroll, wheel_scroll};
 use crate::application::omnibox::OmniboxController;
-use crate::domain::input::{BrowserCommand, FocusTarget, Keymap, UiEffect, UiEffects, UiInput};
+use crate::domain::input::{
+    BrowserCommand, FocusTarget, Keymap, PointerCapture, PointerGesture, UiEffect, UiEffects,
+    UiInput,
+};
 use crate::domain::omnibox::{CutRequest, EditTicket};
 use crate::domain::render_tree::{UiHitTarget, UiRenderTree};
 
@@ -23,6 +28,7 @@ use crate::domain::render_tree::{UiHitTarget, UiRenderTree};
 pub struct UiController {
     router: InputRouter,
     omnibox: OmniboxController,
+    pointer: PointerCapture,
 }
 
 impl UiController {
@@ -31,6 +37,7 @@ impl UiController {
         Self {
             router: InputRouter::new(keymap, host),
             omnibox: OmniboxController::new(),
+            pointer: PointerCapture::default(),
         }
     }
 
@@ -82,7 +89,7 @@ impl UiController {
     }
 
     /// Applies what the keymap binds to a press of `button`, wherever the
-    /// pointer is. The left button is [`Self::handle_click`]'s.
+    /// pointer is. The left button is [`Self::handle_press`]'s.
     pub fn handle_button(
         &mut self,
         tree: &UiRenderTree,
@@ -127,12 +134,20 @@ impl UiController {
         self.apply(Some(InputRouter::route_text(text)))
     }
 
-    /// Resolves a primary-button press at `position` through `tree`: a click
-    /// on the chrome focuses the address bar, a click on the page moves focus
+    /// Resolves a primary-button press at `position` through `tree`, at `at`
+    /// on the caller's clock. What was pressed holds the pointer until the
+    /// release. A press on the chrome focuses the address bar, a click on the page moves focus
     /// to it (cancelling address editing, which damages the chrome), a click on
     /// a link also asks the browser to follow it.
-    pub fn handle_click(&mut self, tree: &UiRenderTree, position: PhysicalPosition) -> UiEffects {
-        match tree.hit_test(position) {
+    pub fn handle_press(
+        &mut self,
+        tree: &UiRenderTree,
+        position: PhysicalPosition,
+        at: Duration,
+    ) -> UiEffects {
+        let target = tree.hit_test(position);
+        self.pointer.press(target, position, at);
+        match target {
             Some(UiHitTarget::Omnibox | UiHitTarget::Chrome) => self.omnibox.focus().into(),
             Some(UiHitTarget::PageLink(region)) => {
                 UiEffects::from(self.omnibox.handle_escape()).then(UiEffect::FollowLink(region))
@@ -140,6 +155,32 @@ impl UiController {
             Some(UiHitTarget::PageContent) => self.omnibox.handle_escape().into(),
             None => UiEffects::none(),
         }
+    }
+
+    /// What the primary button was pressed on, while it is still down.
+    #[must_use]
+    pub const fn pointer_held_on(&self) -> Option<UiHitTarget> {
+        self.pointer.target()
+    }
+
+    /// The pointer moved with the button down, inside the window or not.
+    pub fn pointer_dragged(&mut self, position: PhysicalPosition) -> Option<PointerGesture> {
+        self.pointer.drag(position)
+    }
+
+    /// The primary button came up.
+    pub fn pointer_released(&mut self, position: PhysicalPosition) -> Option<PointerGesture> {
+        self.pointer.release(position)
+    }
+
+    /// The window lost the pointer: the release will not come.
+    pub fn pointer_lost(&mut self) -> Option<PointerGesture> {
+        self.pointer.cancel()
+    }
+
+    /// Time passed, for what repeats while the button is held still.
+    pub fn pointer_ticked(&mut self, at: Duration) -> Option<PointerGesture> {
+        self.pointer.tick(at)
     }
 
     /// Hands typing and editing to the omnibox, which ignores them unless it

@@ -17,6 +17,7 @@ use window::{HeadlessWindowSystem, RecordingPresenter, SurfaceSize, WindowSystem
 use crate::application::browser_app::BrowserApp;
 use crate::application::browser_services::BrowserServices;
 use crate::application::clipboard_access::ClipboardAccess;
+use crate::application::clock::Clock;
 use crate::application::compositor::Compositor;
 use crate::application::event_loop::pump_once;
 use crate::application::fetch_channel::{FetchOutbox, fetch_channel};
@@ -104,6 +105,11 @@ pub struct TestApp<B = SoftwareBackend> {
 }
 
 impl<B: RenderBackend> TestApp<B> {
+    pub fn with_clock(mut self, clock: Box<dyn Clock>) -> Self {
+        self.app = self.app.with_clock(clock);
+        self
+    }
+
     pub fn with_clipboard(mut self, clipboard: Box<dyn ClipboardAccess>) -> Self {
         self.app = self.app.with_clipboard(clipboard);
         self

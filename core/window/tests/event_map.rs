@@ -20,8 +20,8 @@
 use window::infrastructure::event_map::{map_cursor_icon, map_key_input, map_window_event};
 use window::infrastructure::keyboard::{KeyInput, KeyboardState, Repetition, map_key_state};
 use window::{
-    CursorIcon, FunctionKey, InputText, KeyCode, KeyState, LogicalKey, Modifiers, PointerButton,
-    ScrollDelta, ScrollMovement, SurfaceSize, WindowEvent,
+    ButtonState, CursorIcon, FunctionKey, InputText, KeyCode, KeyState, LogicalKey, Modifiers,
+    PointerButton, ScrollDelta, ScrollMovement, SurfaceSize, WindowEvent,
 };
 use winit::event::ElementState;
 use winit::keyboard::{Key, ModifiersState, NamedKey, PhysicalKey};
@@ -100,9 +100,27 @@ fn mouse_input_maps_button_and_pressed_state() {
         mapped,
         WindowEvent::PointerButton {
             button: PointerButton::Right,
-            pressed: true,
+            state: ButtonState::Pressed,
             modifiers: Modifiers::NONE,
         }
+    );
+}
+
+#[test]
+fn a_released_button_is_reported_as_released() {
+    let event = winit::event::WindowEvent::MouseInput {
+        device_id: winit::event::DeviceId::dummy(),
+        state: winit::event::ElementState::Released,
+        button: winit::event::MouseButton::Left,
+    };
+
+    assert_eq!(
+        map_window_event(event, &mut KeyboardState::default()),
+        Some(WindowEvent::PointerButton {
+            button: PointerButton::Left,
+            state: ButtonState::Released,
+            modifiers: Modifiers::NONE,
+        })
     );
 }
 
@@ -267,7 +285,10 @@ fn hold(keyboard: &mut KeyboardState, state: ModifiersState) {
 
 fn lose_focus(keyboard: &mut KeyboardState) {
     let event = winit::event::WindowEvent::Focused(false);
-    assert_eq!(map_window_event(event, keyboard), None);
+    assert_eq!(
+        map_window_event(event, keyboard),
+        Some(WindowEvent::FocusLost)
+    );
 }
 
 /// The handler's path for a real (non-synthetic) key press.
@@ -917,7 +938,7 @@ fn a_button_press_carries_the_modifiers_held() {
         map_window_event(press, &mut keyboard),
         Some(WindowEvent::PointerButton {
             button: PointerButton::Back,
-            pressed: true,
+            state: ButtonState::Pressed,
             modifiers: Modifiers::NONE.with_control(),
         })
     );

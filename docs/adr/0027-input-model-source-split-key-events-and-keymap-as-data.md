@@ -211,3 +211,12 @@ address keeps the focus (#193), so each repeat would submit it again.
 A command now states the focus it works with (`BrowserCommand::works_with`): the page's, the address bar's or either.
 `paste`, `copy`, `cut` and `select_all` work only in the address bar and fire once per press; elsewhere their keys do
 what they did unbound. Defaults: Ctrl with V, C, X, A (Cmd on macOS), and Shift+Insert and Ctrl+Insert off macOS.
+
+## Amendment: the held pointer (#280, #516)
+
+- A primary-button press is captured by what it landed on (`ui::PointerCapture`). Movement, the release and a 50 ms tick
+  go to that target wherever the pointer is, so that the address bar, a scrollbar (#468) and buttons (#499) share one
+  rule.
+- The window port reports `ButtonState` and `FocusLost`; the latter ends a press whose release will not come.
+- The loop forwards movement only while the button is down, so that hovering never keeps two resizes apart.
+- The pure crates have no clock: the time is an argument, supplied by `alloy`'s `Clock` port.

@@ -268,7 +268,7 @@ fn a_click_between_two_resizes_meets_the_viewport_it_happened_in() {
     });
     system.schedule(WindowEvent::PointerButton {
         button: window::PointerButton::Left,
-        pressed: true,
+        state: window::ButtonState::Pressed,
         modifiers: window::Modifiers::NONE,
     });
     system.schedule(WindowEvent::Resized(wider));
@@ -290,7 +290,7 @@ fn a_press_lands_where_an_earlier_batch_left_the_pointer() {
     pump(&mut system, &mut presenter, &mut app);
     system.schedule(WindowEvent::PointerButton {
         button: window::PointerButton::Left,
-        pressed: true,
+        state: window::ButtonState::Pressed,
         modifiers: window::Modifiers::NONE,
     });
     pump(&mut system, &mut presenter, &mut app);

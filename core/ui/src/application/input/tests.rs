@@ -328,7 +328,7 @@ fn clicking_the_chrome_focuses_the_omnibox() {
     let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
     let tree = tree_with(link_region());
     assert_eq!(
-        controller.handle_click(&tree, chrome_position()),
+        controller.handle_press(&tree, chrome_position(), core::time::Duration::ZERO),
         UiEffects::from(UiEffect::ChromeDamaged)
     );
     assert_eq!(controller.focus(), FocusTarget::Omnibox);
@@ -339,8 +339,8 @@ fn clicking_a_link_asks_the_browser_to_follow_it_and_takes_focus_from_the_omnibo
     let region = link_region();
     let tree = tree_with(region);
     let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
-    controller.handle_click(&tree, chrome_position());
-    let effect = controller.handle_click(&tree, content_position(20.0));
+    controller.handle_press(&tree, chrome_position(), core::time::Duration::ZERO);
+    let effect = controller.handle_press(&tree, content_position(20.0), core::time::Duration::ZERO);
     let expected = UiEffects::from(UiEffect::ChromeDamaged).then(UiEffect::FollowLink(region.id()));
     assert_eq!(
         effect, expected,
@@ -354,7 +354,7 @@ fn clicking_a_link_without_address_editing_only_follows_it() {
     let region = link_region();
     let tree = tree_with(region);
     let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
-    let effect = controller.handle_click(&tree, content_position(20.0));
+    let effect = controller.handle_press(&tree, content_position(20.0), core::time::Duration::ZERO);
     assert_eq!(effect, UiEffects::from(UiEffect::FollowLink(region.id())));
 }
 
@@ -363,11 +363,12 @@ fn clicking_empty_page_content_only_moves_focus() {
     let tree = tree_with(link_region());
     let mut controller = UiController::new(Keymap::for_host(HostOs::Other), HostOs::Other);
     assert_eq!(
-        controller.handle_click(&tree, content_position(300.0)),
+        controller.handle_press(&tree, content_position(300.0), core::time::Duration::ZERO),
         UiEffects::none()
     );
-    controller.handle_click(&tree, chrome_position());
-    let effect = controller.handle_click(&tree, content_position(300.0));
+    controller.handle_press(&tree, chrome_position(), core::time::Duration::ZERO);
+    let effect =
+        controller.handle_press(&tree, content_position(300.0), core::time::Duration::ZERO);
     assert_eq!(effect, UiEffects::from(UiEffect::ChromeDamaged));
     assert_eq!(controller.focus(), FocusTarget::Content);
 }
@@ -569,7 +570,11 @@ fn a_scroll_command_on_a_button_needs_page_focus() {
     let pressed = controller.handle_button(&tree, PointerButton::Middle, Modifiers::NONE);
     assert_eq!(effects_of(pressed), [scroll_by(0, 40)]);
 
-    controller.handle_click(&tree, PhysicalPosition::new(100.0, 10.0));
+    controller.handle_press(
+        &tree,
+        PhysicalPosition::new(100.0, 10.0),
+        core::time::Duration::ZERO,
+    );
     let pressed = controller.handle_button(&tree, PointerButton::Middle, Modifiers::NONE);
     assert!(effects_of(pressed).is_empty());
 }

@@ -74,7 +74,7 @@ fn web() -> FakeWeb {
 fn button(button: PointerButton) -> WindowEvent {
     WindowEvent::PointerButton {
         button,
-        pressed: true,
+        state: window::ButtonState::Pressed,
         modifiers: Modifiers::NONE,
     }
 }

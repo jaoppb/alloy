@@ -14,7 +14,7 @@
 //!
 //! ## Layout (`ADR-0010` §1)
 //!
-//! - [`domain`] — zero-I/O value objects: [`WindowEvent`] / [`PointerButton`],
+//! - [`domain`] — zero-I/O value objects: [`WindowEvent`] / [`PointerButton`] / [`ButtonState`],
 //!   [`SurfaceSize`] / [`ScaleFactor`] / [`PhysicalPosition`], [`FrameView`],
 //!   [`WindowAttributes`] / [`WindowTitle`] / [`WindowId`], the keyboard
 //!   vocabulary ([`KeyEvent`], [`LogicalKey`], [`KeyCode`], [`Modifiers`],
@@ -106,14 +106,14 @@ pub mod infrastructure;
 ///
 /// `8 -> 9`: the `winit` adapter hands out its display handle
 /// (`WinitSystem::display_handle`), which the clipboard adopts (#498).
-pub const PORT_SCHEMA_VERSION: u32 = 9;
+pub const PORT_SCHEMA_VERSION: u32 = 10;
 
 pub use application::conformance;
 pub use application::{Presenter, PumpStatus, WindowSystem};
 pub use domain::attributes::{WindowAttributes, WindowId, WindowTitle};
 pub use domain::cursor::CursorIcon;
 pub use domain::error::{WindowError, WindowOperation};
-pub use domain::event::{PointerButton, WindowEvent};
+pub use domain::event::{ButtonState, PointerButton, WindowEvent};
 pub use domain::frame::FrameView;
 pub use domain::function_key::FunctionKey;
 pub use domain::key::KeyCode;

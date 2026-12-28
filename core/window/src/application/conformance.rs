@@ -80,6 +80,7 @@ pub const fn describes_window_event(event: &WindowEvent) -> &'static str {
         WindowEvent::TextCommitted(_) => "text_committed",
         WindowEvent::Scroll { .. } => "scroll",
         WindowEvent::RedrawRequested => "redraw_requested",
+        WindowEvent::FocusLost => "focus_lost",
     }
 }
 
@@ -93,7 +94,7 @@ fn check_event_vocabulary_coverage() {
         },
         WindowEvent::PointerButton {
             button: crate::domain::event::PointerButton::Left,
-            pressed: true,
+            state: crate::domain::event::ButtonState::Pressed,
             modifiers: Modifiers::NONE,
         },
         WindowEvent::Key(KeyEvent::new(
@@ -109,6 +110,7 @@ fn check_event_vocabulary_coverage() {
             modifiers: Modifiers::NONE,
         },
         WindowEvent::RedrawRequested,
+        WindowEvent::FocusLost,
     ];
     for event in &events {
         assert!(!describes_window_event(event).is_empty());

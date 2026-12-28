@@ -27,13 +27,13 @@ mod history_tests;
 #[cfg(test)]
 mod keyboard_tests;
 #[cfg(test)]
+mod pointer_tests;
+#[cfg(test)]
 mod scroll_tests;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod tests;
-
-use std::time::Instant;
 
 use browser::{BrowsingContext, FetchResult, MarkupDiscoverer};
 use graphics::{FontProvider, RenderBackend};
@@ -46,6 +46,7 @@ use self::render::ui_tree_for;
 use crate::application::browser_services::BrowserServices;
 use crate::application::button_press::ButtonPress;
 use crate::application::clipboard_access::{ClipboardAccess, ClipboardReply, NoClipboard};
+use crate::application::clock::{Clock, SessionClock};
 use crate::application::compositor::{Compositor, Damage, Layout, PendingDamage, Presented};
 use crate::application::effects::EffectExecutor;
 use crate::application::event_loop;
@@ -79,8 +80,9 @@ pub struct BrowserApp<F, X, W, B> {
     /// Boxed, unlike the other collaborators: it is used on a key press, never
     /// per frame, and most sessions in tests have none.
     clipboard: Box<dyn ClipboardAccess>,
-    /// When the session began: the browsing context has no clock of its own.
-    started: Instant,
+    /// Time since the session began: the browsing context and the chrome have
+    /// no clock of their own.
+    clock: Box<dyn Clock>,
 }
 
 impl<F, X, W, B> BrowserApp<F, X, W, B>
@@ -116,7 +118,7 @@ where
             theme,
             ui_tree,
             clipboard: Box::new(NoClipboard),
-            started: Instant::now(),
+            clock: Box::new(SessionClock::default()),
         }
     }
 
@@ -124,6 +126,13 @@ where
     #[must_use]
     pub fn with_clipboard(mut self, clipboard: Box<dyn ClipboardAccess>) -> Self {
         self.clipboard = clipboard;
+        self
+    }
+
+    /// Takes the time from `clock` instead of the system's.
+    #[must_use]
+    pub fn with_clock(mut self, clock: Box<dyn Clock>) -> Self {
+        self.clock = clock;
         self
     }
 
@@ -219,9 +228,33 @@ where
     }
 
     /// Dispatches a primary-button press at `position` through the chrome.
-    pub fn handle_click(&mut self, position: PhysicalPosition) {
-        let effects = self.ui.handle_click(&self.ui_tree, position);
+    pub fn handle_press(&mut self, position: PhysicalPosition) {
+        let at = self.clock.elapsed();
+        let effects = self.ui.handle_press(&self.ui_tree, position, at);
         self.executor().execute_ui(effects);
+    }
+
+    /// Whether the primary button is down on something.
+    pub(crate) const fn pointer_is_held(&self) -> bool {
+        self.ui.pointer_held_on().is_some()
+    }
+
+    pub(crate) fn drag_pointer(&mut self, position: PhysicalPosition) {
+        self.ui.pointer_dragged(position);
+    }
+
+    pub(crate) fn release_pointer(&mut self, position: PhysicalPosition) {
+        self.ui.pointer_released(position);
+    }
+
+    pub(crate) fn lose_pointer(&mut self) {
+        self.ui.pointer_lost();
+    }
+
+    /// Lets a held press repeat; called once a cycle.
+    pub(crate) fn tick_pointer(&mut self) {
+        let at = self.clock.elapsed();
+        self.ui.pointer_ticked(at);
     }
 
     /// Runs what the keymap binds to a press of a mouse button.
@@ -295,7 +328,7 @@ where
     }
 
     fn executor(&mut self) -> EffectExecutor<'_, X> {
-        self.browsing.set_time(self.started.elapsed());
+        self.browsing.set_time(self.clock.elapsed());
         EffectExecutor::new(
             &mut self.browsing,
             &mut self.ui,

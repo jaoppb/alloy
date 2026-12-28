@@ -16,7 +16,7 @@ fn size(width: u32) -> SurfaceSize {
 fn click() -> WindowEvent {
     WindowEvent::PointerButton {
         button: PointerButton::Left,
-        pressed: true,
+        state: window::ButtonState::Pressed,
         modifiers: window::Modifiers::NONE,
     }
 }
@@ -55,7 +55,10 @@ fn folded(batch: &[WindowEvent]) -> Vec<String> {
 fn describe(input: &OrderedInput) -> String {
     match input {
         OrderedInput::Resized(viewport) => format!("resize {}", viewport.width()),
-        OrderedInput::Click(position) => format!("click {}", position.x()),
+        OrderedInput::Press(position) => format!("click {}", position.x()),
+        OrderedInput::Drag(position) => format!("drag {}", position.x()),
+        OrderedInput::Release(position) => format!("release {}", position.x()),
+        OrderedInput::PointerLost => "lost".to_owned(),
         OrderedInput::Key(_) => "key".to_owned(),
         OrderedInput::Committed(_) => "commit".to_owned(),
         OrderedInput::Scroll(_) => "scroll".to_owned(),
@@ -83,12 +86,63 @@ fn every_click_of_a_batch_lands_where_the_pointer_was_when_it_came() {
         moved_to(5.0),
     ];
 
-    assert_eq!(folded(&batch), ["click 1", "click 9"]);
+    assert_eq!(folded(&batch), ["click 1", "drag 9", "click 9", "drag 5"]);
 }
 
 #[test]
 fn a_press_before_the_pointer_was_ever_seen_is_ignored() {
     assert_eq!(folded(&[click(), moved_to(3.0)]), [""; 0]);
+}
+
+fn release() -> WindowEvent {
+    WindowEvent::PointerButton {
+        button: PointerButton::Left,
+        state: window::ButtonState::Released,
+        modifiers: window::Modifiers::NONE,
+    }
+}
+
+#[test]
+fn movement_is_input_only_while_the_button_is_down() {
+    let batch = [
+        moved_to(1.0),
+        click(),
+        moved_to(2.0),
+        moved_to(3.0),
+        release(),
+        moved_to(4.0),
+        release(),
+    ];
+
+    assert_eq!(folded(&batch), ["click 1", "drag 3", "release 3"]);
+}
+
+#[test]
+fn a_press_still_held_from_the_cycle_before_is_dragged() {
+    let mut events = PumpEvents::starting_at(None, true);
+    events.observe(&moved_to(7.0));
+
+    let folded: Vec<_> = events
+        .take_input()
+        .into_iter()
+        .map(|input| describe(&input))
+        .collect();
+
+    assert_eq!(folded, ["drag 7"]);
+}
+
+#[test]
+fn losing_the_window_ends_the_press_and_only_a_press() {
+    let batch = [
+        moved_to(1.0),
+        WindowEvent::FocusLost,
+        click(),
+        WindowEvent::FocusLost,
+        moved_to(2.0),
+        release(),
+    ];
+
+    assert_eq!(folded(&batch), ["click 1", "lost"]);
 }
 
 #[test]

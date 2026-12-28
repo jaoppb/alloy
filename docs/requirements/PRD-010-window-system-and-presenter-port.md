@@ -156,6 +156,7 @@ golden e2e test run against instead of a real display.
 | **7** | `WindowEvent::PointerButton` carries the held `Modifiers`; `LogicalKey` names the browser media keys (#372). | Migration note below. |
 | **8**   | `LogicalKey` names the browser refresh media key (#373). | Migration note below. |
 | **9**   | The `winit` adapter hands out its display handle (#498). | Migration note below. |
+| **10**  | `PointerButton` reports a `ButtonState`; `FocusLost` added (#280, #516). | Migration note below. |
 
 **`3 → 4` migration note** (no `ControlKey` alias; full detail in `docs/architecture/window-system-port-contract.md`
 §4):
@@ -196,3 +197,9 @@ golden e2e test run against instead of a real display.
 **`8 -> 9` migration note.**
 
 - `WinitSystem::display_handle` is new, for the clipboard (`ADR-0033`). The two port traits do not change.
+
+**`9 -> 10` migration note.**
+
+- `PointerButton { pressed: bool }` becomes `PointerButton { state: ButtonState }`, `Pressed | Released` (#280).
+- `WindowEvent::FocusLost` is new. A backend reports it when the window stops receiving input, because a button held at
+  that moment may never be released. A backend that cannot tell may leave it out; a consumer ends any held press on it.

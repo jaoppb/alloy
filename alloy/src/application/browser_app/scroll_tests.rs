@@ -309,7 +309,7 @@ fn click_at(system: &mut HeadlessWindowSystem, x: f64, y: f64) {
     });
     system.schedule(WindowEvent::PointerButton {
         button: PointerButton::Left,
-        pressed: true,
+        state: window::ButtonState::Pressed,
         modifiers: window::Modifiers::NONE,
     });
 }

@@ -79,18 +79,19 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `NetworkError::PolicyDenied` names the denied `url`; `4→5` #371: `Url` keeps its fragment;
   `docs/architecture/http-transport-port-contract.md` §4).
 - **C2 — `core/window`**: `winit`+`softbuffer` adapter, `WindowSystem`/`Presenter` ports (`PRD-010`), headless reference
-  (`HeadlessWindowSystem`/`RecordingPresenter`). `window::PORT_SCHEMA_VERSION = 9` (`1→2`:
+  (`HeadlessWindowSystem`/`RecordingPresenter`). `window::PORT_SCHEMA_VERSION = 10` (`1→2`:
   `WindowSystem::request_redraw` added during I4; `2→3`: `TextInput`/`ControlKey` for Omnibox #44; `3→4` (#112,
   ADR-0027): one `WindowEvent::Key(KeyEvent)` per press carrying logical/physical key, `text`, `Modifiers` (incl.
   `alt_graph()`) and `Pressed | Repeated | Released`, `TextCommitted(InputText)` for IME commits only, `set_title` and
   `set_cursor`; `ControlKey` and key-produced `TextInput` are gone, no alias; `4→5` (#183): `Scroll(ScrollDelta)`,
   `Lines | Pixels`, positive further down and right; `5→6` (#371): `Scroll { delta, modifiers }`, `ScrollOffset` renamed
   `ScrollMovement`; `6→7` (#372): `PointerButton` carries `modifiers` and `LogicalKey` names the browser media keys;
-  `7→8` (#373): the refresh media key; `8→9` (#498): the adapter's display handle). Frozen at `I4`: a bump needs a
-  `PRD-010` §6 note. The adapter never decides shortcut versus typing — `KeyEvent::text` ignores Ctrl on Linux (Ctrl+L
-  carries `"l"`), so a consumer reads `modifiers` first; `core/ui`'s `InputRouter` + data-driven `Keymap` (#113,
-  ADR-0027) now decide shortcut versus typing; `alloy` forwards `KeyEvent`s whole (`arch-lint`
-  `event-loop-no-key-policy`: no key type named under `event_loop/`; accessor calls are left to review).
+  `7→8` (#373): the refresh media key; `8→9` (#498): the adapter's display handle; `9→10` (#280): `ButtonState` and
+  `FocusLost`). Frozen at `I4`: a bump needs a `PRD-010` §6 note. The adapter never decides shortcut versus typing —
+  `KeyEvent::text` ignores Ctrl on Linux (Ctrl+L carries `"l"`), so a consumer reads `modifiers` first; `core/ui`'s
+  `InputRouter` + data-driven `Keymap` (#113, ADR-0027) now decide shortcut versus typing; `alloy` forwards `KeyEvent`s
+  whole (`arch-lint` `event-loop-no-key-policy`: no key type named under `event_loop/`; accessor calls are left to
+  review).
 - **EE — `core/engine`**: `EngineError::Subsystem { subsystem: SubsystemName, .. }` generalizes the v0.2 `Dom` variant
   to cover Css/Graphics/Network/Window uniformly (`PRD-002` §4.5).
 - **P (docs/CI only)**: ADR-0018 (`unsafe` by threat surface) and ADR-0019 (single event loop) → `Accepted`; N-02
@@ -115,6 +116,9 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `ui::{Keymap, KeyChord, BrowserCommand, InputRouter, UiController}` and `UiInput`/`UiEffect`; `Keymap::from_bindings`
   is the seam #50/#115 plug a script into. The router takes `platform::HostOs` for the Windows Ctrl+Alt and macOS Option
   rules.
+- **#280 — held pointer** (ADR-0027 amendment): `core/ui`'s `PointerCapture` keeps a primary-button press on what was
+  pressed until the release, outside the window too, and ticks while it is held; the loop only forwards. The time comes
+  from `alloy`'s `Clock` port, so tests set it.
 - **#109 — `core/ui`** (epic #110, ADR-0026): the render tree, hit testing, theme, omnibox and `OmniboxClassifier` moved
   out of `alloy` (and `network`) into `core/ui`, with no re-export left behind. `core/region` holds the ids `ui` and
   `browser` share; `arch-lint.toml` (`ui-isolated`, `region-isolated`) keeps the two siblings apart.
