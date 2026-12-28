@@ -143,6 +143,10 @@ itself.
 If the workflow fails, run it by hand (`gh workflow run release.yml -f tag=vX.Y.Z -f ref=<merge commit>`). It never
 moves an existing tag, and re-uploads the files of an existing release.
 
+A release also attaches the source of `wayland-protocols-plasma` at the locked version, whose blur protocol is LGPL
+([ADR-0038](docs/adr/0038-the-lgpl-blur-protocol-and-the-objc2-note-in-released-binaries.md)); it fails, before the tag,
+when the crate cannot be downloaded from crates.io with the checksum in `Cargo.lock`.
+
 Each archive carries the licence notices of the third-party code in its binary (`ci/third_party_notices.sh`). A new
 dependency needs nothing when its package ships its licence text. When `just release-check` says one is missing, add the
 text its upstream repository publishes to `ci/licenses/` and name it in `ci/licenses/overrides.txt`, as
