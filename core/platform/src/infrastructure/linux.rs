@@ -5,10 +5,16 @@ use std::path::PathBuf;
 
 use crate::domain::font::{FontDirectories, GenericFamily};
 use crate::domain::host_os::HostOs;
-use crate::infrastructure::environment::{absolute, home_directory};
+use crate::infrastructure::environment::home_directory;
 
 pub(super) fn state_directory() -> Option<PathBuf> {
     state_under(std::env::var_os("XDG_STATE_HOME"), home_directory())
+}
+
+/// `value` as a directory, if it is an absolute path: a relative one is to be
+/// ignored (XDG Base Directory).
+fn absolute(value: Option<OsString>) -> Option<PathBuf> {
+    value.map(PathBuf::from).filter(|path| path.is_absolute())
 }
 
 fn state_under(state: Option<OsString>, home: Option<PathBuf>) -> Option<PathBuf> {
