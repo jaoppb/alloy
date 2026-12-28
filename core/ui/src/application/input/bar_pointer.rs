@@ -60,6 +60,9 @@ enum Drag {
 pub(super) struct BarPointer {
     last: Option<LastPress>,
     drag: Drag,
+    /// The bar's revision after the pointer last set it: any other means that
+    /// something else touched the bar since, which ends the drag.
+    seen: u64,
 }
 
 impl BarPointer {
@@ -82,6 +85,15 @@ impl BarPointer {
                 Drag::Nothing
             }
         };
+        self.seen = state.revision();
+    }
+
+    /// Drops the drag if a key, a clipboard answer or a page load touched the
+    /// bar since the pointer did.
+    const fn end_if_touched(&mut self, state: &OmniboxState) {
+        if state.revision() != self.seen {
+            self.drag = Drag::Nothing;
+        }
     }
 
     /// Another button, another target: the next press starts counting again.
@@ -136,6 +148,12 @@ impl BarPointer {
 
     /// The pointer moved to `x`, over `offset`.
     pub(super) fn drag(&mut self, state: &mut OmniboxState, offset: usize, x: f64) {
+        self.end_if_touched(state);
+        self.follow(state, offset, x);
+        self.seen = state.revision();
+    }
+
+    fn follow(&mut self, state: &mut OmniboxState, offset: usize, x: f64) {
         match self.drag {
             Drag::Nothing => {}
             Drag::Focusing { anchor, from } => {
@@ -171,6 +189,7 @@ impl BarPointer {
 
     /// The press is over, released or lost.
     pub(super) fn end(&mut self, state: &mut OmniboxState) {
+        self.end_if_touched(state);
         if matches!(self.drag, Drag::Focusing { .. }) {
             state.select_all();
         }
