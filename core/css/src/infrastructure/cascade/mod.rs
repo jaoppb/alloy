@@ -10,6 +10,7 @@
 pub mod author_rules;
 mod border_side_values;
 pub mod flex_values;
+mod font_shorthand;
 pub mod font_values;
 pub mod grid_values;
 mod list_values;

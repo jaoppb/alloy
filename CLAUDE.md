@@ -171,6 +171,9 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `FontSize`. `SystemFontProvider` indexes installed fonts and matches family, weight, style and missing characters; the
   default is the system serif face, the chrome asks for sans-serif. `FontLocator` answers family names. Goldens keep the
   synthetic font. `graphics::PORT_SCHEMA_VERSION = 7`, `css::PORT_SCHEMA_VERSION = 32`.
+- **#67, first PR — the `font` shorthand**: `font` sets the five font longhands and `font-size` takes `xx-small` to
+  `xxx-large`; `small-caps` and width keywords are ignored (#534). System font keywords ask the `SystemFonts` port,
+  `sans-serif` 16px until the second PR asks the operating system. `css::PORT_SCHEMA_VERSION = 36`.
 - **#498 — address bar clipboard** (ADR-0033, PRD-012): `core/clipboard`'s `Clipboard` port
   (`clipboard::PORT_SCHEMA_VERSION = 1`, `MemoryClipboard` headless reference), `smithay-clipboard` on Wayland and
   `arboard` elsewhere. `core/wayland-clipboard` is the **one crate with `unsafe` of our own** (ADR-0018 amendment); add
