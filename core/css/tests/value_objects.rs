@@ -294,7 +294,8 @@ fn the_port_schema_version_and_support_registries_are_pinned() {
         PORT_SCHEMA_VERSION, 37,
         "version 37 cuts overflowing lines with an ellipsis (issue #57)"
     );
-    assert_eq!(SUPPORTED_PROPERTIES.len(), 153);
+    assert_eq!(SUPPORTED_PROPERTIES.len(), 154);
+    assert!(SUPPORTED_PROPERTIES.contains(&"font"));
     assert!(SUPPORTED_PROPERTIES.contains(&"flex"));
     assert!(SUPPORTED_PROPERTIES.contains(&"flex-flow"));
     assert!(SUPPORTED_PROPERTIES.contains(&"order"));

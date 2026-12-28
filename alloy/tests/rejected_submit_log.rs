@@ -42,6 +42,8 @@ struct NoFetch;
 
 impl FetchExecutor for NoFetch {
     fn execute(&self, _request: FetchRequest, _navigation: NavigationId) {}
+
+    fn discard_superseded(&self, _current: NavigationId) {}
 }
 
 #[test]

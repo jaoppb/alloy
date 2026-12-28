@@ -23,6 +23,16 @@ fn address_of(effects: &Effects) -> Option<Url> {
     })
 }
 
+/// Whether the queued fetches are dropped, and before any new one is asked
+/// for, so that the drop cannot take the new ones with it.
+fn dropped_before_asking(effects: &Effects) -> bool {
+    matches!(
+        effects.as_slice().first(),
+        Some(BrowserEffect::FetchesSuperseded(current))
+            if requests(effects).iter().all(|(_, navigation)| navigation == current)
+    )
+}
+
 fn image_state(context: &TestContext, found: &Effects) -> Option<ImageState> {
     context
         .document()
@@ -95,7 +105,8 @@ fn stop_of_a_first_load_leaves_the_address_asked_for() {
 
     let stopped = context.stop();
 
-    assert!(stopped.is_empty(), "{stopped:?}");
+    assert_eq!(stopped.len(), 1, "{stopped:?}");
+    assert!(dropped_before_asking(&stopped));
     assert!(!context.is_loading());
     assert!(!context.can_reload());
     land(&mut context, &pending, "", ResponseHeaders::default());
@@ -142,11 +153,13 @@ fn a_stopped_page_left_and_returned_to_asks_for_what_it_lacks() {
         &requests(&found)[0],
         ResponseHeaders::default(),
     );
-    context.stop();
+    let stopped = context.stop();
+    assert!(dropped_before_asking(&stopped));
     visit(&mut context, "b", "");
 
     let back = context.go_back();
 
+    assert!(dropped_before_asking(&back), "{back:?}");
     assert_eq!(asked(&back), ["/two.css", "/p.png"]);
     assert!(context.is_loading(), "a stopped page is never complete");
     assert_eq!(image_state(&context, &found), Some(ImageState::Loading));
@@ -202,4 +215,20 @@ fn back_and_forward_are_possible_where_the_commands_act() {
 
     assert!(!context.can_go_back());
     assert!(context.can_go_forward());
+}
+
+#[test]
+fn a_stopped_page_lacking_only_a_sheet_asks_for_it_on_return() {
+    let mut context = context();
+    let found = visit(&mut context, "a", STYLED);
+    let sent = requests(&found);
+    answer(&mut context, &sent[0], ResponseHeaders::default());
+    answer(&mut context, &sent[2], ResponseHeaders::default());
+    context.stop();
+    visit(&mut context, "b", "");
+
+    let back = context.go_back();
+
+    assert_eq!(asked(&back), ["/two.css"]);
+    assert!(context.is_loading(), "the stopped sheet is awaited again");
 }

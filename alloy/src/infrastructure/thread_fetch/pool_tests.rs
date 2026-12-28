@@ -277,6 +277,29 @@ fn queued_jobs_of_a_superseded_navigation_never_reach_the_transport() {
     assert!(!gate.started().iter().any(|path| path.contains("queued-")));
 }
 
+#[test]
+fn a_discard_keeps_the_queued_jobs_off_the_transport_but_not_later_ones() {
+    let (executor, inbox, gate) = gated();
+    let mut navigations = Navigations::new(ContextId::ROOT);
+    let old = next_navigation(&mut navigations);
+    for index in 0..GENERAL_FETCH_WORKERS {
+        executor.execute(image(&format!("running-{index}.png")), old);
+    }
+    gate.wait_for_started(GENERAL_FETCH_WORKERS);
+    for index in 0..54 {
+        executor.execute(image(&format!("queued-{index}.png")), old);
+    }
+
+    let new = next_navigation(&mut navigations);
+    executor.discard_superseded(new);
+    executor.execute(image("asked-again.png"), new);
+    gate.open();
+
+    let delivered = results(&inbox, GENERAL_FETCH_WORKERS + 1);
+    assert!(delivered.iter().any(|result| result.navigation() == new));
+    assert_eq!(gate.started().len(), GENERAL_FETCH_WORKERS + 1);
+}
+
 struct Panics;
 
 impl HttpTransport for Panics {

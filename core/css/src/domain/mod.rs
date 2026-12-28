@@ -24,5 +24,6 @@ pub mod selector;
 pub mod specificity;
 pub mod styled_tree;
 pub mod stylesheet_set;
+pub mod system_font;
 pub mod text;
 pub mod viewport;

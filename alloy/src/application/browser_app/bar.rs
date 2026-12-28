@@ -30,7 +30,7 @@ where
 
     /// Dispatches a primary-button press at `position` through the chrome.
     pub(crate) fn handle_press(&mut self, position: PhysicalPosition, press: ButtonPress) {
-        let at = self.clock.elapsed();
+        let at = self.services.now();
         let effects = self.with_bar(|ui, tree, layout| {
             ui.handle_press(tree, position, press.modifiers(), at, layout)
         });
@@ -59,7 +59,7 @@ where
 
     /// Lets a held press repeat; called once a cycle.
     pub(crate) fn tick_pointer(&mut self) {
-        let at = self.clock.elapsed();
+        let at = self.services.now();
         let effects = self.with_bar(|ui, tree, layout| ui.pointer_ticked(tree, at, layout));
         self.executor().execute_ui(effects);
     }

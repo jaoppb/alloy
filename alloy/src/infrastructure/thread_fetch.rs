@@ -162,6 +162,10 @@ impl<T, P, D> FetchExecutor for ThreadFetchExecutor<T, P, D> {
             navigation,
         });
     }
+
+    fn discard_superseded(&self, current: NavigationId) {
+        self.queue.discard_superseded(current);
+    }
 }
 
 impl<T, P, D> Drop for ThreadFetchExecutor<T, P, D> {

@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
-use alloy::infrastructure::{SleepPause, ThreadFetchExecutor};
+use alloy::infrastructure::{SessionClock, SleepPause, ThreadFetchExecutor};
 use alloy::{BrowserApp, BrowserServices, software_compositor};
 use graphics::SyntheticFontProvider;
 use network::{AllowAllPolicy, MockTransport, Url};
@@ -42,7 +42,13 @@ fn a_loaded_page_reports_a_span_for_every_phase() {
     // The mock answers nothing: the error page is still a document to lay out and paint.
     let (executor, inbox) =
         ThreadFetchExecutor::connected(MockTransport::new(), AllowAllPolicy::new());
-    let services = BrowserServices::new(fonts, executor, inbox, SleepPause);
+    let services = BrowserServices::new(
+        fonts,
+        executor,
+        inbox,
+        SleepPause,
+        Box::new(SessionClock::default()),
+    );
     let size = SurfaceSize::new(320, 240).unwrap();
     let mut system = HeadlessWindowSystem::new();
     system

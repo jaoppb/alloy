@@ -12,6 +12,8 @@ and that section becomes the release notes.
 
 ### Added
 
+- The `font` shorthand, so pages that set type with it no longer lose weight, size, line height and family, and size
+  keywords such as `large` in `font-size` (#67, #540).
 - Back, forward and reload buttons left of the address bar. While a page loads, reload becomes stop, and Escape on the
   page stops it too (#499, #529).
 - Draggable scrollbars beside pages wider or taller than the window, with arrow buttons and click-to-jump on the track
@@ -36,6 +38,8 @@ and that section becomes the release notes.
 - Cutting from the address bar keeps the text if the clipboard refuses it; pages with many style sheets or characters no
   font has load faster; invisible characters no longer take up space; a redirected return through back or forward no
   longer jumps to the old page's scroll position (#521, #522).
+- Text typed while the address bar is still being clicked is kept, Escape ends a drag there, Stop also cancels downloads
+  not yet started, and the bar's undo history no longer grows without bound (#532, #539).
 
 ## [0.6.0] - 2026-12-26
 

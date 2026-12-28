@@ -113,6 +113,13 @@ impl OmniboxState {
         self.scroll = scroll;
     }
 
+    /// Changes whenever the text, the caret, the selection or the focus is
+    /// set.
+    #[must_use]
+    pub const fn revision(&self) -> u64 {
+        self.edits.revision()
+    }
+
     /// Hands over what the undo history is owed.
     pub fn take_journal(&mut self) -> EditJournal {
         std::mem::take(&mut self.journal)
@@ -307,6 +314,7 @@ impl OmniboxState {
             return;
         }
         self.is_invalid = false;
+        self.edits.touch();
         self.journal.record(TextEdit {
             kind,
             run: self.run,
@@ -385,6 +393,7 @@ impl OmniboxState {
         }
         self.buffer.set_text(&url.to_text());
         self.select_all();
+        self.edits.touch();
         self.journal.end();
     }
 

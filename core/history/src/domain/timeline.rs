@@ -70,6 +70,14 @@ impl<T, const LIMIT: usize> Timeline<T, LIMIT> {
         *shown = entry;
     }
 
+    /// Drops the entry at `index`. The one shown stays shown; if it is the one
+    /// dropped, the one before it is. An index past the end changes nothing.
+    pub fn remove(&mut self, index: usize) {
+        if self.entries.remove(index).is_some() && index <= self.current {
+            self.current = self.current.saturating_sub(1);
+        }
+    }
+
     /// Shows the entry at `index`; an index past the end changes nothing.
     pub fn move_to(&mut self, index: usize) {
         if index < self.entries.len() {
@@ -119,6 +127,19 @@ mod tests {
 
         assert_eq!(entries(&timeline), [2, 3, 4]);
         assert_eq!(timeline.current(), Some(&4));
+    }
+
+    #[test]
+    fn a_removal_keeps_the_entry_shown() {
+        let mut timeline = of(&[1, 2, 3]);
+
+        timeline.remove(1);
+        timeline.remove(7);
+
+        assert_eq!(entries(&timeline), [1, 3]);
+        assert_eq!(timeline.current(), Some(&3));
+        timeline.remove(1);
+        assert_eq!(timeline.current(), Some(&1));
     }
 
     #[test]

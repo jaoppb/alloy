@@ -56,7 +56,7 @@ use self::render::ui_tree_for;
 use crate::application::browser_services::BrowserServices;
 use crate::application::button_press::ButtonPress;
 use crate::application::clipboard_access::{ClipboardAccess, ClipboardReply, NoClipboard};
-use crate::application::clock::{Clock, SessionClock};
+use crate::application::clock::Clock;
 use crate::application::compositor::{Compositor, Damage, Layout, PendingDamage, Presented};
 use crate::application::effects::EffectExecutor;
 use crate::application::event_loop;
@@ -100,9 +100,6 @@ pub struct BrowserApp<F, X, W, B> {
     /// Boxed, unlike the other collaborators: it is used on a key press, never
     /// per frame, and most sessions in tests have none.
     clipboard: Box<dyn ClipboardAccess>,
-    /// Time since the session began: the browsing context and the chrome have
-    /// no clock of their own.
-    clock: Box<dyn Clock>,
 }
 
 impl<F, X, W, B> BrowserApp<F, X, W, B>
@@ -144,7 +141,6 @@ where
             button_highlight: ButtonHighlight::default(),
             ui_tree,
             clipboard: Box::new(NoClipboard),
-            clock: Box::new(SessionClock::default()),
         }
     }
 
@@ -164,10 +160,10 @@ where
         self
     }
 
-    /// Takes the time from `clock` instead of the system's.
+    /// Takes the time from `clock` instead of the one in the services.
     #[must_use]
     pub fn with_clock(mut self, clock: Box<dyn Clock>) -> Self {
-        self.clock = clock;
+        self.services.set_clock(clock);
         self
     }
 
@@ -332,7 +328,7 @@ where
     }
 
     fn executor(&mut self) -> EffectExecutor<'_, X> {
-        self.browsing.set_time(self.clock.elapsed());
+        self.browsing.set_time(self.services.now());
         EffectExecutor::new(
             &mut self.browsing,
             &mut self.ui,

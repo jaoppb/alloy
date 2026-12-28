@@ -493,9 +493,21 @@ Additive to the types, **not additive** in behaviour.
   split across elements no longer breaks between them, and a space decides with its own `white-space`. A fragment's text
   is the text as transformed; a soft hyphen stays in it, and the hyphen a broken line shows is only a glyph.
 
-### `35 → 37` — Issue #57: `text-overflow: ellipsis`
+### `35 → 36` — Issue #67: the `font` shorthand
 
-**Behaviour only; no type changes.** `36` belongs to PR #540.
+**Additive, plus one refusal.**
+
+- `SUPPORTED_PROPERTIES` gains `font`, which sets `font-style`, `font-weight`, `font-size`, `line-height` and
+  `font-family` and resets the omitted ones. `small-caps` and the width keywords are read and ignored (#534).
+- `font-size` accepts `xx-small` to `xxx-large`, `medium` being 16px.
+- A new `SystemFonts` port (`system_font(SystemFont) -> SystemFontStyle`) answers the system font keywords.
+  `UaCascade::with_system_fonts` injects it; the default, `DefaultSystemFonts`, is `sans-serif` at 16px. The adapter
+  that asks the operating system is the second part of #67.
+- A `font-family` list with an empty entry, as in `serif,`, is now refused.
+
+### `36 → 37` — Issue #57: `text-overflow: ellipsis`
+
+**Behaviour only; no type changes.**
 
 - A block container with `text-overflow: ellipsis` and a used `overflow-x` other than `visible` loses grapheme clusters
   and atomic inlines from the end of each line that passes its content edge. A consumer may now find a text fragment

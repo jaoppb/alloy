@@ -49,7 +49,10 @@ impl<D> BrowsingContext<D> {
         let left = self.shown_key();
         self.history.move_to(index);
         document.move_to(address.clone());
-        let mut effects = fetches_for(document.request_missing(), navigation);
+        let mut effects = Effects::from_iter([BrowserEffect::FetchesSuperseded(navigation)]);
+        for fetch in fetches_for(document.request_missing(), navigation) {
+            effects.push(fetch);
+        }
         self.install(document, navigation, position, left);
         effects.push(BrowserEffect::AddressChanged(self.id, address.clone()));
         effects.push(BrowserEffect::TitleChanged(self.id, title));

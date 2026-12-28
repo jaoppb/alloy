@@ -8,11 +8,18 @@ use super::timeline::Timeline;
 /// How many steps can be undone.
 const UNDO_LIMIT: usize = 100;
 
+/// How much the steps may hold together. The newest step is kept even when it
+/// alone holds more.
+const UNDO_BYTES: usize = 8 * 1024 * 1024;
+
 /// A command the manager can keep.
 pub trait Reversible: Clone {
     /// Takes `next`, done right after this one, into this one step; answers
     /// whether it did.
     fn absorb(&mut self, next: &Self) -> bool;
+
+    /// How many bytes keeping this step holds.
+    fn bytes(&self) -> usize;
 }
 
 /// The steps in the order done. The entry shown is the last one still done; the
@@ -31,12 +38,29 @@ impl<C: Reversible> Default for UndoManager<C> {
 }
 
 impl<C: Reversible> UndoManager<C> {
-    /// Records `command` as done, dropping what had been undone.
+    /// Records `command` as done, dropping what had been undone, and then the
+    /// oldest steps the limits have no room for.
     pub fn record(&mut self, command: C) {
-        if self.absorbed(&command) {
-            return;
+        if !self.absorbed(&command) {
+            self.steps.push(Some(command));
         }
-        self.steps.push(Some(command));
+        self.forget_past_budget();
+    }
+
+    /// The entry after the `None` is the oldest step; the newest is never
+    /// dropped.
+    fn forget_past_budget(&mut self) {
+        while self.steps.entries().len() > 2 && self.held_bytes() > UNDO_BYTES {
+            self.steps.remove(1);
+        }
+    }
+
+    fn held_bytes(&self) -> usize {
+        self.steps
+            .entries()
+            .flatten()
+            .map(Reversible::bytes)
+            .fold(0, usize::saturating_add)
     }
 
     fn absorbed(&mut self, command: &C) -> bool {
@@ -71,7 +95,7 @@ impl<C: Reversible> UndoManager<C> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Reversible, UNDO_LIMIT, UndoManager};
+    use super::{Reversible, UNDO_BYTES, UNDO_LIMIT, UndoManager};
 
     /// A number that absorbs an equal one.
     #[derive(Clone, Debug, PartialEq)]
@@ -80,6 +104,10 @@ mod tests {
     impl Reversible for Step {
         fn absorb(&mut self, next: &Self) -> bool {
             self.0 == next.0
+        }
+
+        fn bytes(&self) -> usize {
+            usize::try_from(self.0).unwrap_or(usize::MAX)
         }
     }
 
@@ -142,5 +170,47 @@ mod tests {
 
         assert_eq!(manager.undo(), None);
         assert_eq!(manager.redo(), None);
+    }
+
+    /// A step holding `eighths` eighths of the budget, and a little more so
+    /// that equal ones do not run together.
+    fn holding(eighths: usize, mark: usize) -> Step {
+        let bytes = (UNDO_BYTES / 8)
+            .saturating_mul(eighths)
+            .saturating_add(mark);
+        Step(u32::try_from(bytes).unwrap_or(u32::MAX))
+    }
+
+    fn undone(manager: &mut UndoManager<Step>) -> Vec<Step> {
+        std::iter::from_fn(|| manager.undo()).collect()
+    }
+
+    #[test]
+    fn the_oldest_steps_are_dropped_past_the_byte_budget() {
+        let mut manager = UndoManager::default();
+        for mark in [0, 1, 2] {
+            manager.record(holding(3, mark));
+        }
+
+        assert_eq!(undone(&mut manager), [holding(3, 2), holding(3, 1)]);
+    }
+
+    #[test]
+    fn the_newest_step_is_kept_however_large() {
+        let mut manager = after(&[1, 2]);
+
+        manager.record(holding(9, 0));
+
+        assert_eq!(undone(&mut manager), [holding(9, 0)]);
+    }
+
+    #[test]
+    fn a_step_recorded_after_an_undo_is_not_taken_into_the_one_shown() {
+        let mut manager = after(&[1, 2]);
+        manager.undo();
+
+        manager.record(Step(1));
+
+        assert_eq!(undone(&mut manager), [Step(1), Step(1)]);
     }
 }

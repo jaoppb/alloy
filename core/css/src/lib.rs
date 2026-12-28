@@ -257,10 +257,16 @@ pub mod infrastructure;
 /// effect, and a fragment holds its text as transformed. `PRD-007` §6 carries
 /// the migration note.
 ///
+/// `36` adds the `font` shorthand and the absolute size keywords of
+/// `font-size` (issue #67): [`SUPPORTED_PROPERTIES`] gains `font`, and the new
+/// [`SystemFonts`] port answers its system font keywords, `sans-serif` at
+/// `16px` ([`DefaultSystemFonts`]) unless [`UaCascade::with_system_fonts`]
+/// says otherwise. A `font-family` list with an empty entry is now refused.
+/// `PRD-007` §6 carries the migration note.
+///
 /// `37` changes behaviour only (issue #57, ellipsis): under `text-overflow:
 /// ellipsis` a block container may own a text fragment, and what was removed
-/// from its lines has empty boxes. `36` is PR #540's. `PRD-007` §6 carries the
-/// migration note.
+/// from its lines has empty boxes. `PRD-007` §6 carries the migration note.
 pub const PORT_SCHEMA_VERSION: u32 = 37;
 
 /// The CSS properties this crate can parse and resolve to a computed value.
@@ -283,7 +289,7 @@ pub const PORT_SCHEMA_VERSION: u32 = 37;
 /// `border-right`, `border-bottom`, `border-left`), and 150 in the issue #66
 /// increment (`flex`, `flex-flow`, `order`), and 153 in the issue #71 increment
 /// (`list-style`, `list-style-type`, `list-style-position`).
-pub const SUPPORTED_PROPERTIES: [&str; 153] = [
+pub const SUPPORTED_PROPERTIES: [&str; 154] = [
     "display",
     "color",
     "background-color",
@@ -303,6 +309,7 @@ pub const SUPPORTED_PROPERTIES: [&str; 153] = [
     "padding-right",
     "padding-bottom",
     "padding-left",
+    "font",
     "font-size",
     "font-family",
     "border-width",
@@ -472,7 +479,9 @@ pub const SUPPORTED_SELECTORS: [&str; 20] = [
 pub use application::collect_sheets::collect_style_sheets;
 pub use application::conformance;
 pub use application::matching::{matches, strongest_match};
-pub use application::ports::{CascadeResolver, LayoutEngine, NaturalSizes, TextMeasurer};
+pub use application::ports::{
+    CascadeResolver, LayoutEngine, NaturalSizes, SystemFonts, TextMeasurer,
+};
 pub use application::snapshot::snapshot;
 pub use domain::color::{ColorOrCurrent, CssColor, ParseColorError};
 pub use domain::computed::display::ParseDisplayError;
@@ -509,9 +518,11 @@ pub use domain::selector::{
 pub use domain::specificity::Specificity;
 pub use domain::styled_tree::{StyledNode, StyledTree};
 pub use domain::stylesheet_set::{InlineStyles, Origin, StyleRule, StyleSheetSet};
+pub use domain::system_font::{SystemFont, SystemFontStyle};
 pub use domain::text::{ComputedText, ShapedGlyph, ShapedRun, ShapedText, TextRun};
 pub use domain::viewport::ViewportConstraints;
 pub use infrastructure::cascade::UaCascade;
+pub use infrastructure::default_system_fonts::DefaultSystemFonts;
 pub use infrastructure::font_backed_measurer::{FontBackedMeasurer, font_request};
 pub use infrastructure::layout::{BlockLayout, transform_text};
 pub use infrastructure::mock::{MockCascadeResolver, MockLayoutEngine, MockTextMeasurer};

@@ -55,7 +55,7 @@ use crate::domain::stylesheet_set::Origin;
 use crate::infrastructure::cascade::logical_values::sets_writing_context;
 use crate::infrastructure::cascade::rule_index::{IndexedSheets, MatchedRule};
 use crate::infrastructure::cascade::values::{
-    apply_declaration, apply_declaration_value, unset_property,
+    Surroundings, apply_declaration, apply_declaration_value, unset_property,
 };
 use crate::infrastructure::cascade::variable_values::{
     cascade_custom_properties, references_variables, resolve_declaration_value,
@@ -142,9 +142,9 @@ impl CascadePass {
 }
 
 /// What one declaration of pass 2 or 3 is applied with: the parent's style
-/// (for `inherit`, `unset` and `bolder`) and the element's custom properties.
+/// and system fonts, and the element's custom properties.
 struct DeclarationScope<'element> {
-    parent: Option<&'element ComputedStyle>,
+    surroundings: Surroundings<'element>,
     variables: &'element CustomPropertiesMap,
 }
 
@@ -156,7 +156,7 @@ impl DeclarationScope<'_> {
         if references_variables(declaration.value()) {
             return self.apply_substituted(style, declaration);
         }
-        apply_declaration(&style, declaration, self.parent).unwrap_or(style)
+        apply_declaration(&style, declaration, self.surroundings).unwrap_or(style)
     }
 
     /// A `var()`-bearing declaration: substituted, then applied, or `unset`
@@ -170,8 +170,8 @@ impl DeclarationScope<'_> {
             })
             .ok();
         substituted
-            .and_then(|value| apply_declaration_value(&style, self.parent, property, &value))
-            .unwrap_or_else(|| unset_property(style, self.parent, property))
+            .and_then(|value| apply_declaration_value(&style, self.surroundings, property, &value))
+            .unwrap_or_else(|| unset_property(style, self.surroundings.parent, property))
     }
 
     fn fold_pass(
@@ -192,7 +192,7 @@ impl DeclarationScope<'_> {
 #[must_use]
 pub(crate) fn apply_author_rules(
     base: ComputedStyle,
-    parent: Option<&ComputedStyle>,
+    surroundings: Surroundings<'_>,
     inherited: &InheritedContext,
     node: NodeRef<'_>,
     snapshot: &DomSnapshot,
@@ -201,7 +201,7 @@ pub(crate) fn apply_author_rules(
     let declarations = cascade_ordered_declarations(node, snapshot, sheets);
     let variables = cascade_custom_properties(&inherited.variables, &declarations);
     let scope = DeclarationScope {
-        parent,
+        surroundings,
         variables: &variables,
     };
     let oriented = scope.fold_pass(base, &declarations, CascadePass::WritingContext);
