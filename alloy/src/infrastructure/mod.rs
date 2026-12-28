@@ -10,6 +10,7 @@ pub mod png_decoder;
 pub mod session_clock;
 pub mod sleep_pause;
 mod software_compositor;
+mod system_fonts;
 pub mod thread_clipboard;
 pub mod thread_fetch;
 
@@ -19,5 +20,6 @@ pub use png_decoder::PngImageDecoder;
 pub use session_clock::SessionClock;
 pub use sleep_pause::SleepPause;
 pub use software_compositor::software_compositor;
+pub use system_fonts::HostSystemFonts;
 pub use thread_clipboard::ThreadClipboard;
 pub use thread_fetch::ThreadFetchExecutor;

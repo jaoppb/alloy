@@ -19,7 +19,7 @@ mod shift;
 use std::sync::Arc;
 
 use browser::{ImageStore, LayoutReport, ScrollOffset, error_page};
-use css::StyleSheetSet;
+use css::{StyleSheetSet, SystemFonts};
 use graphics::{Au, DisplayListBuilder, FontProvider, RenderBackend, SurfaceSize as LayerSize};
 use region::ContentScroll;
 use tracing::trace_span;
@@ -35,7 +35,7 @@ use self::shift::RetainedPage;
 use crate::application::bar_passes::Gutter;
 use crate::application::phase::PHASE;
 use crate::application::pipeline::{
-    draw_page, raster_frame, render_dom_with_links, surface_length_to_au,
+    Styling, draw_page, raster_frame, render_dom_with_links, surface_length_to_au,
 };
 use crate::error::AlloyError;
 
@@ -151,6 +151,8 @@ pub struct Compositor<B> {
     retained: Option<RetainedPage>,
     frame: Option<ComposedFrame>,
     present_failures: PresentFailures,
+    /// The host's fonts for pages that name one; `None` keeps the default.
+    system_fonts: Option<Arc<dyn SystemFonts>>,
 }
 
 impl<B: RenderBackend> Compositor<B> {
@@ -168,7 +170,13 @@ impl<B: RenderBackend> Compositor<B> {
             retained: None,
             frame: None,
             present_failures: PresentFailures::NONE,
+            system_fonts: None,
         }
+    }
+
+    /// Pages are styled with `fonts` for the system font keywords from now on.
+    pub(crate) fn set_system_fonts(&mut self, fonts: Arc<dyn SystemFonts>) {
+        self.system_fonts = Some(fonts);
     }
 
     /// Re-rasters the layers `damage` invalidated from `scene`, composes them
@@ -383,9 +391,11 @@ impl<B: RenderBackend> Compositor<B> {
             || Gutter::from(size),
             |style| Gutter::new(size, style.theme.thickness()),
         );
+        let styling =
+            Styling::from(document.sheets().clone()).with_system_fonts(self.system_fonts.clone());
         let drawing = draw_page(
             document.tree(),
-            document.sheets().clone(),
+            styling,
             document.images(),
             room,
             scene.fonts(),
