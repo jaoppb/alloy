@@ -4,6 +4,7 @@
 //! (such as the omnibox navigation chrome), allowing dynamic styling and future
 //! theme customization (e.g. dark mode, user themes).
 
+use crate::domain::scrollbar::ScrollbarTheme;
 use graphics::{Au, Color, Point, Px, Rect, Size};
 
 /// Strongly-typed height of the browser chrome bar at the top of the window.
@@ -369,12 +370,15 @@ impl Default for OmniboxTheme {
 pub struct Theme {
     /// Omnibox navigation chrome theme.
     pub omnibox: OmniboxTheme,
+    /// The page's scrollbars.
+    pub scrollbar: ScrollbarTheme,
 }
 
 impl Theme {
     /// Default browser theme.
     pub const DEFAULT: Self = Self {
         omnibox: OmniboxTheme::DEFAULT,
+        scrollbar: ScrollbarTheme::DEFAULT,
     };
 
     /// Creates a new default browser theme.

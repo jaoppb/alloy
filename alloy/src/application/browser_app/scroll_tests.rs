@@ -222,10 +222,18 @@ impl Watched {
     fn new() -> Self {
         let begun = Arc::new(Mutex::new(Vec::new()));
         let refused_below = Arc::new(AtomicU32::new(0));
-        let app = app_with_backends(FakeWeb::new(), window_size(), |inner| Surfaces {
-            inner,
-            begun: Arc::clone(&begun),
-            refused_below: Arc::clone(&refused_below),
+        // The chrome's backend, built first, also rasters the scrollbars: only
+        // the page's is watched.
+        let mut watch = Some((Arc::default(), Arc::default()));
+        let app = app_with_backends(FakeWeb::new(), window_size(), |inner| {
+            let (begun, refused_below) = watch
+                .take()
+                .unwrap_or_else(|| (Arc::clone(&begun), Arc::clone(&refused_below)));
+            Surfaces {
+                inner,
+                begun,
+                refused_below,
+            }
         });
         let (system, presenter) = headless();
         let mut watched = Self {
@@ -255,8 +263,18 @@ impl Watched {
         .unwrap();
     }
 
+    /// The page's viewport: what the two scrollbar strips leave.
+    fn page_size(&self) -> (u32, u32) {
+        let area = self.app.ui_tree.content_size().unwrap().unwrap();
+        let strip = 15;
+        (
+            area.width().saturating_sub(strip),
+            area.height().saturating_sub(strip),
+        )
+    }
+
     fn content_rows(&self) -> u32 {
-        self.app.ui_tree.content_size().unwrap().unwrap().height()
+        self.page_size().1
     }
 }
 
@@ -268,7 +286,7 @@ fn a_small_step_rasters_only_a_strip() {
 
     assert_eq!(
         *watched.begun.lock().unwrap(),
-        [(window_size().width(), 40)]
+        [(watched.page_size().0, 40)]
     );
 }
 
@@ -284,7 +302,7 @@ fn a_strip_that_fails_redraws_the_whole_layer() {
     let rows = watched.content_rows();
     assert_eq!(
         *watched.begun.lock().unwrap(),
-        [(window_size().width(), rows)]
+        [(watched.page_size().0, rows)]
     );
     let shifted = frame(&watched.presenter);
     watched.refused_below.store(0, Ordering::Relaxed);

@@ -79,7 +79,7 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `NetworkError::PolicyDenied` names the denied `url`; `4→5` #371: `Url` keeps its fragment;
   `docs/architecture/http-transport-port-contract.md` §4).
 - **C2 — `core/window`**: `winit`+`softbuffer` adapter, `WindowSystem`/`Presenter` ports (`PRD-010`), headless reference
-  (`HeadlessWindowSystem`/`RecordingPresenter`). `window::PORT_SCHEMA_VERSION = 10` (`1→2`:
+  (`HeadlessWindowSystem`/`RecordingPresenter`). `window::PORT_SCHEMA_VERSION = 11` (`1→2`:
   `WindowSystem::request_redraw` added during I4; `2→3`: `TextInput`/`ControlKey` for Omnibox #44; `3→4` (#112,
   ADR-0027): one `WindowEvent::Key(KeyEvent)` per press carrying logical/physical key, `text`, `Modifiers` (incl.
   `alt_graph()`) and `Pressed | Repeated | Released`, `TextCommitted(InputText)` for IME commits only, `set_title` and
@@ -87,11 +87,11 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   `Lines | Pixels`, positive further down and right; `5→6` (#371): `Scroll { delta, modifiers }`, `ScrollOffset` renamed
   `ScrollMovement`; `6→7` (#372): `PointerButton` carries `modifiers` and `LogicalKey` names the browser media keys;
   `7→8` (#373): the refresh media key; `8→9` (#498): the adapter's display handle; `9→10` (#280): `ButtonState` and
-  `FocusLost`). Frozen at `I4`: a bump needs a `PRD-010` §6 note. The adapter never decides shortcut versus typing —
-  `KeyEvent::text` ignores Ctrl on Linux (Ctrl+L carries `"l"`), so a consumer reads `modifiers` first; `core/ui`'s
-  `InputRouter` + data-driven `Keymap` (#113, ADR-0027) now decide shortcut versus typing; `alloy` forwards `KeyEvent`s
-  whole (`arch-lint` `event-loop-no-key-policy`: no key type named under `event_loop/`; accessor calls are left to
-  review).
+  `FocusLost`; `10→11` (#468): `PointerLeft`). Frozen at `I4`: a bump needs a `PRD-010` §6 note. The adapter never
+  decides shortcut versus typing — `KeyEvent::text` ignores Ctrl on Linux (Ctrl+L carries `"l"`), so a consumer reads
+  `modifiers` first; `core/ui`'s `InputRouter` + data-driven `Keymap` (#113, ADR-0027) now decide shortcut versus
+  typing; `alloy` forwards `KeyEvent`s whole (`arch-lint` `event-loop-no-key-policy`: no key type named under
+  `event_loop/`; accessor calls are left to review).
 - **EE — `core/engine`**: `EngineError::Subsystem { subsystem: SubsystemName, .. }` generalizes the v0.2 `Dom` variant
   to cover Css/Graphics/Network/Window uniformly (`PRD-002` §4.5).
 - **P (docs/CI only)**: ADR-0018 (`unsafe` by threat surface) and ADR-0019 (single event loop) → `Accepted`; N-02
@@ -123,6 +123,10 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   grapheme clusters; words are letters, digits and `_`. Mouse, Shift and the host's word key select; long text is
   clipped and scrolled (`omnibox::BarView`, read by both the painter and the pointer). Undo and redo go through
   `alloy`'s `UndoManager` from `core/history`, which also holds the session history. No suggestions or context menu.
+- **#468 — scrollbars** (ADR-0036): a strip beside the page on each axis that overflows (`overflow: scroll` always,
+  `hidden`/`clip` never). The pipeline lays the page out again per bar (three passes at most); `core/browser` hands out
+  `region::ContentScroll`, `core/ui` owns geometry, presses and painting, and the compositor lays the strips over the
+  frame. No relayout on scroll or hover; `alloy render` draws none.
 - **#109 — `core/ui`** (epic #110, ADR-0026): the render tree, hit testing, theme, omnibox and `OmniboxClassifier` moved
   out of `alloy` (and `network`) into `core/ui`, with no re-export left behind. `core/region` holds the ids `ui` and
   `browser` share; `arch-lint.toml` (`ui-isolated`, `region-isolated`) keeps the two siblings apart.
@@ -145,7 +149,7 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
 - **#371 — viewport scrolling** (ADR-0019 and ADR-0027 amendments): the browsing context owns the offset, the clamp, the
   `overflow` locks of the viewport and the section a `#fragment` holds; `core/ui` turns keys and the wheel into
   distances; `Damage::Scroll` shifts the content layer and rasters only the exposed strips (`DisplayList::translated`),
-  never a relayout. No scrollbar yet (#468).
+  never a relayout.
 - **#56 — layout places the glyphs** (ADR-0031): `TextMeasurer::measure` answers `ShapedText`, `FragmentText` carries
   `PlacedRun`s and paint only translates and draws them. Line boxes follow CSS 2.1 §10.8 (strut, half-leading),
   `letter-spacing`, `word-spacing` and `justify` are in the glyph positions, and U+00A0 never collapses or breaks.

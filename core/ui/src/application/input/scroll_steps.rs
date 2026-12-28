@@ -4,9 +4,8 @@ use graphics::{Au, Px};
 use window::{Modifiers, ScrollDelta, ScrollMovement};
 
 use crate::domain::input::{BrowserCommand, UiEffect};
+use crate::domain::scrollbar::ARROW_STEP;
 
-/// One press of an arrow key.
-const ARROW_STEP_PIXELS: i32 = 40;
 /// One wheel line.
 const WHEEL_LINE_PIXELS: f64 = 100.0;
 /// What a page step keeps in view, and the least it moves.
@@ -15,7 +14,7 @@ const PAGE_OVERLAP_PIXELS: i32 = 40;
 /// What `command` scrolls in a page viewport `height` tall, or
 /// [`UiEffect::None`] for a command that scrolls nothing.
 pub(super) fn command_scroll(command: BrowserCommand, height: Au) -> UiEffect {
-    let arrow = pixels(ARROW_STEP_PIXELS);
+    let arrow = ARROW_STEP;
     let overlap = pixels(PAGE_OVERLAP_PIXELS);
     let page = height.saturating_sub(overlap).larger(overlap);
     let back = |distance: Au| Au::ZERO.saturating_sub(distance);

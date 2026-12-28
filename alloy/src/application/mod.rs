@@ -1,5 +1,6 @@
 //! Application layer for the Alloy browser.
 
+mod bar_passes;
 pub mod browser_app;
 pub mod browser_services;
 mod button_press;

@@ -2,6 +2,7 @@
 
 use graphics::Au;
 use network::{Fragment, Url};
+use region::ScrollAxis;
 
 use super::BrowsingContext;
 use crate::domain::{
@@ -31,6 +32,11 @@ impl<D> BrowsingContext<D> {
     /// Scrolls by a distance, positive further right and down.
     pub fn scroll_by(&mut self, x: Au, y: Au) -> Effects {
         self.scroll(|position, page| position.move_by(x, y, page))
+    }
+
+    /// Puts one axis at `offset`, as a scrollbar does.
+    pub fn scroll_to(&mut self, axis: ScrollAxis, offset: Au) -> Effects {
+        self.scroll(|position, page| position.move_along(axis, offset, page))
     }
 
     pub fn scroll_to_top(&mut self) -> Effects {

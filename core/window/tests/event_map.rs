@@ -197,9 +197,6 @@ fn variants_not_yet_represented_in_the_domain_vocabulary_map_to_none() {
         winit::event::WindowEvent::CursorEntered {
             device_id: winit::event::DeviceId::dummy(),
         },
-        winit::event::WindowEvent::CursorLeft {
-            device_id: winit::event::DeviceId::dummy(),
-        },
         winit::event::WindowEvent::Occluded(false),
     ];
 
@@ -210,6 +207,18 @@ fn variants_not_yet_represented_in_the_domain_vocabulary_map_to_none() {
             "{event:?} is a deliberate, reviewed drop — it must map to None, not panic or map to Some"
         );
     }
+}
+
+#[test]
+fn the_pointer_leaving_the_window_is_reported() {
+    let event = winit::event::WindowEvent::CursorLeft {
+        device_id: winit::event::DeviceId::dummy(),
+    };
+
+    assert_eq!(
+        map_window_event(event, &mut KeyboardState::default()),
+        Some(WindowEvent::PointerLeft)
+    );
 }
 
 #[test]

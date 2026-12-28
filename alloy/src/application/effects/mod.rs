@@ -167,6 +167,10 @@ impl<'a, X: FetchExecutor> EffectExecutor<'a, X> {
                 let effects = self.browsing.scroll_by(x, y);
                 self.execute_browser(effects);
             }
+            UiEffect::ScrollTo { axis, offset } => {
+                let effects = self.browsing.scroll_to(axis, offset);
+                self.execute_browser(effects);
+            }
             UiEffect::ScrollToTop => {
                 let effects = self.browsing.scroll_to_top();
                 self.execute_browser(effects);

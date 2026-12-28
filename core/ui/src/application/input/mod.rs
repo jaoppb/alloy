@@ -4,6 +4,7 @@ mod bar_pointer;
 mod input_router;
 mod modifier_policy;
 mod scroll_steps;
+mod scrollbar_pointer;
 mod ui_controller;
 
 #[cfg(test)]

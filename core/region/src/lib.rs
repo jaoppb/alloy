@@ -4,7 +4,8 @@
 //! at, but neither may depend on the other (`ADR-0026`). This leaf crate holds
 //! the one vocabulary they share: a [`ContentRegion`] — where a link is and the
 //! [`RegionId`] naming it — and the [`ContextId`] and [`LayoutEpoch`] that id is
-//! scoped by. It never carries an `href` (#110 decision 12).
+//! scoped by. It never carries an `href` (#110 decision 12). [`ContentScroll`]
+//! is what `core/ui` is told of the page's scrolling, for its scrollbars (#468).
 //!
 //! The constructors are public because both crates and their tests need to
 //! build values, so "only `core/browser` mints" is a convention, not something
@@ -17,4 +18,6 @@
 
 pub mod domain;
 
-pub use domain::{ContentRegion, ContextId, LayoutEpoch, RegionId};
+pub use domain::{
+    AxisScroll, ContentRegion, ContentScroll, ContextId, LayoutEpoch, RegionId, ScrollAxis,
+};

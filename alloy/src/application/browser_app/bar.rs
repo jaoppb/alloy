@@ -7,6 +7,7 @@ use window::{CursorIcon, PhysicalPosition};
 
 use super::BrowserApp;
 use crate::application::button_press::ButtonPress;
+use crate::application::compositor::Damage;
 use crate::application::ports::{FetchExecutor, IdlePause};
 
 impl<F, X, W, B> BrowserApp<F, X, W, B>
@@ -42,24 +43,24 @@ where
     }
 
     pub(crate) fn drag_pointer(&mut self, position: PhysicalPosition) {
-        let effects = self.with_bar(|ui, _, layout| ui.pointer_dragged(position, layout));
+        let effects = self.with_bar(|ui, tree, layout| ui.pointer_dragged(tree, position, layout));
         self.executor().execute_ui(effects);
     }
 
     pub(crate) fn release_pointer(&mut self, position: PhysicalPosition) {
-        let effects = self.with_bar(|ui, _, layout| ui.pointer_released(position, layout));
+        let effects = self.with_bar(|ui, tree, layout| ui.pointer_released(tree, position, layout));
         self.executor().execute_ui(effects);
     }
 
     pub(crate) fn lose_pointer(&mut self) {
-        let effects = self.with_bar(|ui, _, layout| ui.pointer_lost(layout));
+        let effects = self.with_bar(UiController::pointer_lost);
         self.executor().execute_ui(effects);
     }
 
     /// Lets a held press repeat; called once a cycle.
     pub(crate) fn tick_pointer(&mut self) {
         let at = self.clock.elapsed();
-        let effects = self.with_bar(|ui, _, layout| ui.pointer_ticked(at, layout));
+        let effects = self.with_bar(|ui, tree, layout| ui.pointer_ticked(tree, at, layout));
         self.executor().execute_ui(effects);
     }
 
@@ -69,6 +70,15 @@ where
             ui.reveal_caret(layout);
             UiEffects::none()
         });
+    }
+
+    /// Damages the scrollbars when what is hovered or held on them changed.
+    pub(crate) fn refresh_bar_highlight(&mut self) {
+        let highlight = self.ui.bar_highlight(&self.ui_tree, self.pointer_position);
+        if highlight != self.highlight {
+            self.highlight = highlight;
+            self.damage.record(Damage::Scroll);
+        }
     }
 
     /// The pointer image to ask the window for, when it changed.

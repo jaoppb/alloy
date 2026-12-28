@@ -106,7 +106,13 @@ pub mod infrastructure;
 ///
 /// `8 -> 9`: the `winit` adapter hands out its display handle
 /// (`WinitSystem::display_handle`), which the clipboard adopts (#498).
-pub const PORT_SCHEMA_VERSION: u32 = 10;
+///
+/// `9 -> 10`: `WindowEvent::PointerButton` reports a `ButtonState`, and
+/// `FocusLost` was added (issue #280).
+///
+/// `10 -> 11`: `WindowEvent::PointerLeft`, so that what is drawn for a hovering
+/// pointer can be dropped (issue #468).
+pub const PORT_SCHEMA_VERSION: u32 = 11;
 
 pub use application::conformance;
 pub use application::{Presenter, PumpStatus, WindowSystem};

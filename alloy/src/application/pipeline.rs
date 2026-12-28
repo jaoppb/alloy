@@ -21,6 +21,7 @@ use graphics::{
 };
 use tracing::trace_span;
 
+use crate::application::bar_passes::{self, Gutter};
 use crate::application::image_sizes::ImageSizes;
 use crate::application::overflow_clip::OverflowClips;
 use crate::application::page_facts::{page_size, scroll_locks, section_targets};
@@ -207,6 +208,8 @@ pub fn render_dom_with_links<F: FontProvider + 'static>(
 pub(crate) struct PageDrawing {
     pub(crate) display_list: DisplayList,
     pub(crate) report: LayoutReport,
+    /// The page's viewport: the surface asked for, less any scrollbar strips.
+    pub(crate) size: SurfaceSize,
 }
 
 /// Lays `dom_tree` out and paints it over the one `images` store: layout sizes
@@ -241,7 +244,7 @@ pub(crate) fn draw_page<F: FontProvider + 'static>(
     dom_tree: &dom::DomTree,
     extra_sheets: StyleSheetSet,
     images: &ImageStore,
-    surface_size: SurfaceSize,
+    surface_size: Gutter,
     font_provider: &Arc<F>,
 ) -> Result<PageDrawing, AlloyError> {
     // `FontBackedMeasurer` (core/css) still takes a trait object; the `Arc<F>`
@@ -258,36 +261,54 @@ pub(crate) fn draw_page<F: FontProvider + 'static>(
     )
 }
 
-/// Cascade, layout and paint of `dom_tree` in a `surface_size` viewport.
+/// Cascade, layout and paint of `dom_tree` in a `surface_size` viewport, or in
+/// what a [`Gutter`] leaves of one. The page is laid out
+/// again, narrower, for each scrollbar it turns out to need (#468); `@media`
+/// sees the whole width, strips included.
 fn draw_document(
     dom_tree: &dom::DomTree,
     extra_sheets: StyleSheetSet,
     images: &ImageStore,
-    surface_size: SurfaceSize,
+    surface_size: impl Into<Gutter>,
     measurer: impl TextMeasurer,
     fonts: &impl FontProvider,
 ) -> Result<PageDrawing, AlloyError> {
-    let (snapshot, styled_tree, constraints) =
-        trace_span!(target: PHASE, "cascade").in_scope(|| {
-            let snapshot = css::snapshot(dom_tree, dom_tree.document());
-            let mut sheets = css::collect_style_sheets(&snapshot);
-            sheets.absorb(extra_sheets);
-            let constraints = make_constraints(surface_size)?;
-            // Discharge `@media` conditions against the real viewport before the
-            // cascade: a `CascadeResolver` is handed no viewport by contract
-            // (`PRD-007:56-60`) and silently skips any rule still carrying a
-            // condition, so without this every `@media` block — supported or not —
-            // never applied.
-            let sheets = sheets.matching_viewport(&constraints);
-            log_cascade_input(&sheets);
-            let styled_tree = UaCascade::new().resolve(&snapshot, &sheets)?;
-            Ok::<_, AlloyError>((snapshot, styled_tree, constraints))
-        })?;
-    let (box_tree, report) = trace_span!(target: PHASE, "layout").in_scope(|| {
+    let room = surface_size.into();
+    let surface_size = room.surface();
+    let (snapshot, styled_tree) = trace_span!(target: PHASE, "cascade").in_scope(|| {
+        let snapshot = css::snapshot(dom_tree, dom_tree.document());
+        let mut sheets = css::collect_style_sheets(&snapshot);
+        sheets.absorb(extra_sheets);
+        let constraints = make_constraints(surface_size)?;
+        // Discharge `@media` conditions against the real viewport before the
+        // cascade: a `CascadeResolver` is handed no viewport by contract
+        // (`PRD-007:56-60`) and silently skips any rule still carrying a
+        // condition, so without this every `@media` block — supported or not —
+        // never applied.
+        let sheets = sheets.matching_viewport(&constraints);
+        log_cascade_input(&sheets);
+        let styled_tree = UaCascade::new().resolve(&snapshot, &sheets)?;
+        Ok::<_, AlloyError>((snapshot, styled_tree))
+    })?;
+    let (box_tree, report, size) = trace_span!(target: PHASE, "layout").in_scope(|| {
         let layout = BlockLayout::new(measurer).with_natural_sizes(ImageSizes::new(images));
-        let box_tree = layout.layout(&styled_tree, &constraints)?;
-        let report = layout_report(&box_tree, &styled_tree, &snapshot, surface_size)?;
-        Ok::<_, AlloyError>((box_tree, report))
+        let locks = scroll_locks(&styled_tree);
+        let ((box_tree, page, size), bars) = bar_passes::settle(|bars| {
+            let size = room.beside(bars);
+            let box_tree = layout.layout(&styled_tree, &make_constraints(size)?)?;
+            let page = page_size(&box_tree, &styled_tree);
+            let needed = room.bars_for(page, viewport_of(size)?, locks);
+            Ok::<_, AlloyError>(((box_tree, page, size), needed))
+        })?;
+        let layout = PageLayout::new(
+            page,
+            viewport_of(size)?,
+            locks,
+            section_targets(&box_tree, &snapshot),
+        )
+        .with_bars(bars);
+        let links = collect_link_targets(&box_tree, &styled_tree, &snapshot);
+        Ok::<_, AlloyError>((box_tree, LayoutReport::new(links, layout), size))
     })?;
 
     let display_list = trace_span!(target: PHASE, "paint").in_scope(|| {
@@ -298,28 +319,16 @@ fn draw_document(
     Ok(PageDrawing {
         display_list,
         report,
+        size,
     })
 }
 
-fn layout_report(
-    box_tree: &LayoutBoxTree,
-    styled_tree: &StyledTree,
-    snapshot: &DomSnapshot,
-    surface_size: SurfaceSize,
-) -> Result<LayoutReport, AlloyError> {
-    let viewport = Size::new(
-        surface_length_to_au(surface_size.width())?,
-        surface_length_to_au(surface_size.height())?,
+fn viewport_of(size: SurfaceSize) -> Result<Size, AlloyError> {
+    Size::new(
+        surface_length_to_au(size.width())?,
+        surface_length_to_au(size.height())?,
     )
-    .ok_or(AlloyError::InvalidDimensions)?;
-    let page = PageLayout::new(
-        page_size(box_tree, styled_tree),
-        viewport,
-        scroll_locks(styled_tree),
-        section_targets(box_tree, snapshot),
-    );
-    let links = collect_link_targets(box_tree, styled_tree, snapshot);
-    Ok(LayoutReport::new(links, page))
+    .ok_or(AlloyError::InvalidDimensions)
 }
 
 /// One whole frame on a long-lived backend. The frame is ended even when the
