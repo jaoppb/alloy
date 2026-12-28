@@ -188,7 +188,10 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
 - **#57, second PR — text decorations**: `alloy/src/application/decoration/` finds the decorating boxes (CSS Text
   Decoration L3 §2) and draws all five styles as rectangles with the face's underline and strike-out metrics; paint
   takes the `FontProvider` the page was measured with. `graphics::PORT_SCHEMA_VERSION = 9`,
-  `css::PORT_SCHEMA_VERSION = 34`. `text-overflow` (third PR) is not drawn yet.
+  `css::PORT_SCHEMA_VERSION = 34`.
+- **#57, third PR — `text-overflow: ellipsis`**: layout cuts every too-wide line of a clipping block container between
+  filling and placing (`inline/ellipsis.rs`); the `…` is a text fragment of the container and removed content keeps
+  empty boxes, so section links still work. `css::PORT_SCHEMA_VERSION = 37` (`36` is #540's).
 - **I4 — `alloy <url>`, native window rendering**: on `main` since PR #16 (`split/07`); `alloy/tests/e2e_golden.rs` is
   the mock-driven golden (`MockTransport` + `HeadlessWindowSystem`/`RecordingPresenter`), the coalescing invariants are
   unit tests in `browser_app/coalescing_tests.rs`, and the loop itself has the #115 shape above.

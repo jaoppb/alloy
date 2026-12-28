@@ -63,3 +63,13 @@ Layout finds line breaks with `unicode-linebreak` (UAX #14) and grapheme cluster
 (UAX #29). Both are dependencies of `core/css`, used only under `infrastructure/`; neither has dependencies of its own,
 and both ship their licence texts (`unicode-linebreak` Apache-2.0, `unicode-segmentation` MIT OR Apache-2.0).
 `unicode-linebreak` had its last release in 2023 and follows Unicode 15: later characters get the default rule.
+
+## Amendment (issue #57, `text-overflow: ellipsis`)
+
+The ellipsis is layout's too: a line too wide for a block container that asks for it is cut between filling and placing,
+so paint draws the `…` as any other text. Cutting at that point changes no line's height and no intrinsic width.
+
+- Removed pieces become marks at the place they were, and a removed atomic inline's boxes become empty ones there, so
+  every removed node keeps a position for section links while painting and link areas see nothing.
+- The ellipsis is a text fragment owned by the block container, so its font, colour and decorations are the container's.
+- A cut piece is cut from the shaped word it shares with its neighbours, at a cluster edge: nothing is measured again.

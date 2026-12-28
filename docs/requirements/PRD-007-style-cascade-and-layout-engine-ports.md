@@ -492,3 +492,13 @@ Additive to the types, **not additive** in behaviour.
 - Layout finds break points over the text of the whole inline run (UAX #14, never inside a grapheme cluster), so a word
   split across elements no longer breaks between them, and a space decides with its own `white-space`. A fragment's text
   is the text as transformed; a soft hyphen stays in it, and the hyphen a broken line shows is only a glyph.
+
+### `35 → 37` — Issue #57: `text-overflow: ellipsis`
+
+**Behaviour only; no type changes.** `36` belongs to PR #540.
+
+- A block container with `text-overflow: ellipsis` and a used `overflow-x` other than `visible` loses grapheme clusters
+  and atomic inlines from the end of each line that passes its content edge. A consumer may now find a text fragment
+  (`…`, or `...`) owned by that container, beside its box fragment.
+- Every node in the removed part keeps a fragment of zero size where it was; a removed text node's holds empty text. A
+  consumer must not read a zero-size box as content.
