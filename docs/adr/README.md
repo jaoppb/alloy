@@ -40,6 +40,7 @@ This directory contains the Architecture Decision Records (ADRs) for Alloy using
 | [ADR-0034](0034-pages-kept-for-back-and-forward.md) | The Browsing Context Keeps Recent Pages for Back and Forward | Accepted | 2026-12-26 |
 | [ADR-0035](0035-generic-histories-and-undo.md) | One Generic History for Back/Forward and Undo | Accepted | 2026-12-26 |
 | [ADR-0036](0036-scrollbars-take-a-strip-beside-the-page.md) | Scrollbars Take a Strip Beside the Page | Accepted | 2026-12-26 |
+| [ADR-0039](0039-saved-session-history.md) | The Session History Is Kept in a File of Our Own Format | Accepted | 2026-12-28 |
 
 ---
 

@@ -163,7 +163,7 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
 - **#372 — session history** (ADR-0019 and ADR-0027 amendments): `core/browser`'s `SessionHistory` (50 entries of
   address, title and offset) changes only when a page lands; section entries of one document are traversed without a
   fetch; a returned page is held at its saved offset until the user scrolls. Keys are per host (`Keymap::for_host`),
-  mouse buttons are chords (`mouse:back`). No saved history (#501) yet.
+  mouse buttons are chords (`mouse:back`). It is saved since #501.
 - **#373 — reload**: `BrowsingContext::reload` is a traversal to the entry shown (no new entry, offset restored, a load
   in flight superseded; nothing without an entry). F5, Ctrl+R (Cmd+R) and the refresh media key; Ctrl+F5 and
   Ctrl/Cmd+Shift+R are the same reload until the HTTP cache (#510).
@@ -189,6 +189,10 @@ history, not a pending merge. `docs/v0-5-handoff/README.md` (the phase package) 
   Decoration L3 §2) and draws all five styles as rectangles with the face's underline and strike-out metrics; paint
   takes the `FontProvider` the page was measured with. `graphics::PORT_SCHEMA_VERSION = 9`,
   `css::PORT_SCHEMA_VERSION = 34`. `text-overflow` (third PR) is not drawn yet.
+- **#501 — saved history** (ADR-0039): `core/browser`'s `SavedHistories` is the versioned text (several histories, one
+  active and shown; tabs are #546), `platform::StateStorage` the owner-only directory, `alloy`'s `HistoryFile` and
+  `ThreadHistoryWriter` the lock, the crash mark and the off-loop atomic write. On by default; `--no-history`,
+  `ALLOY_HISTORY=off`, `--clear-history`; a bare `alloy` reopens the saved page. History code logs no address or title.
 - **I4 — `alloy <url>`, native window rendering**: on `main` since PR #16 (`split/07`); `alloy/tests/e2e_golden.rs` is
   the mock-driven golden (`MockTransport` + `HeadlessWindowSystem`/`RecordingPresenter`), the coalescing invariants are
   unit tests in `browser_app/coalescing_tests.rs`, and the loop itself has the #115 shape above.
